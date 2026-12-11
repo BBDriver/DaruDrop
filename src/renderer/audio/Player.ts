@@ -1,3 +1,4 @@
+import { barAtMs, msAtBar, nextBeatMs, type BeatGrid } from '@shared/beatgrid'
 import { mediaUrl } from '@shared/ipc'
 import { buildPreset, FALLBACK_BPM, fitLengthBars, type PresetId, type TransitionSpec } from '@shared/transition'
 import { Deck, type DeckId } from './Deck'
@@ -42,6 +43,22 @@ export interface MixInfo {
   scheduled: boolean
 }
 
+/** 今聞こえている位置の拍（LIVE の拍の表示・映像の u_beat 用） */
+export interface BeatInfo {
+  trackId: string
+  deck: DeckId
+  playing: boolean
+  /** 聞こえている位置（秒）。出力デバイスの遅延を引いてある */
+  positionSec: number
+  bpm: number
+  /** 曲全体で通した拍番号（端数あり） */
+  beat: number
+  bar: number
+  /** 小節の中の拍（0 始まり、端数あり） */
+  beatInBar: number
+  beatsPerBar: number
+}
+
 /** 曲の組ごとに、どのつなぎ方を使うか（保存した設定か既定値） */
 export type TransitionResolver = (fromId: string, toId: string) => { preset: PresetId; lengthBars: number }
 
@@ -53,6 +70,8 @@ interface MixPlan {
   secPerBar: number
   startCtx: number
   endCtx: number
+  /** 入る曲をどの位置（秒）から鳴らすか。拍グリッドがあれば最初の1拍目 */
+  inOffsetSec: number
 }
 
 interface ActiveMix extends MixPlan {
@@ -101,8 +120,8 @@ export class Player {
   onDecoded: ((trackId: string, durationSec: number) => void) | null = null
   /** 曲の組ごとのつなぎ方（画面側の設定から決める） */
   resolveTransition: TransitionResolver = () => ({ preset: 'fade', lengthBars: 8 })
-  /** 曲のBPM（分からなければ null。ステップ4で検出値が入る） */
-  getTrackBpm: (trackId: string) => number | null = () => null
+  /** 曲の拍グリッド（BPM が分からなければ null） */
+  getTrackGrid: (trackId: string) => BeatGrid | null = () => null
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'playback' })
@@ -161,6 +180,41 @@ export class Player {
   getDeckPosition(id: DeckId): { position: number; duration: number } {
     const d = this.decks[id]
     return { position: d.position(), duration: d.duration }
+  }
+
+  /** 出力デバイスの遅延（秒）。鳴らした音が耳に届くまで */
+  outputLatencySec(): number {
+    const c = this.ctx as AudioContext & { outputLatency?: number }
+    return (c.outputLatency || 0) + (c.baseLatency || 0)
+  }
+
+  /**
+   * 今聞こえている位置の拍。つなぎの途中は、後半に入ったら入ってくる曲の拍にする。
+   * 拍グリッドが無い曲・何も鳴っていなければ null
+   */
+  getBeat(): BeatInfo | null {
+    let deckId = this.active
+    const m = this.mix
+    const now = this.ctx.currentTime
+    if (m && now >= (m.startCtx + m.endCtx) / 2) deckId = m.inDeck
+    const deck = this.decks[deckId]
+    const trackId = deck.trackId
+    if (!trackId) return null
+    const g = this.getTrackGrid(trackId)
+    if (!g) return null
+    const heard = deck.isRunning ? deck.position(now - this.outputLatencySec()) : deck.position()
+    const p = barAtMs(g, heard * 1000)
+    return {
+      trackId,
+      deck: deckId,
+      playing: this.status === 'playing' && deck.isRunning,
+      positionSec: heard,
+      bpm: p.bpm,
+      beat: p.beat,
+      bar: p.bar,
+      beatInBar: p.beatInBar,
+      beatsPerBar: p.beatsPerBar,
+    }
   }
 
   getWaveform(trackId: string | null): WaveformData | null {
@@ -462,26 +516,48 @@ export class Player {
     const cur = this.decks[this.active]
     if (!fromId || !cur.isRunning) return null
     const choice = this.resolveTransition(fromId, toId)
-    const bpm = this.getTrackBpm(fromId) ?? FALLBACK_BPM
-    const beatsPerBar = 4
-    const secPerBeat = 60 / bpm
+    const now = this.ctx.currentTime
+    const posNow = cur.position(now)
+    // 曲内の位置（秒）と AudioContext 時刻の変換（鳴っている間は1対1）
+    const toCtx = (posSec: number): number => now + (posSec - posNow)
+    const toPos = (ctxT: number): number => posNow + (ctxT - now)
+    const grid = this.getTrackGrid(fromId)
+    // 拍の長さと拍子は、曲の終わりの区間のもの
+    let secPerBeat = 60 / FALLBACK_BPM
+    let beatsPerBar = 4
+    if (grid) {
+      const tail = barAtMs(grid, Math.max(0, cur.duration * 1000 - 1))
+      secPerBeat = 60 / tail.bpm
+      beatsPerBar = tail.beatsPerBar
+    }
     const secPerBar = secPerBeat * beatsPerBar
     let { preset, lengthBars } = fitLengthBars(choice.preset, choice.lengthBars, secPerBar, cur.duration, toDurationSec)
 
-    const now = this.ctx.currentTime
     const naturalEnd = cur.naturalEndCtxTime
     const overlaps = preset === 'fade' || preset === 'bassSwap'
     // 重ねるつなぎは終わりの手前から、カットは「終わり − 長さ」の位置で、なしは曲の終わりで切り替える
     let start = startAt ?? (preset === 'none' ? naturalEnd : naturalEnd - lengthBars * secPerBar)
+    if (grid && preset !== 'none') {
+      if (startAt !== undefined) {
+        // MIX NOW：次の拍の頭から
+        start = toCtx(nextBeatMs(grid, toPos(start) * 1000) / 1000)
+      } else {
+        // 予定の位置を含む小節の頭から
+        start = toCtx(msAtBar(grid, barAtMs(grid, toPos(start) * 1000).bar) / 1000)
+      }
+    }
     if (start < now + 0.05) {
-      // 予定の開始を過ぎていた・今すぐ始める：残りに入るよう縮める
-      start = Math.max(start, now + 0.05)
+      // 予定の開始を過ぎていた・今すぐ始める：次の拍の頭から、残りに入るよう縮める
+      start = grid ? toCtx(nextBeatMs(grid, toPos(now + 0.05) * 1000) / 1000) : now + 0.05
       if (overlaps) {
         const room = (naturalEnd - start) / secPerBar
         while (lengthBars > 1 && lengthBars > room) lengthBars = Math.floor(lengthBars / 2)
         if (lengthBars > room) preset = 'cut'
       }
     }
+    // 入る曲は最初の1拍目から鳴らす（なしのときは曲の頭から）
+    const inGrid = this.getTrackGrid(toId)
+    const inOffsetSec = inGrid && preset !== 'none' ? Math.max(0, msAtBar(inGrid, 0) / 1000) : 0
     const spec = buildPreset(preset, lengthBars, beatsPerBar)
     return {
       fromId,
@@ -491,6 +567,7 @@ export class Player {
       secPerBar,
       startCtx: start,
       endCtx: start + spec.overlapBars * secPerBar,
+      inOffsetSec: inOffsetSec < toDurationSec - 1 ? inOffsetSec : 0,
     }
   }
 
@@ -502,7 +579,7 @@ export class Player {
     const inn = this.decks[inDeck]
     inn.load(plan.toId, buf)
     inn.scheduleLanes(plan.spec.in, plan.startCtx, plan.secPerBeat)
-    inn.start(plan.startCtx, 0)
+    inn.start(plan.startCtx, plan.inOffsetSec)
     out.scheduleLanes(plan.spec.out, plan.startCtx, plan.secPerBeat)
     out.stopAt(plan.endCtx)
     this.mix = { ...plan, outDeck, inDeck }

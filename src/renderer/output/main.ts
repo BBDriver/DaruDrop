@@ -1,5 +1,6 @@
 // 出力画面：シェーダーの映像だけを出す（UIなし）。値はすべて操作画面から MessagePort で届く
 import { SILENT_FRAME, type AnalysisFrame } from '@shared/analysis'
+import { beatAt, wallMs, type BeatClock } from '@shared/beatClock'
 import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/output'
 import { makeUniforms, ShaderRenderer } from '../gfx/ShaderRenderer'
 
@@ -9,6 +10,11 @@ const renderer = new ShaderRenderer(canvas)
 let port: MessagePort | null = null
 let analysis: AnalysisFrame = { ...SILENT_FRAME }
 let renderScale = 1
+let clock: BeatClock | null = null
+/** 音と映像のズレ補正（ms、＋で映像を遅らせる） */
+let avOffsetMs = 0
+/** 描いた絵が画面に出るまでの遅れ（だいたい1フレーム） */
+const DISPLAY_LEAD_SEC = 1 / 60
 const start = performance.now()
 
 function send(msg: FromOutput): void {
@@ -19,6 +25,7 @@ function onMessage(msg: ToOutput): void {
   switch (msg.type) {
     case 'frame':
       analysis = msg
+      clock = msg.clock
       break
     case 'shader': {
       const r = renderer.setShader(msg.id, msg.source)
@@ -27,6 +34,7 @@ function onMessage(msg: ToOutput): void {
     }
     case 'config':
       renderScale = Math.min(1, Math.max(0.25, msg.renderScale))
+      avOffsetMs = msg.avOffsetMs
       break
   }
 }
@@ -54,7 +62,7 @@ let lastStats = performance.now()
 function frame(now: number): void {
   const dpr = window.devicePixelRatio || 1
   renderer.resize(canvas.clientWidth * dpr * renderScale, canvas.clientHeight * dpr * renderScale)
-  renderer.render(makeUniforms((now - start) / 1000, analysis))
+  renderer.render(makeUniforms((now - start) / 1000, analysis, beatAt(clock, wallMs(), DISPLAY_LEAD_SEC - avOffsetMs / 1000)))
   frames++
   if (now - lastStats >= 1000) {
     send({

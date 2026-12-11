@@ -1,3 +1,4 @@
+import { NO_BEAT, type BeatValues } from '@shared/beatClock'
 import {
   buildFragmentSource,
   formatGlslErrors,
@@ -178,10 +179,21 @@ export class ShaderRenderer {
   }
 }
 
-/** 解析値などから uniform を組み立てる（ステップ4以降で拍の値が入る） */
+/** 解析値と拍から uniform を組み立てる */
 export function makeUniforms(
   time: number,
   a: { bass: number; mid: number; high: number; level: number },
+  b: BeatValues = NO_BEAT,
 ): Omit<ShaderUniforms, 'width' | 'height'> {
-  return { time, bass: a.bass, mid: a.mid, high: a.high, level: a.level, beat: 0, beatPhase: 0, bpm: 0, energy: a.level }
+  return {
+    time,
+    bass: a.bass,
+    mid: a.mid,
+    high: a.high,
+    level: a.level,
+    beat: b.beat,
+    beatPhase: b.beatPhase,
+    bpm: b.bpm,
+    energy: a.level,
+  }
 }

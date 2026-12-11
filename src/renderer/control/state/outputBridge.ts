@@ -1,6 +1,6 @@
 import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/output'
 import { useLibrary } from './library'
-import { player } from './player'
+import { currentBeatClock, player } from './player'
 import { setShaderError, useShaders } from './shaders'
 
 /**
@@ -20,7 +20,8 @@ function sendCurrentShader(): void {
 }
 
 function sendConfig(): void {
-  send({ type: 'config', renderScale: useLibrary.getState().settings.renderScale })
+  const st = useLibrary.getState().settings
+  send({ type: 'config', renderScale: st.renderScale, avOffsetMs: st.avOffsetMs })
 }
 
 function onMessage(msg: FromOutput): void {
@@ -61,7 +62,7 @@ export function startOutputBridge(): void {
   })
 
   // 解析値を毎フレーム送る
-  player.analyzer.subscribe((f) => send({ type: 'frame', ...f }))
+  player.analyzer.subscribe((f) => send({ type: 'frame', ...f, clock: currentBeatClock() }))
 
   // 出力するシェーダーが変わった・ファイルが保存された
   useShaders.subscribe((s, prev) => {
@@ -71,7 +72,7 @@ export function startOutputBridge(): void {
   })
 
   useLibrary.subscribe((s, prev) => {
-    if (s.settings.renderScale !== prev.settings.renderScale) sendConfig()
+    if (s.settings.renderScale !== prev.settings.renderScale || s.settings.avOffsetMs !== prev.settings.avOffsetMs) sendConfig()
   })
 
   void window.daru.output.connect()

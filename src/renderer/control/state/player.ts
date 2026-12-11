@@ -1,4 +1,7 @@
 import { create } from 'zustand'
+import { resolveGrid, type BeatGrid } from '@shared/beatgrid'
+import { wallMs, type BeatClock } from '@shared/beatClock'
+import type { Track } from '@shared/types'
 import { Player, type PlayerState } from '../../audio/Player'
 import { resolveTransition, useLibrary } from './library'
 
@@ -18,10 +21,34 @@ player.onDecoded = (trackId, durationSec) => {
 // 曲の組ごとのつなぎ方（保存した設定か、SETTINGS の既定）
 player.resolveTransition = (fromId, toId) => resolveTransition(fromId, toId)
 
+// 曲の拍グリッド。曲データが変わったときだけ作り直す
+const gridCache = new WeakMap<Track, BeatGrid | null>()
+export function trackGrid(t: Track | undefined): BeatGrid | null {
+  if (!t) return null
+  let g = gridCache.get(t)
+  if (g === undefined) {
+    g = resolveGrid(t)
+    gridCache.set(t, g)
+  }
+  return g
+}
+player.getTrackGrid = (trackId) => trackGrid(useLibrary.getState().tracks[trackId])
+
+/** 今聞こえている拍を、出力画面・プレビューに渡す時計にする */
+export function currentBeatClock(): BeatClock | null {
+  const b = player.getBeat()
+  if (!b) return null
+  return { beat: b.beat, bps: b.bpm / 60, beatsPerBar: b.beatsPerBar, playing: b.playing, atMs: wallMs() }
+}
+
+/** 描いた絵が画面に出るまでの遅れ（だいたい1フレーム）。この分だけ拍を先回りする */
+export const DISPLAY_LEAD_SEC = 1 / 60
+
 // つなぎの設定や既定が変わったら、まだ始まっていないつなぎを立て直す
 useLibrary.subscribe((s, prev) => {
   if (
     s.transitions !== prev.transitions ||
+    s.tracks !== prev.tracks ||
     s.settings.mixDefaultPreset !== prev.settings.mixDefaultPreset ||
     s.settings.mixDefaultBars !== prev.settings.mixDefaultBars
   ) {

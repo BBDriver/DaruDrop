@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { makeUniforms, ShaderRenderer } from '../../gfx/ShaderRenderer'
-import { player } from '../state/player'
+import { beatAt, wallMs } from '@shared/beatClock'
+import { useLibrary } from '../state/library'
+import { currentBeatClock, DISPLAY_LEAD_SEC, player } from '../state/player'
 import { useShaders } from '../state/shaders'
 
 /**
@@ -39,7 +41,8 @@ export function ShaderPreview({ scale = 0.5 }: { scale?: number }) {
     const frame = (now: number): void => {
       const dpr = window.devicePixelRatio || 1
       renderer.resize(canvas.clientWidth * dpr * scale, canvas.clientHeight * dpr * scale)
-      renderer.render(makeUniforms((now - start) / 1000, player.analyzer.latest))
+      const lead = DISPLAY_LEAD_SEC - useLibrary.getState().settings.avOffsetMs / 1000
+      renderer.render(makeUniforms((now - start) / 1000, player.analyzer.latest, beatAt(currentBeatClock(), wallMs(), lead)))
       raf = requestAnimationFrame(frame)
     }
     raf = requestAnimationFrame(frame)
