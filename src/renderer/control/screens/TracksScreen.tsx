@@ -321,7 +321,7 @@ function KeyInput({ track }: { track: Track }) {
     setBad(!ok)
   }
   return (
-    <div className="btn-group">
+    <div className="keyrow">
       <input
         className={`input mono field__num ${bad ? 'is-bad' : ''}`}
         placeholder={track.detectedKey ?? 'Am / 8A'}

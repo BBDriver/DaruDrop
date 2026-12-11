@@ -1225,3 +1225,9 @@ input[type='range'] {
 .sync__flash[data-down='1'] {
   background: var(--b-mid);
 }
+.keyrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
