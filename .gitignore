@@ -3,3 +3,6 @@ out/
 dist/
 *.log
 .DS_Store
+
+# 動作確認用のデータ（生成した音源・ユーザーデータ）
+fixtures/.tmp/

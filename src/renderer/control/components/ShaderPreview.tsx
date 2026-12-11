@@ -6,17 +6,25 @@ import { useShaders } from '../state/shaders'
 /**
  * 出力のプレビュー。出力画面と同じシェーダー・同じ解析値で、操作画面の中に小さく描く。
  * 負荷を抑えるため、表示サイズの半分の解像度で描く。
+ *
+ * canvas はマウントのたびに作り直す。片付けで WebGL のコンテキストを捨てる（loseContext）ので、
+ * 同じ canvas を使い回すと、開発時の StrictMode の再マウントで死んだコンテキストを掴んでしまう。
  */
 export function ShaderPreview({ scale = 0.5 }: { scale?: number }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const hostRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const canvas = canvasRef.current!
+    const host = hostRef.current!
+    const canvas = document.createElement('canvas')
+    canvas.className = 'shader-preview'
+    host.appendChild(canvas)
+
     let renderer: ShaderRenderer
     try {
       renderer = new ShaderRenderer(canvas)
     } catch (e) {
       console.warn('[preview] WebGL2 を使えません', e)
+      canvas.remove()
       return
     }
     const apply = (): void => {
@@ -39,8 +47,9 @@ export function ShaderPreview({ scale = 0.5 }: { scale?: number }) {
       cancelAnimationFrame(raf)
       unsub()
       renderer.dispose()
+      canvas.remove()
     }
   }, [scale])
 
-  return <canvas ref={canvasRef} className="shader-preview" />
+  return <div ref={hostRef} className="shader-preview" />
 }
