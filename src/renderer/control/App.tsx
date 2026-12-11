@@ -4,8 +4,11 @@ import { LibraryScreen } from './screens/LibraryScreen'
 import { LiveScreen } from './screens/LiveScreen'
 import { PlaceholderScreen } from './screens/PlaceholderScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
+import { ShadersScreen } from './screens/ShadersScreen'
 import { useLibrary } from './state/library'
+import { startOutputBridge } from './state/outputBridge'
 import './state/player'
+import { useShaders } from './state/shaders'
 
 export function App() {
   const loaded = useLibrary((s) => s.loaded)
@@ -14,7 +17,11 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('LIBRARY')
 
   useEffect(() => {
-    void useLibrary.getState().init()
+    void (async () => {
+      await useLibrary.getState().init()
+      await useShaders.getState().init()
+      startOutputBridge()
+    })()
   }, [])
 
   // ウィンドウにファイルを落としたときに、ブラウザとして開いてしまわないようにする
@@ -26,6 +33,27 @@ export function App() {
       window.removeEventListener('dragover', prevent)
       window.removeEventListener('drop', prevent)
     }
+  }, [])
+
+  // キーボードショートカット（入力欄にいるときは効かせない）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      if (e.ctrlKey || e.altKey || e.metaKey) return
+      if (e.key === 'f' || e.key === 'F') {
+        void window.daru.output.setFullscreen()
+      } else if (e.key === 'ArrowRight') {
+        useShaders.getState().step(1)
+      } else if (e.key === 'ArrowLeft') {
+        useShaders.getState().step(-1)
+      } else {
+        return
+      }
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   return (
@@ -43,9 +71,11 @@ export function App() {
         {!loaded ? (
           <div className="empty">LOADING…</div>
         ) : screen === 'LIVE' ? (
-          <LiveScreen onOpenLibrary={() => setScreen('LIBRARY')} />
+          <LiveScreen onOpenLibrary={() => setScreen('LIBRARY')} onOpenShaders={() => setScreen('SHADERS')} />
         ) : screen === 'LIBRARY' ? (
           <LibraryScreen onPlay={() => setScreen('LIVE')} />
+        ) : screen === 'SHADERS' ? (
+          <ShadersScreen />
         ) : screen === 'SETTINGS' ? (
           <SettingsScreen />
         ) : (

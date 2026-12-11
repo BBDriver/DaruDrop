@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react'
 import type { DeckId } from '../../audio/Deck'
+import { DotMeters } from '../components/DotMeters'
 import { Frame, Panel } from '../components/Frame'
+import { ShaderPreview } from '../components/ShaderPreview'
+import { useShaders } from '../state/shaders'
 import { DECK_COLORS, Waveform } from '../components/Waveform'
 import { useLibrary } from '../state/library'
 import { player, playOrResume, toggleShuffle, usePlayer } from '../state/player'
 import { formatMs, formatTime } from '../util/format'
 
-export function LiveScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) {
+export function LiveScreen({
+  onOpenLibrary,
+  onOpenShaders,
+}: {
+  onOpenLibrary: () => void
+  onOpenShaders: () => void
+}) {
   const state = usePlayer()
   const tracks = useLibrary((s) => s.tracks)
   const playlists = useLibrary((s) => s.playlists)
@@ -17,11 +26,9 @@ export function LiveScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) {
     <div className="live">
       <div className="live__main">
         <Frame className="preview">
-          <div className="preview__inner">
-            <span className="label">OUTPUT PREVIEW</span>
-            <span className="preview__note">シェーダー出力はステップ2で表示します</span>
-          </div>
+          <ShaderPreview />
         </Frame>
+        <OutputBar onOpenShaders={onOpenShaders} />
 
         <DeckRow deck={state.activeDeck} trackId={state.currentTrackId} role="ON AIR" seekable />
         <DeckRow deck={other} trackId={state.nextTrackId} role="NEXT" />
@@ -52,6 +59,10 @@ export function LiveScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) {
               </button>
             </div>
           </div>
+        </Panel>
+
+        <Panel label="METER">
+          <DotMeters />
         </Panel>
 
         <Panel
@@ -102,6 +113,53 @@ export function LiveScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) {
           </button>
         </div>
       </aside>
+    </div>
+  )
+}
+
+/** プレビューの下：出力中のシェーダーと出力ウィンドウの操作 */
+function OutputBar({ onOpenShaders }: { onOpenShaders: () => void }) {
+  const current = useShaders((s) => s.list.find((x) => x.id === s.currentId))
+  const error = useShaders((s) => (s.currentId ? s.errors[s.currentId] : undefined))
+  const output = useShaders((s) => s.output)
+  const stats = useShaders((s) => s.stats)
+  const step = useShaders((s) => s.step)
+
+  return (
+    <div className="outbar">
+      <div className="btn-group">
+        <button className="btn" onClick={() => step(-1)} title="前のシェーダー（←）">
+          ◀
+        </button>
+        <button className="btn" onClick={() => step(1)} title="次のシェーダー（→）">
+          ▶
+        </button>
+      </div>
+      <button className="outbar__shader" onClick={onOpenShaders} title="SHADERS を開く">
+        <span className="label">SHADER</span>
+        <span className="ellipsis">{current?.name ?? '—'}</span>
+        {error && <span className="tag tag--error">ERROR</span>}
+      </button>
+      <span className="mono small dim outbar__stats">
+        {output.open
+          ? `${output.fullscreen ? 'FULLSCREEN' : 'WINDOW'}${stats ? ` · ${stats.width}×${stats.height} · ${stats.fps} FPS` : ''}`
+          : 'OUTPUT CLOSED'}
+      </span>
+      <div className="btn-group">
+        <button
+          className={`btn ${output.open ? 'is-on' : ''}`}
+          onClick={() => void (output.open ? window.daru.output.close() : window.daru.output.connect())}
+        >
+          OUTPUT
+        </button>
+        <button
+          className={`btn ${output.fullscreen ? 'is-on' : ''}`}
+          onClick={() => void window.daru.output.setFullscreen()}
+          title="出力画面の全画面切り替え（F）"
+        >
+          FULLSCREEN
+        </button>
+      </div>
     </div>
   )
 }

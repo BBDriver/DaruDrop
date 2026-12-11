@@ -1,5 +1,6 @@
 import { useLibrary } from '../state/library'
 import { usePlayer } from '../state/player'
+import { useShaders } from '../state/shaders'
 
 export const SCREENS = ['LIVE', 'LIBRARY', 'TRACKS', 'TRANSITION', 'SHADERS', 'SETTINGS'] as const
 export type Screen = (typeof SCREENS)[number]
@@ -11,6 +12,15 @@ export function Header({ screen, onScreen }: { screen: Screen; onScreen: (s: Scr
   const importProgress = useLibrary((s) => s.importProgress)
   const { status, currentTrackId, activeDeck } = usePlayer()
   const current = currentTrackId ? tracks[currentTrackId] : null
+  const output = useShaders((s) => s.output)
+  const stats = useShaders((s) => s.stats)
+  const showFps = useLibrary((s) => s.settings.showFps)
+
+  const systemLine = !output.open
+    ? 'System: Output closed'
+    : `System: Output ${output.fullscreen ? 'fullscreen' : 'window'}` +
+      (stats ? ` ${stats.width}×${stats.height}` : '') +
+      (stats && showFps ? ` @ ${stats.fps}fps` : '')
 
   const deckLine =
     status === 'stopped' || !current
@@ -27,7 +37,7 @@ export function Header({ screen, onScreen }: { screen: Screen; onScreen: (s: Scr
         <span className="app-header__ver">0.1</span>
       </div>
       <div className="app-header__spec">
-        <div>System: Local Mix + Auto VJ</div>
+        <div>{systemLine}</div>
         <div className="ellipsis">{deckLine}</div>
         <div>{libLine}</div>
       </div>

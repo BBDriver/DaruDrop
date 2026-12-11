@@ -23,7 +23,7 @@ npm run dev        # 開発モード（保存すると画面が即更新され�
 ## 進み具合
 
 - [x] ステップ1：ローカル再生＋プレイリスト（F-01, F-02, F-03）
-- [ ] ステップ2：解析＋シェーダー1枚（F-04, F-16, F-17, F-21）
+- [x] ステップ2：解析＋シェーダー1枚（F-04, F-16, F-17, F-21）
 - [ ] ステップ3：トランジションの仕組み＋プリセット3種（F-09, F-10）
 - [ ] ステップ4：拍の自動検出＋手入力＋ビートロック
 - [ ] ステップ5：ビートマッチング＋トランジション編集
@@ -38,7 +38,10 @@ src/
 ├─ shared/      両プロセス共通の型（Track / Playlist / Settings）とIPCの定義
 └─ renderer/
    ├─ audio/    再生エンジン（Player・Deck A/B・再生順・波形）
-   └─ control/  操作ウィンドウ（React＋zustand）
+   ├─ gfx/      シェーダー描画（WebGL2）
+   ├─ control/  操作ウィンドウ（React＋zustand）
+   └─ output/   出力ウィンドウ（映像だけ）
+resources/shaders/  同梱のサンプルシェーダー（初回起動時にシェーダーフォルダへコピー）
 tests/          単体テスト
 ```
 
@@ -47,3 +50,48 @@ tests/          単体テスト
 `%APPDATA%\darudrop\` に `tracks.json` / `playlists.json` / `settings.json`。
 音源ファイルはコピーせず、元の場所を参照する。
 環境変数 `DARUDROP_USER_DATA` を指定すると、保存先を差し替えられる（動作確認用）。
+
+## シェーダーの書き方
+
+シェーダーフォルダ（既定は `%APPDATA%\darudrop\shaders`、SETTINGS で変更可）に `.frag` / `.glsl` を置くと一覧に出る。
+保存するとすぐ映像に反映される（ホットリロード）。コンパイルエラーのときは直前のシェーダーを出し続け、SHADERS にエラーの行を表示する。
+
+使える値（宣言は自動で付く。行番号はファイルの行のまま）：
+
+| uniform | 内容 |
+| --- | --- |
+| `u_time` | 経過時間（秒） |
+| `u_resolution` | 出力の解像度（px） |
+| `u_bass` / `u_mid` / `u_high` | 低音・中音・高音の強さ（0〜1） |
+| `u_level` | 全体音量（0〜1） |
+| `u_beat` / `u_beatPhase` / `u_bpm` / `u_energy` | ステップ4以降で値が入る（今は0、`u_energy` は `u_level` と同じ） |
+
+書き方は2通り。
+
+```glsl
+// 1) main 形式：fragColor に書く
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_resolution;
+  fragColor = vec4(uv, u_bass, 1.0);
+}
+```
+
+```glsl
+// 2) Shadertoy 形式：mainImage と iTime / iResolution が使える
+void mainImage(out vec4 c, in vec2 p) {
+  c = vec4(p / iResolution.xy, 0.5 + 0.5 * sin(iTime), 1.0);
+}
+```
+
+同名の `.json` で名前・タグ・盛り上がりの範囲を付けられる（無くてもよい）。お気に入り・除外は画面から押すとこの JSON に書き込まれる。
+
+```json
+{ "name": "Pulse Rings", "tags": ["intense"], "energyRange": [0.4, 1.0] }
+```
+
+## ショートカット
+
+| キー | 動作 |
+| --- | --- |
+| F | 出力画面の全画面切り替え（出力画面の上でも効く。Esc で解除） |
+| → / ← | 次 / 前のシェーダー |
