@@ -1,0 +1,113 @@
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { app, BrowserWindow, net, protocol, session, shell } from 'electron'
+import { MEDIA_SCHEME } from '@shared/ipc'
+import { registerIpc } from './ipc'
+import { LibraryStore } from './store/libraryStore'
+
+// 音源ファイル配信用のスキーム。fetch で読めるように特権を付ける（app ready より前に登録が必要）
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: MEDIA_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
+  },
+])
+
+// 曲の再生はアプリが自分で始めるので、ユーザー操作なしの再生を許可する
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
+// 動作確認用：データの保存先を差し替えられるようにする（普段は使わない）
+if (process.env['DARUDROP_USER_DATA']) app.setPath('userData', process.env['DARUDROP_USER_DATA'])
+
+const store = new LibraryStore(app.getPath('userData'))
+
+function registerMediaProtocol(): void {
+  // daru-media://track/<曲ID> → 取り込み済みの曲のファイルだけを返す
+  protocol.handle(MEDIA_SCHEME, async (req) => {
+    const url = new URL(req.url)
+    const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
+    const track = url.hostname === 'track' ? store.getTrack(id) : undefined
+    // 画面は file:// や開発サーバーから読むので、別オリジン扱いになる。読み取りを許可するヘッダーを付ける
+    const cors = { 'Access-Control-Allow-Origin': '*' }
+    if (!track) return new Response('not found', { status: 404, headers: cors })
+    try {
+      const res = await net.fetch(pathToFileURL(track.filePath).toString())
+      const headers = new Headers(res.headers)
+      headers.set('Access-Control-Allow-Origin', '*')
+      return new Response(res.body, { status: res.status, headers })
+    } catch (e) {
+      return new Response(`cannot read: ${(e as Error).message}`, { status: 404, headers: cors })
+    }
+  })
+}
+
+function createControlWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 700,
+    backgroundColor: '#F5F5F2',
+    title: 'DaruDrop',
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      // 最小化しても再生エンジンのタイマーを間引かせない（曲の切り替えが遅れるため）
+      backgroundThrottling: false,
+    },
+  })
+  win.once('ready-to-show', () => win.show())
+
+  // 外部リンクはアプリ内で開かずブラウザへ
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  // ファイルをウィンドウに落としたときに画面が遷移しないようにする
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (!app.isPackaged && devUrl) {
+    void win.loadURL(`${devUrl}/control/index.html`)
+  } else {
+    void win.loadFile(join(import.meta.dirname, '../renderer/control/index.html'))
+  }
+  return win
+}
+
+app.whenReady().then(async () => {
+  await store.load()
+  registerMediaProtocol()
+  registerIpc(store)
+
+  // 出力デバイス名を表示するため、メディア権限の確認だけ許可する（マイクは使わない）
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => {
+    return permission === 'media' || permission === 'speaker-selection'
+  })
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
+    cb(permission === 'speaker-selection')
+  })
+
+  createControlWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createControlWindow()
+  })
+})
+
+let flushed = false
+app.on('before-quit', (e) => {
+  if (flushed) return
+  e.preventDefault()
+  void store.flush().finally(() => {
+    flushed = true
+    app.quit()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

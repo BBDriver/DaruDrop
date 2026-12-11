@@ -1,0 +1,101 @@
+import { promises as fs } from 'node:fs'
+import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { IPC } from '@shared/ipc'
+import type { ImportProgress, ImportResult, Playlist, Settings, Track, TrackPatch } from '@shared/types'
+import { collectAudioFiles, readTracks } from './library/scanner'
+import type { LibraryStore } from './store/libraryStore'
+
+function broadcast(channel: string, payload: unknown): void {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send(channel, payload)
+  }
+}
+
+export function registerIpc(store: LibraryStore): void {
+  // 取り込みは1つずつ順番に（同時に走らせると進み具合の表示が混ざる）
+  let importChain: Promise<unknown> = Promise.resolve()
+  const enqueueImport = (paths: string[]): Promise<ImportResult> => {
+    const run = importChain.then(() => importPaths(store, paths))
+    importChain = run.catch(() => {})
+    return run
+  }
+
+  ipcMain.handle(IPC.getSnapshot, () => store.snapshot())
+
+  ipcMain.handle(IPC.pickAndImportFolders, async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts: Electron.OpenDialogOptions = {
+      title: '音源フォルダを選ぶ',
+      properties: ['openDirectory', 'multiSelections'],
+    }
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (res.canceled || res.filePaths.length === 0) return null
+    return enqueueImport(res.filePaths)
+  })
+
+  ipcMain.handle(IPC.importPaths, (_e, paths: unknown) => {
+    if (!Array.isArray(paths) || !paths.every((p) => typeof p === 'string')) {
+      throw new Error('importPaths: パスの配列が必要です')
+    }
+    return enqueueImport(paths)
+  })
+
+  ipcMain.handle(IPC.rescanFolders, () => enqueueImport(store.getSettings().musicFolders))
+
+  ipcMain.handle(IPC.updateTrack, (_e, id: string, patch: TrackPatch) => {
+    const t = store.updateTrack(id, patch ?? {})
+    if (t) broadcast(IPC.tracksChanged, [t])
+    return t
+  })
+
+  ipcMain.handle(IPC.savePlaylists, (_e, playlists: Playlist[]) => {
+    if (!Array.isArray(playlists)) throw new Error('savePlaylists: 配列が必要です')
+    store.savePlaylists(playlists)
+  })
+
+  ipcMain.handle(IPC.saveSettings, (_e, patch: Partial<Settings>) => store.saveSettings(patch ?? {}))
+}
+
+async function importPaths(store: LibraryStore, paths: string[]): Promise<ImportResult> {
+  // フォルダは再スキャン用に覚えておく
+  const folders: string[] = []
+  for (const p of paths) {
+    const st = await fs.stat(p).catch(() => null)
+    if (st?.isDirectory()) folders.push(p)
+  }
+  if (folders.length > 0) {
+    const known = store.getSettings().musicFolders
+    const merged = [...known]
+    for (const f of folders) {
+      if (!merged.some((k) => k.toLowerCase() === f.toLowerCase())) merged.push(f)
+    }
+    if (merged.length !== known.length) {
+      const s = store.saveSettings({ musicFolders: merged })
+      broadcast(IPC.settingsChanged, s)
+    }
+  }
+
+  const files = await collectAudioFiles(paths)
+  const sendProgress = (p: ImportProgress): void => broadcast(IPC.importProgress, p)
+  const results = await readTracks(files, sendProgress)
+
+  const result: ImportResult = { trackIds: [], added: 0, updated: 0, failed: [] }
+  const changed: Track[] = []
+  const seen = new Set<string>()
+  results.forEach((r, i) => {
+    if (r instanceof Error) {
+      result.failed.push({ filePath: files[i], reason: r.message })
+      return
+    }
+    if (seen.has(r.id)) return // 同じ中身のファイルが2つある
+    seen.add(r.id)
+    const kind = store.upsertTrack(r)
+    if (kind === 'added') result.added++
+    else result.updated++
+    result.trackIds.push(r.id)
+    changed.push(store.getTrack(r.id)!)
+  })
+  if (changed.length > 0) broadcast(IPC.tracksChanged, changed)
+  sendProgress({ total: files.length, done: files.length, current: null, finished: true })
+  return result
+}

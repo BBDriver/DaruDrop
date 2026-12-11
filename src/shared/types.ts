@@ -1,0 +1,94 @@
+// 要件定義「データ設計」に対応する型。ステップ1で使わない項目も先に枠だけ持っておく。
+
+export type BpmSource = 'manual' | 'tap' | 'detected'
+export type BeatOffsetSource = 'auto' | 'manual'
+
+/** 拍子やテンポが変わる区間（F-23）。空配列なら曲全体を bpm・4拍子で扱う */
+export interface BeatGridSection {
+  startMs: number
+  bpm: number
+  beatsPerBar: number
+}
+
+/** tracks.json の1曲 */
+export interface Track {
+  /** ファイルサイズ＋先頭1MB＋末尾1MBのSHA-1。移動しても同じ曲と分かる */
+  id: string
+  filePath: string
+  title: string
+  artist: string
+  album: string
+  durationMs: number
+  bpm: number | null
+  bpmSource: BpmSource | null
+  detectedBpm: number | null
+  key: string | null
+  beatOffsetMs: number | null
+  beatOffsetSource: BeatOffsetSource | null
+  mixInBar: number | null
+  mixOutBar: number | null
+  preferredShaders: string[]
+  beatGrid: BeatGridSection[]
+  addedAt: string
+  updatedAt: string
+}
+
+/** playlists.json の1件 */
+export interface Playlist {
+  id: string
+  name: string
+  trackIds: string[]
+  shuffle: boolean
+  updatedAt: string
+}
+
+/** settings.json */
+export interface Settings {
+  /** 空文字は既定の出力デバイス */
+  audioOutputDeviceId: string
+  /** 0〜1 */
+  masterVolume: number
+  /** プレイリストの最後まで行ったら頭に戻る */
+  repeat: boolean
+  /** 取り込んだ音源フォルダ（再スキャン用） */
+  musicFolders: string[]
+  lastPlaylistId: string | null
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  audioOutputDeviceId: '',
+  masterVolume: 0.8,
+  repeat: true,
+  musicFolders: [],
+  lastPlaylistId: null,
+}
+
+export interface LibrarySnapshot {
+  tracks: Track[]
+  playlists: Playlist[]
+  settings: Settings
+}
+
+/** 取り込みの進み具合 */
+export interface ImportProgress {
+  /** 見つかった音源ファイル数 */
+  total: number
+  /** 処理済み数 */
+  done: number
+  /** 現在処理中のファイル名 */
+  current: string | null
+  finished: boolean
+}
+
+export interface ImportResult {
+  /** 指定したパス順に並んだ取り込み済み曲ID（重複なし） */
+  trackIds: string[]
+  added: number
+  updated: number
+  failed: { filePath: string; reason: string }[]
+}
+
+/** レンダラーから書き換えてよい曲の項目 */
+export type TrackPatch = Partial<Pick<Track, 'title' | 'artist' | 'durationMs'>>
+
+export const AUDIO_EXTENSIONS = ['.mp3', '.flac', '.wav', '.aac', '.m4a', '.ogg', '.opus'] as const

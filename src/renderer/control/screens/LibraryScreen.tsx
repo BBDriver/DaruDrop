@@ -1,0 +1,464 @@
+import { useMemo, useState } from 'react'
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core'
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import type { Playlist, Track } from '@shared/types'
+import { playlistDurationMs, useLibrary } from '../state/library'
+import { playPlaylist, usePlayer } from '../state/player'
+import { formatMs } from '../util/format'
+
+export function LibraryScreen({ onPlay }: { onPlay: () => void }) {
+  const view = useLibrary((s) => s.view)
+  const playlists = useLibrary((s) => s.playlists)
+  const playlist = view.kind === 'playlist' ? playlists.find((p) => p.id === view.id) : undefined
+
+  return (
+    <div className="library">
+      <Sidebar />
+      <div className="library__main">
+        {playlist ? <PlaylistView playlist={playlist} onPlay={onPlay} /> : <AllTracksView />}
+        <DropArea targetPlaylistId={playlist?.id ?? null} />
+      </div>
+    </div>
+  )
+}
+
+// ---------------- 左：プレイリスト一覧・取り込み ----------------
+
+function Sidebar() {
+  const { playlists, view, tracks, importProgress, lastImport } = useLibrary()
+  const { setView, createPlaylist, importFolders, rescan } = useLibrary.getState()
+  const playingId = usePlayer((s) => s.playlistId)
+  const trackCount = Object.keys(tracks).length
+
+  return (
+    <aside className="library__side">
+      <section className="side-block">
+        <header className="side-block__head">
+          <span className="label">PLAYLISTS</span>
+          <button
+            className="btn btn--small"
+            onClick={() => setView({ kind: 'playlist', id: createPlaylist() })}
+          >
+            + NEW
+          </button>
+        </header>
+        <ul className="side-list">
+          {playlists.map((p) => (
+            <li key={p.id}>
+              <button
+                className={`side-item ${view.kind === 'playlist' && view.id === p.id ? 'is-on' : ''}`}
+                onClick={() => setView({ kind: 'playlist', id: p.id })}
+              >
+                <span className="ellipsis">
+                  {playingId === p.id ? '▶ ' : ''}
+                  {p.name}
+                </span>
+                <span className="mono small">{p.trackIds.length}</span>
+              </button>
+            </li>
+          ))}
+          {playlists.length === 0 && <li className="side-empty small">まだありません</li>}
+        </ul>
+      </section>
+
+      <section className="side-block">
+        <header className="side-block__head">
+          <span className="label">LIBRARY</span>
+        </header>
+        <ul className="side-list">
+          <li>
+            <button
+              className={`side-item ${view.kind === 'all' ? 'is-on' : ''}`}
+              onClick={() => setView({ kind: 'all' })}
+            >
+              <span>ALL TRACKS</span>
+              <span className="mono small">{trackCount}</span>
+            </button>
+          </li>
+        </ul>
+        <div className="btn-col">
+          <button className="btn" onClick={() => void importFolders()} disabled={!!importProgress}>
+            + ADD FOLDER
+          </button>
+          <button className="btn" onClick={() => void rescan()} disabled={!!importProgress}>
+            RESCAN
+          </button>
+        </div>
+      </section>
+
+      <section className="side-block">
+        <header className="side-block__head">
+          <span className="label">ANALYSIS</span>
+        </header>
+        {importProgress ? (
+          <div className="progress">
+            <div className="progress__bar">
+              <span
+                style={{
+                  width: `${importProgress.total ? (importProgress.done / importProgress.total) * 100 : 0}%`,
+                }}
+              />
+            </div>
+            <div className="mono small">
+              {importProgress.done}/{importProgress.total}
+            </div>
+            <div className="small ellipsis dim">{importProgress.current ?? ''}</div>
+          </div>
+        ) : lastImport ? (
+          <div className="small">
+            <div className="mono">
+              +{lastImport.added} NEW / {lastImport.updated} UPDATED
+            </div>
+            {lastImport.failed.length > 0 && (
+              <details className="failed">
+                <summary className="mono">{lastImport.failed.length} FAILED</summary>
+                <ul>
+                  {lastImport.failed.map((f) => (
+                    <li key={f.filePath} className="ellipsis" title={f.reason}>
+                      {f.filePath}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        ) : (
+          <div className="small dim">タグの読み込みのみ（拍の解析はステップ4）</div>
+        )}
+      </section>
+    </aside>
+  )
+}
+
+// ---------------- 右：プレイリストの曲順 ----------------
+
+function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => void }) {
+  const tracks = useLibrary((s) => s.tracks)
+  const { renamePlaylist, deletePlaylist, setPlaylistTracks, removeTrackFromPlaylist, setPlaylistShuffle } =
+    useLibrary.getState()
+  const playingTrack = usePlayer((s) => (s.playlistId === playlist.id ? s.currentTrackId : null))
+  const failed = usePlayer((s) => s.failedTrackIds)
+  const [name, setName] = useState(playlist.name)
+  const [editingFor, setEditingFor] = useState(playlist.id)
+  if (editingFor !== playlist.id) {
+    setEditingFor(playlist.id)
+    setName(playlist.name)
+  }
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+
+  const onDragEnd = (e: DragEndEvent): void => {
+    const { active, over } = e
+    if (!over || active.id === over.id) return
+    const from = playlist.trackIds.indexOf(String(active.id))
+    const to = playlist.trackIds.indexOf(String(over.id))
+    if (from < 0 || to < 0) return
+    setPlaylistTracks(playlist.id, arrayMove(playlist.trackIds, from, to))
+  }
+
+  const play = (startTrackId?: string): void => {
+    playPlaylist(playlist.id, startTrackId)
+    onPlay()
+  }
+
+  return (
+    <section className="pl">
+      <header className="pl__head">
+        <input
+          className="pl__name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => (name.trim() ? renamePlaylist(playlist.id, name) : setName(playlist.name))}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          aria-label="プレイリスト名"
+        />
+        <span className="mono small dim">
+          {playlist.trackIds.length} TRACKS · {formatMs(playlistDurationMs(playlist, tracks))}
+        </span>
+        <div className="pl__actions">
+          <button className="btn btn--play" onClick={() => play()} disabled={playlist.trackIds.length === 0}>
+            ▶ PLAY
+          </button>
+          <button
+            className={`btn ${playlist.shuffle ? 'is-on' : ''}`}
+            onClick={() => setPlaylistShuffle(playlist.id, !playlist.shuffle)}
+          >
+            SHUFFLE
+          </button>
+          <button
+            className="btn"
+            onClick={() => {
+              if (confirm(`プレイリスト「${playlist.name}」を削除しますか？（曲データは残ります）`)) {
+                deletePlaylist(playlist.id)
+              }
+            }}
+          >
+            DELETE
+          </button>
+        </div>
+      </header>
+
+      {playlist.trackIds.length === 0 ? (
+        <div className="empty">
+          <p>曲がありません。</p>
+          <p className="small dim">
+            「+ ADD FOLDER」で取り込むか、下の枠にファイル・フォルダをドロップしてください。ALL
+            TRACKSから追加することもできます。
+          </p>
+        </div>
+      ) : (
+        // DndContext は中に div を作るので、table の外に置く
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th className="col-handle" />
+                <th className="col-no">#</th>
+                <th>TITLE</th>
+                <th>ARTIST</th>
+                <th className="col-num">BPM</th>
+                <th className="col-num">KEY</th>
+                <th className="col-num">TIME</th>
+                <th className="col-mix">NEXT MIX</th>
+                <th className="col-num">MATCH</th>
+                <th className="col-x" />
+              </tr>
+            </thead>
+            <SortableContext items={playlist.trackIds} strategy={verticalListSortingStrategy}>
+              <tbody>
+                {playlist.trackIds.map((id, i) => (
+                  <SortableRow
+                    key={id}
+                    id={id}
+                    index={i}
+                    track={tracks[id]}
+                    isLast={i === playlist.trackIds.length - 1}
+                    playing={playingTrack === id}
+                    failed={failed.includes(id)}
+                    onPlay={() => play(id)}
+                    onRemove={() => removeTrackFromPlaylist(playlist.id, id)}
+                  />
+                ))}
+              </tbody>
+            </SortableContext>
+          </table>
+        </div>
+        </DndContext>
+      )}
+    </section>
+  )
+}
+
+function SortableRow({
+  id,
+  index,
+  track,
+  isLast,
+  playing,
+  failed,
+  onPlay,
+  onRemove,
+}: {
+  id: string
+  index: number
+  track: Track | undefined
+  isLast: boolean
+  playing: boolean
+  failed: boolean
+  onPlay: () => void
+  onRemove: () => void
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+  const style = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+  }
+  return (
+    <tr
+      ref={setNodeRef}
+      style={style}
+      className={`${playing ? 'is-playing' : ''} ${isDragging ? 'is-dragging' : ''} ${failed ? 'is-failed' : ''}`}
+      onDoubleClick={onPlay}
+      title="ダブルクリックでここから再生"
+    >
+      <td className="col-handle" {...attributes} {...listeners} title="ドラッグで並べ替え">
+        ⋮⋮
+      </td>
+      <td className="col-no mono">{playing ? '▶' : String(index + 1).padStart(2, '0')}</td>
+      <td className="ellipsis">{track?.title ?? '(見つからない曲)'}</td>
+      <td className="ellipsis dim">{track?.artist ?? ''}</td>
+      <td className="col-num mono">{track?.bpm ?? '—'}</td>
+      <td className="col-num mono">{track?.key ?? '—'}</td>
+      <td className="col-num mono">{failed ? 'SKIP' : formatMs(track?.durationMs ?? 0)}</td>
+      <td className="col-mix mono dim">{isLast ? '' : 'GAPLESS'}</td>
+      <td className="col-num mono dim">—</td>
+      <td className="col-x">
+        <button className="icon-btn" onClick={onRemove} title="プレイリストから外す">
+          ×
+        </button>
+      </td>
+    </tr>
+  )
+}
+
+// ---------------- 右：全曲一覧 ----------------
+
+function AllTracksView() {
+  const tracks = useLibrary((s) => s.tracks)
+  const playlists = useLibrary((s) => s.playlists)
+  const { addTracksToPlaylist, createPlaylist, setView } = useLibrary.getState()
+  const [query, setQuery] = useState('')
+  const [target, setTarget] = useState<string>('')
+  const targetId = playlists.some((p) => p.id === target) ? target : (playlists[0]?.id ?? '')
+  const targetPl = playlists.find((p) => p.id === targetId)
+
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const all = Object.values(tracks).sort(
+      (a, b) => a.artist.localeCompare(b.artist, 'ja') || a.title.localeCompare(b.title, 'ja'),
+    )
+    if (!q) return all
+    return all.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q))
+  }, [tracks, query])
+
+  const addAll = (): void => {
+    const ids = list.map((t) => t.id)
+    if (targetPl) addTracksToPlaylist(targetPl.id, ids)
+    else setView({ kind: 'playlist', id: createPlaylist(undefined, ids) })
+  }
+
+  return (
+    <section className="pl">
+      <header className="pl__head">
+        <span className="pl__title">ALL TRACKS</span>
+        <input
+          className="input"
+          placeholder="検索（曲名・アーティスト・アルバム）"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="pl__actions">
+          <label className="label">
+            ADD TO{' '}
+            <select className="input" value={targetId} onChange={(e) => setTarget(e.target.value)}>
+              {playlists.length === 0 && <option value="">（新しいプレイリスト）</option>}
+              {playlists.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="btn" onClick={addAll} disabled={list.length === 0}>
+            + ADD {query ? 'RESULTS' : 'ALL'}
+          </button>
+        </div>
+      </header>
+
+      {list.length === 0 ? (
+        <div className="empty">
+          <p>{query ? '見つかりません。' : '曲がありません。'}</p>
+          {!query && <p className="small dim">「+ ADD FOLDER」で音源フォルダを取り込んでください。</p>}
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>TITLE</th>
+                <th>ARTIST</th>
+                <th>ALBUM</th>
+                <th className="col-num">BPM</th>
+                <th className="col-num">KEY</th>
+                <th className="col-num">TIME</th>
+                <th className="col-add" />
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((t) => {
+                const inTarget = targetPl?.trackIds.includes(t.id) ?? false
+                return (
+                  <tr key={t.id} title={t.filePath}>
+                    <td className="ellipsis">{t.title}</td>
+                    <td className="ellipsis dim">{t.artist}</td>
+                    <td className="ellipsis dim">{t.album}</td>
+                    <td className="col-num mono">{t.bpm ?? '—'}</td>
+                    <td className="col-num mono">{t.key ?? '—'}</td>
+                    <td className="col-num mono">{formatMs(t.durationMs)}</td>
+                    <td className="col-add">
+                      <button
+                        className="btn btn--small"
+                        disabled={inTarget}
+                        onClick={() =>
+                          targetPl
+                            ? addTracksToPlaylist(targetPl.id, [t.id])
+                            : setView({ kind: 'playlist', id: createPlaylist(undefined, [t.id]) })
+                        }
+                      >
+                        {inTarget ? 'ADDED' : '+ ADD'}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+// ---------------- ドロップ領域 ----------------
+
+function DropArea({ targetPlaylistId }: { targetPlaylistId: string | null }) {
+  const [over, setOver] = useState(false)
+  const importDropped = useLibrary((s) => s.importDropped)
+  const busy = useLibrary((s) => !!s.importProgress)
+
+  return (
+    <div
+      className={`drop ${over ? 'is-over' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        const paths = [...e.dataTransfer.files].map((f) => window.daru.getPathForFile(f)).filter(Boolean)
+        void importDropped(paths, targetPlaylistId)
+      }}
+    >
+      <span className="label">DROP</span>
+      <span>
+        {busy
+          ? '取り込み中…'
+          : targetPlaylistId
+            ? 'ファイル・フォルダをここにドロップ → 取り込んでこのプレイリストに追加'
+            : 'ファイル・フォルダをここにドロップ → ライブラリに取り込む'}
+      </span>
+    </div>
+  )
+}

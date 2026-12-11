@@ -1,0 +1,26 @@
+/* 画面仕様.md「デザインルール」（案B） */
+:root {
+  --bg: #f5f5f2;
+  --panel: #ffffff;
+  --ink: #111111;
+  --ink-2: #555555;
+  --ink-3: #9a9a96;
+  --line: 1px solid var(--ink);
+  --line-soft: 1px solid #d9d9d4;
+
+  /* デッキA：青系 */
+  --a-outer: #bfd0f5;
+  --a-mid: #3d6be0;
+  --a-core: #0b1f66;
+  /* デッキB・つなぎ：オレンジ系 */
+  --b-outer: #fad2bc;
+  --b-mid: #e5602f;
+  --b-core: #5a1e0a;
+  /* 拍子の印 */
+  --meter: #ffe08a;
+
+  --font-sans: 'Space Grotesk', 'Noto Sans JP', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Noto Sans JP', ui-monospace, monospace;
+
+  --gap: 12px;
+}
