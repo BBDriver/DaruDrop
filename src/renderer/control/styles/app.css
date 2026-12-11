@@ -16,6 +16,16 @@ body {
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
+/*
+ * 行の高さは要素ごとに 1px 単位へ丸める。倍率のままだと 14px × 1.45 = 20.3px のように端数が出て、
+ * 下の要素がすべて 0.5px のような位置に乗る。すると、ホイールを回したときの画面の合成のしかたで
+ * 丸め方が変わり、再生中（毎フレーム描き直す）に画面が 1px ずつ上下に揺れて見える。
+ */
+*,
+*::before,
+*::after {
+  line-height: round(nearest, 1.45em, 1px);
+}
 input,
 select,
 button,
@@ -59,8 +69,11 @@ button:disabled {
   letter-spacing: 0.08em;
   border: var(--line);
   padding: 0 6px;
-  line-height: 18px;
   background: var(--meter);
+}
+.tag,
+.tag * {
+  line-height: 18px;
 }
 .empty {
   padding: 32px;
@@ -80,8 +93,11 @@ button:disabled {
   border: var(--line);
   border-radius: 0;
   padding: 6px 12px;
-  line-height: 1.2;
   white-space: nowrap;
+}
+.btn,
+.btn * {
+  line-height: round(nearest, 1.2em, 1px);
 }
 .btn:hover:not(:disabled) {
   background: #ebebE6;
@@ -249,8 +265,11 @@ input[type='range'] {
 .app-header__spec {
   font-family: var(--font-mono);
   font-size: 11px;
-  line-height: 1.5;
   min-width: 0;
+}
+.app-header__spec,
+.app-header__spec * {
+  line-height: round(nearest, 1.5em, 1px);
 }
 .app-header__nav {
   display: flex;
@@ -306,7 +325,8 @@ input[type='range'] {
 }
 .preview {
   aspect-ratio: 16 / 9;
-  max-height: 42vh;
+  /* 高さに端数が出ないよう 1px 単位に丸める（上の「行の高さ」と同じ理由） */
+  max-height: round(down, 42vh, 1px);
   background: #0d0d0d;
   color: #f5f5f2;
 }
