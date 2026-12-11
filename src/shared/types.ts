@@ -53,6 +53,17 @@ export interface Settings {
   /** 取り込んだ音源フォルダ（再スキャン用） */
   musicFolders: string[]
   lastPlaylistId: string | null
+  /** シェーダーフォルダ。空文字はアプリのデータフォルダ内の shaders */
+  shaderFolder: string
+  /** シェーダーファイルの保存を見て自動で読み直す */
+  hotReload: boolean
+  /** 出力画面を全画面にするモニター（null は操作画面と別のモニターを自動で選ぶ） */
+  outputDisplayId: number | null
+  /** 出力の描画解像度の倍率（重いシェーダー用に下げられる） */
+  renderScale: number
+  /** 出力画面の FPS を操作画面に表示する */
+  showFps: boolean
+  lastShaderId: string | null
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -61,6 +72,12 @@ export const DEFAULT_SETTINGS: Settings = {
   repeat: true,
   musicFolders: [],
   lastPlaylistId: null,
+  shaderFolder: '',
+  hotReload: true,
+  outputDisplayId: null,
+  renderScale: 1,
+  showFps: true,
+  lastShaderId: null,
 }
 
 export interface LibrarySnapshot {

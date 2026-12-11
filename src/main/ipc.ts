@@ -5,13 +5,19 @@ import type { ImportProgress, ImportResult, Playlist, Settings, Track, TrackPatc
 import { collectAudioFiles, readTracks } from './library/scanner'
 import type { LibraryStore } from './store/libraryStore'
 
-function broadcast(channel: string, payload: unknown): void {
+export function broadcast(channel: string, payload: unknown): void {
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed()) w.webContents.send(channel, payload)
   }
 }
 
-export function registerIpc(store: LibraryStore): void {
+/**
+ * @param onSettingsSaved 設定が変わったときにメイン側で反映する処理（シェーダーフォルダ・出力先など）
+ */
+export function registerIpc(
+  store: LibraryStore,
+  onSettingsSaved: (patch: Partial<Settings>) => void,
+): void {
   // 取り込みは1つずつ順番に（同時に走らせると進み具合の表示が混ざる）
   let importChain: Promise<unknown> = Promise.resolve()
   const enqueueImport = (paths: string[]): Promise<ImportResult> => {
@@ -53,7 +59,11 @@ export function registerIpc(store: LibraryStore): void {
     store.savePlaylists(playlists)
   })
 
-  ipcMain.handle(IPC.saveSettings, (_e, patch: Partial<Settings>) => store.saveSettings(patch ?? {}))
+  ipcMain.handle(IPC.saveSettings, (_e, patch: Partial<Settings>) => {
+    const s = store.saveSettings(patch ?? {})
+    onSettingsSaved(patch ?? {})
+    return s
+  })
 }
 
 async function importPaths(store: LibraryStore, paths: string[]): Promise<ImportResult> {

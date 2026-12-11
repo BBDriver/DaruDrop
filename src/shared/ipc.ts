@@ -1,3 +1,5 @@
+import type { DisplayInfo, OutputState } from './output'
+import type { ShaderInfo, ShaderMeta } from './shader'
 import type {
   ImportProgress,
   ImportResult,
@@ -19,11 +21,32 @@ export const IPC = {
   updateTrack: 'tracks:update',
   savePlaylists: 'playlists:save',
   saveSettings: 'settings:save',
+
+  shadersGet: 'shaders:get',
+  shadersChanged: 'shaders:changed',
+  shadersUpdateMeta: 'shaders:updateMeta',
+  shadersOpenFile: 'shaders:openFile',
+  shadersOpenFolder: 'shaders:openFolder',
+  shadersPickFolder: 'shaders:pickFolder',
+
+  outputConnect: 'output:connect',
+  outputClose: 'output:close',
+  outputFullscreen: 'output:fullscreen',
+  outputGetState: 'output:getState',
+  outputDisplays: 'output:displays',
+  outputState: 'output:state',
+  /** メイン → 各画面：MessagePort の受け渡し */
+  outputPort: 'output:port',
 } as const
 
 /** 音源ファイルを読むURL。パスではなく曲IDで引くので、取り込み済みの曲しか読めない */
 export const MEDIA_SCHEME = 'daru-media'
 export const mediaUrl = (trackId: string): string => `${MEDIA_SCHEME}://track/${trackId}`
+
+export interface ShaderLibrarySnapshot {
+  folder: string
+  shaders: ShaderInfo[]
+}
 
 /** プリロードが window.daru として公開するAPI */
 export interface DaruApi {
@@ -42,4 +65,26 @@ export interface DaruApi {
   onImportProgress(cb: (p: ImportProgress) => void): () => void
   onTracksChanged(cb: (tracks: Track[]) => void): () => void
   onSettingsChanged(cb: (settings: Settings) => void): () => void
+
+  shaders: {
+    get(): Promise<ShaderLibrarySnapshot>
+    updateMeta(id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded'>): Promise<ShaderInfo | null>
+    /** シェーダーファイルを既定のエディタで開く */
+    openFile(id: string): Promise<void>
+    openFolder(): Promise<void>
+    /** フォルダを選んで切り替える。キャンセル時は null */
+    pickFolder(): Promise<string | null>
+    onChanged(cb: (snap: ShaderLibrarySnapshot) => void): () => void
+  }
+
+  output: {
+    /** 出力ウィンドウを開き（開いていればそのまま）、操作画面とつなぐ */
+    connect(): Promise<void>
+    close(): Promise<void>
+    /** on を省略すると切り替え */
+    setFullscreen(on?: boolean): Promise<void>
+    getState(): Promise<OutputState>
+    listDisplays(): Promise<DisplayInfo[]>
+    onState(cb: (s: OutputState) => void): () => void
+  }
 }

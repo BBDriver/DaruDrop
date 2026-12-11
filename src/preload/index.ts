@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { IPC, type DaruApi } from '@shared/ipc'
+import { IPC, type DaruApi, type ShaderLibrarySnapshot } from '@shared/ipc'
+import { OUTPUT_PORT_MESSAGE, type OutputState } from '@shared/output'
 import type { ImportProgress, Settings, Track } from '@shared/types'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -7,6 +8,11 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   ipcRenderer.on(channel, listener)
   return () => ipcRenderer.removeListener(channel, listener)
 }
+
+// 操作画面と出力画面をつなぐ MessagePort を、画面側（隔離されたワールド）へ渡す
+ipcRenderer.on(IPC.outputPort, (e) => {
+  window.postMessage({ type: OUTPUT_PORT_MESSAGE }, '*', e.ports)
+})
 
 const api: DaruApi = {
   getSnapshot: () => ipcRenderer.invoke(IPC.getSnapshot),
@@ -20,6 +26,24 @@ const api: DaruApi = {
   onImportProgress: (cb) => subscribe<ImportProgress>(IPC.importProgress, cb),
   onTracksChanged: (cb) => subscribe<Track[]>(IPC.tracksChanged, cb),
   onSettingsChanged: (cb) => subscribe<Settings>(IPC.settingsChanged, cb),
+
+  shaders: {
+    get: () => ipcRenderer.invoke(IPC.shadersGet),
+    updateMeta: (id, patch) => ipcRenderer.invoke(IPC.shadersUpdateMeta, id, patch),
+    openFile: (id) => ipcRenderer.invoke(IPC.shadersOpenFile, id),
+    openFolder: () => ipcRenderer.invoke(IPC.shadersOpenFolder),
+    pickFolder: () => ipcRenderer.invoke(IPC.shadersPickFolder),
+    onChanged: (cb) => subscribe<ShaderLibrarySnapshot>(IPC.shadersChanged, cb),
+  },
+
+  output: {
+    connect: () => ipcRenderer.invoke(IPC.outputConnect),
+    close: () => ipcRenderer.invoke(IPC.outputClose),
+    setFullscreen: (on) => ipcRenderer.invoke(IPC.outputFullscreen, on),
+    getState: () => ipcRenderer.invoke(IPC.outputGetState),
+    listDisplays: () => ipcRenderer.invoke(IPC.outputDisplays),
+    onState: (cb) => subscribe<OutputState>(IPC.outputState, cb),
+  },
 }
 
 contextBridge.exposeInMainWorld('daru', api)

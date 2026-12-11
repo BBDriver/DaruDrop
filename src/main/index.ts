@@ -1,8 +1,11 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, net, protocol, session, shell } from 'electron'
-import { MEDIA_SCHEME } from '@shared/ipc'
-import { registerIpc } from './ipc'
+import { IPC, MEDIA_SCHEME } from '@shared/ipc'
+import { broadcast, registerIpc } from './ipc'
+import { OutputWindowManager } from './output/outputWindow'
+import { registerShaderAndOutputIpc } from './shaders/shaderIpc'
+import { seedShaderFolder, ShaderLibrary } from './shaders/shaderLibrary'
 import { LibraryStore } from './store/libraryStore'
 
 // 音源ファイル配信用のスキーム。fetch で読めるように特権を付ける（app ready より前に登録が必要）
@@ -20,6 +23,26 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 if (process.env['DARUDROP_USER_DATA']) app.setPath('userData', process.env['DARUDROP_USER_DATA'])
 
 const store = new LibraryStore(app.getPath('userData'))
+
+let controlWindow: BrowserWindow | null = null
+
+const shaders = new ShaderLibrary((list) =>
+  broadcast(IPC.shadersChanged, { folder: shaders.currentFolder, shaders: list }),
+)
+const output = new OutputWindowManager(
+  () => controlWindow,
+  () => store.getSettings().outputDisplayId,
+  (s) => broadcast(IPC.outputState, s),
+)
+
+const defaultShaderFolder = (): string => join(app.getPath('userData'), 'shaders')
+// ビルド結果（out/main）から見たリポジトリ直下の resources/shaders
+const bundledShaderFolder = (): string => join(import.meta.dirname, '..', '..', 'resources', 'shaders')
+
+async function openShaderFolder(): Promise<void> {
+  const s = store.getSettings()
+  await shaders.open(s.shaderFolder || defaultShaderFolder(), s.hotReload)
+}
 
 function registerMediaProtocol(): void {
   // daru-media://track/<曲ID> → 取り込み済みの曲のファイルだけを返す
@@ -61,6 +84,11 @@ function createControlWindow(): BrowserWindow {
     },
   })
   win.once('ready-to-show', () => win.show())
+  // 操作画面を閉じたら出力画面も閉じてアプリを終える
+  win.on('closed', () => {
+    controlWindow = null
+    output.close()
+  })
 
   // 外部リンクはアプリ内で開かずブラウザへ
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -82,7 +110,16 @@ function createControlWindow(): BrowserWindow {
 app.whenReady().then(async () => {
   await store.load()
   registerMediaProtocol()
-  registerIpc(store)
+  registerIpc(store, (patch) => {
+    if ('shaderFolder' in patch) void openShaderFolder()
+    else if ('hotReload' in patch) shaders.setHotReload(store.getSettings().hotReload)
+    if ('outputDisplayId' in patch) output.moveToPreferredDisplay()
+  })
+  registerShaderAndOutputIpc({ store, shaders, output, openShaderFolder, broadcast })
+
+  // 初回はサンプルシェーダーを既定のフォルダへ入れておく
+  await seedShaderFolder(defaultShaderFolder(), bundledShaderFolder())
+  await openShaderFolder()
 
   // 出力デバイス名を表示するため、メディア権限の確認だけ許可する（マイクは使わない）
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => {
@@ -92,9 +129,9 @@ app.whenReady().then(async () => {
     cb(permission === 'speaker-selection')
   })
 
-  createControlWindow()
+  controlWindow = createControlWindow()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createControlWindow()
+    if (!controlWindow) controlWindow = createControlWindow()
   })
 })
 
@@ -102,6 +139,7 @@ let flushed = false
 app.on('before-quit', (e) => {
   if (flushed) return
   e.preventDefault()
+  shaders.dispose()
   void store.flush().finally(() => {
     flushed = true
     app.quit()

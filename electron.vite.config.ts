@@ -26,6 +26,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           control: resolve(root, 'src/renderer/control/index.html'),
+          output: resolve(root, 'src/renderer/output/index.html'),
         },
       },
     },
