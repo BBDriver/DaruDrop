@@ -44,6 +44,19 @@ export function currentBeatClock(): BeatClock | null {
 /** 描いた絵が画面に出るまでの遅れ（だいたい1フレーム）。この分だけ拍を先回りする */
 export const DISPLAY_LEAD_SEC = 1 / 60
 
+/**
+ * 次の小節の頭が「聞こえる」までの ms（ビートロック中のシェーダー切り替え用）。
+ * 鳴っていない・拍が分からないときは null
+ */
+export function msUntilNextBar(): number | null {
+  const b = player.getBeat()
+  if (!b || !b.playing || b.bpm <= 0) return null
+  const beats = b.beatsPerBar - b.beatInBar
+  // 切り替えの指示が出力画面で描かれるまでの遅れ（1フレーム）を先回りする
+  const ms = (beats * 60000) / b.bpm - DISPLAY_LEAD_SEC * 1000 + useLibrary.getState().settings.avOffsetMs
+  return ms < 5 ? ms + (b.beatsPerBar * 60000) / b.bpm : ms
+}
+
 // つなぎの設定や既定が変わったら、まだ始まっていないつなぎを立て直す
 useLibrary.subscribe((s, prev) => {
   if (

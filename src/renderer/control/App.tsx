@@ -6,8 +6,10 @@ import { LiveScreen } from './screens/LiveScreen'
 import { PlaceholderScreen } from './screens/PlaceholderScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { ShadersScreen } from './screens/ShadersScreen'
+import { TracksScreen } from './screens/TracksScreen'
 import { useLibrary } from './state/library'
 import { startAnalysis } from './state/analysis'
+import { heardTrackId, scaleBeat, tap, toggleBeatLock } from './state/beatEdit'
 import { startOutputBridge } from './state/outputBridge'
 import { useShaders } from './state/shaders'
 
@@ -51,6 +53,14 @@ export function App() {
         useShaders.getState().step(1)
       } else if (e.key === 'ArrowLeft') {
         useShaders.getState().step(-1)
+      } else if (e.key === ' ') {
+        if (e.repeat) return
+        tap()
+      } else if (e.key === ']' || e.key === '[') {
+        const id = heardTrackId()
+        if (id) scaleBeat(id, e.key === ']' ? 2 : 0.5)
+      } else if (e.key === 'l' || e.key === 'L') {
+        toggleBeatLock()
       } else {
         return
       }
@@ -78,6 +88,8 @@ export function App() {
           <LiveScreen onOpenLibrary={() => setScreen('LIBRARY')} onOpenShaders={() => setScreen('SHADERS')} />
         ) : screen === 'LIBRARY' ? (
           <LibraryScreen onPlay={() => setScreen('LIVE')} />
+        ) : screen === 'TRACKS' ? (
+          <TracksScreen />
         ) : screen === 'SHADERS' ? (
           <ShadersScreen />
         ) : screen === 'SETTINGS' ? (

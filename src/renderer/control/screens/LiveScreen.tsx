@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { DeckId } from '../../audio/Deck'
+import { camelot } from '@shared/beatDetect'
+import { BeatPanel, formatBpm } from '../components/BeatPanel'
 import { DotMeters } from '../components/DotMeters'
+import { toggleBeatLock } from '../state/beatEdit'
+import { trackGrid } from '../state/player'
 import { NextMixPanel } from '../components/NextMix'
 import { Frame, Panel } from '../components/Frame'
 import { ShaderPreview } from '../components/ShaderPreview'
@@ -38,6 +42,7 @@ export function LiveScreen({
       </div>
 
       <aside className="live__side">
+        <BeatPanel />
         <NextMixPanel />
 
         <Panel label="METER">
@@ -84,15 +89,26 @@ export function LiveScreen({
         </Panel>
 
         <div className="btn-row">
-          <button className="btn btn--wide" disabled title="ステップ4で使えるようになります">
-            BEAT LOCK
-          </button>
+          <BeatLockButton />
           <button className="btn btn--wide" disabled title="ステップ6で使えるようになります">
             AUTO VJ
           </button>
         </div>
       </aside>
     </div>
+  )
+}
+
+function BeatLockButton() {
+  const lock = useLibrary((s) => s.settings.beatLock)
+  return (
+    <button
+      className={`btn btn--wide ${lock ? 'is-on' : ''}`}
+      onClick={toggleBeatLock}
+      title="ビートロック（L）：鳴っている曲の拍を固定し、シェーダーの切り替えを小節の頭に合わせる"
+    >
+      BEAT LOCK
+    </button>
   )
 }
 
@@ -160,6 +176,9 @@ function DeckRow({
   const pos = usePosition(deck, onDeck)
   const active = role === 'ON AIR'
   const mixing = usePlayer((s) => !!s.mix && s.mix.toId === trackId && !active)
+  const grid = trackGrid(track)
+  const sig = grid ? grid.sections.map((x) => `${x.beatsPerBar}/4`).filter((v, i, a) => a.indexOf(v) === i).join('·') : '—'
+  const key = track?.key ?? track?.detectedKey ?? null
 
   return (
     <section className={`deck deck--${deck.toLowerCase()} ${active ? 'is-active' : ''}`}>
@@ -175,15 +194,20 @@ function DeckRow({
         <dl className="deck__meta">
           <div>
             <dt className="label">BPM</dt>
-            <dd className="mono">{track?.bpm ?? '—'}</dd>
+            <dd className="mono" title={track?.bpmSource ? `出どころ：${track.bpmSource}` : undefined}>
+              {track?.bpm ? formatBpm(track.bpm) : '—'}
+              {grid && grid.sections.length > 1 && <span className="dim">*</span>}
+            </dd>
           </div>
           <div>
             <dt className="label">KEY</dt>
-            <dd className="mono">{track?.key ?? '—'}</dd>
+            <dd className={`mono ${track?.key ? '' : 'dim'}`} title={track?.key ? '手入力' : '自動判定の候補'}>
+              {key ? `${key} ${camelot(key) ?? ''}` : '—'}
+            </dd>
           </div>
           <div>
             <dt className="label">SIG</dt>
-            <dd className="mono">4/4</dd>
+            <dd className="mono">{sig}</dd>
           </div>
           <div className="deck__time">
             <dt className="label">TIME</dt>

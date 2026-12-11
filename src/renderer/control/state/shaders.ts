@@ -4,6 +4,7 @@ import type { OutputState } from '@shared/output'
 import type { ShaderInfo } from '@shared/shader'
 import { makeUniforms, ShaderRenderer } from '../../gfx/ShaderRenderer'
 import { useLibrary } from './library'
+import { msUntilNextBar } from './player'
 
 export interface OutputStats {
   fps: number
@@ -23,14 +24,19 @@ interface ShadersState {
   thumbnails: Record<string, string>
   output: OutputState
   stats: OutputStats | null
+  /** ビートロック中、次の小節の頭で切り替える予定のシェーダー */
+  pendingId: string | null
 
   init(): Promise<void>
-  select(id: string): void
+  /** 出力するシェーダーを変える。ビートロック中は次の小節の頭まで待つ（now で待たない） */
+  select(id: string, now?: boolean): void
   /** 前後のシェーダーへ（コンパイルエラーのものは飛ばす） */
   step(dir: 1 | -1): void
   toggleFavorite(id: string): void
   toggleExcluded(id: string): void
 }
+
+let pendingTimer: number | null = null
 
 export const useShaders = create<ShadersState>((set, get) => {
   const applySnapshot = (snap: ShaderLibrarySnapshot): void => {
@@ -61,6 +67,7 @@ export const useShaders = create<ShadersState>((set, get) => {
     thumbnails: {},
     output: { open: false, fullscreen: false, displayId: null },
     stats: null,
+    pendingId: null,
 
     async init() {
       window.daru.shaders.onChanged(applySnapshot)
@@ -72,18 +79,35 @@ export const useShaders = create<ShadersState>((set, get) => {
       applySnapshot(snap)
     },
 
-    select(id) {
+    select(id, now = false) {
+      if (pendingTimer !== null) {
+        window.clearTimeout(pendingTimer)
+        pendingTimer = null
+      }
       if (!id) {
-        set({ currentId: null })
+        set({ currentId: null, pendingId: null })
         return
       }
-      if (get().currentId === id) return
-      set({ currentId: id })
-      useLibrary.getState().updateSettings({ lastShaderId: id })
+      const apply = (): void => {
+        pendingTimer = null
+        set({ pendingId: null })
+        if (get().currentId === id) return
+        set({ currentId: id })
+        useLibrary.getState().updateSettings({ lastShaderId: id })
+      }
+      const wait = !now && useLibrary.getState().settings.beatLock ? msUntilNextBar() : null
+      if (wait === null || get().currentId === id) {
+        apply()
+        return
+      }
+      set({ pendingId: id })
+      pendingTimer = window.setTimeout(apply, wait)
     },
 
     step(dir) {
-      const { list, currentId, errors } = get()
+      const { list, errors } = get()
+      // 切り替え待ちがあれば、そこから数える
+      const currentId = get().pendingId ?? get().currentId
       const usable = list.filter((s) => !errors[s.id])
       if (usable.length === 0) return
       const i = usable.findIndex((s) => s.id === currentId)

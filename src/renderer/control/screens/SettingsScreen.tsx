@@ -1,5 +1,6 @@
 ﻿import { useEffect, useState } from 'react'
 import { Panel } from '../components/Frame'
+import { SyncSettings } from '../components/SyncTest'
 import type { DisplayInfo } from '@shared/output'
 import { useLibrary } from '../state/library'
 import { useShaders } from '../state/shaders'
@@ -75,10 +76,7 @@ export function SettingsScreen() {
           </button>
           <span className="small dim">プレイリストの最後まで行ったら先頭に戻る</span>
         </div>
-        <div className="form-row">
-          <span className="label">LATENCY OFFSET</span>
-          <span className="small dim">ズレ補正と測定はステップ4で追加します</span>
-        </div>
+        <SyncSettings />
       </Panel>
 
       <Panel label="LIBRARY">
@@ -165,7 +163,7 @@ function MixSettings() {
             </button>
           ))}
         </div>
-        <span className="small dim">{`小節（${FALLBACK_BPM} BPM で約 ${sec} 秒）`}</span>
+        <span className="small dim">{`小節（${FALLBACK_BPM} BPM なら約 ${sec} 秒。曲の BPM で数える）`}</span>
       </div>
       <div className="form-row">
         <span className="label">SAVED PAIRS</span>
@@ -174,7 +172,7 @@ function MixSettings() {
       </div>
       <div className="form-row">
         <span className="label">BEAT MATCH</span>
-        <span className="small dim">ステップ5：テンポ差の上限（±8%）。拍の位置はステップ4から使う</span>
+        <span className="small dim">ステップ5：テンポ差の上限（±8%）</span>
       </div>
     </Panel>
   )

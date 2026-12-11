@@ -1,4 +1,4 @@
-import { barAtMs, msAtBar, nextBeatMs, type BeatGrid } from '@shared/beatgrid'
+import { barAtMs, beatAtMs, msAtBar, msAtBeat, nextBeatMs, type BeatGrid } from '@shared/beatgrid'
 import { mediaUrl } from '@shared/ipc'
 import { buildPreset, FALLBACK_BPM, fitLengthBars, type PresetId, type TransitionSpec } from '@shared/transition'
 import { Deck, type DeckId } from './Deck'
@@ -25,6 +25,10 @@ export interface PlayerState {
   failedTrackIds: string[]
   /** 予約済み・進行中のつなぎ */
   mix: MixInfo | null
+  /** 拍ごとのクリック */
+  metronome: boolean
+  /** ズレの測定中 */
+  syncTest: boolean
 }
 
 /** 画面に出すつなぎの情報 */
@@ -159,6 +163,8 @@ export class Player {
       upcoming: this.queue?.upcoming() ?? [],
       shuffle: this.queue?.isShuffle ?? false,
       repeat: this.repeat,
+      metronome: this.metronome,
+      syncTest: this.syncTestStart !== null,
       failedTrackIds: [...this.failed],
       mix: this.mix ? this.toInfo(this.mix, true) : null,
     }
@@ -193,6 +199,7 @@ export class Player {
    * 拍グリッドが無い曲・何も鳴っていなければ null
    */
   getBeat(): BeatInfo | null {
+    if (this.syncTestStart !== null) return this.syncTestBeat()
     let deckId = this.active
     const m = this.mix
     const now = this.ctx.currentTime
@@ -215,6 +222,130 @@ export class Player {
       beatInBar: p.beatInBar,
       beatsPerBar: p.beatsPerBar,
     }
+  }
+
+  /** デッキの「聞こえている」位置（秒）。出力デバイスの遅延を引く */
+  getHeardPosition(id: DeckId): number {
+    const d = this.decks[id]
+    return d.isRunning ? d.position(this.ctx.currentTime - this.outputLatencySec()) : d.position()
+  }
+
+  /** 曲をデコードする（TRACKS の細かい波形用。再生用と同じ置き場を使う） */
+  loadTrackBuffer(trackId: string): Promise<AudioBuffer> {
+    return this.loadBuffer(trackId)
+  }
+
+  // ---- ズレの測定（SETTINGS） ----
+
+  /** 測定用のクリックの拍0の AudioContext 時刻（測定中でなければ null） */
+  private syncTestStart: number | null = null
+  private syncClickedUpTo = -1
+  private static readonly SYNC_BPM = 120
+
+  get syncTestOn(): boolean {
+    return this.syncTestStart !== null
+  }
+
+  /**
+   * 音と映像のズレを測る：曲を止めている間、120BPM のクリックを鳴らし、拍の時計もそれに合わせる。
+   * 出力画面（Beat Bars など）や SETTINGS の点滅とクリックが同時になるよう、ズレ補正を動かして合わせる
+   */
+  async setSyncTest(on: boolean): Promise<void> {
+    if (on) {
+      if (this.status !== 'stopped') return
+      await this.ctx.resume()
+      this.syncTestStart = this.ctx.currentTime + 0.2
+      this.syncClickedUpTo = -1
+    } else {
+      this.syncTestStart = null
+    }
+    this.emit()
+  }
+
+  private syncTestBeat(): BeatInfo {
+    const bps = Player.SYNC_BPM / 60
+    const heard = this.ctx.currentTime - this.outputLatencySec() - (this.syncTestStart ?? 0)
+    const beat = heard * bps
+    return {
+      trackId: '',
+      deck: this.active,
+      playing: heard >= 0,
+      positionSec: heard,
+      bpm: Player.SYNC_BPM,
+      beat,
+      bar: Math.floor(beat / 4),
+      beatInBar: ((beat % 4) + 4) % 4,
+      beatsPerBar: 4,
+    }
+  }
+
+  private scheduleSyncClicks(now: number): void {
+    const start = this.syncTestStart
+    if (start === null) return
+    const period = 60 / Player.SYNC_BPM
+    const to = Math.floor((now + 0.25 - start) / period)
+    for (let k = Math.max(this.syncClickedUpTo + 1, Math.ceil((now - start) / period)); k <= to; k++) {
+      this.click(start + k * period, k % 4 === 0)
+      this.syncClickedUpTo = k
+    }
+  }
+
+  // ---- クリック（拍の確認用） ----
+
+  private metronome = false
+  /** 予約済みのクリックの、曲内の拍番号（デッキと曲ごと） */
+  private clickedUpTo = new Map<string, number>()
+
+  get metronomeOn(): boolean {
+    return this.metronome
+  }
+
+  /** 拍ごとにクリックを鳴らす（小節の頭は高い音）。今聞こえている曲の拍グリッドで鳴る */
+  setMetronome(on: boolean): void {
+    this.metronome = on
+    this.clickedUpTo.clear()
+    this.emit()
+  }
+
+  private scheduleClicks(now: number): void {
+    const AHEAD = 0.25
+    // つなぎの途中は、聞こえている方（getBeat と同じ決め方）のデッキで鳴らす
+    let deckId = this.active
+    const m = this.mix
+    if (m && now >= (m.startCtx + m.endCtx) / 2) deckId = m.inDeck
+    const deck = this.decks[deckId]
+    if (!deck.trackId || !deck.isRunning) return
+    const g = this.getTrackGrid(deck.trackId)
+    if (!g) return
+    const key = deckId + ':' + deck.trackId
+    const posNow = deck.position(now)
+    const from = Math.ceil(beatAtMs(g, posNow * 1000) - 1e-6)
+    const to = beatAtMs(g, (posNow + AHEAD) * 1000)
+    // 後ろへシークしたら、予約済みの印を捨てる
+    const done = this.clickedUpTo.get(key)
+    if (done !== undefined && done > to + 1) this.clickedUpTo.delete(key)
+    let k = Math.max(from, (this.clickedUpTo.get(key) ?? -Infinity) + 1)
+    for (; k <= to; k++) {
+      const ms = msAtBeat(g, k)
+      const when = now + (ms / 1000 - posNow)
+      const down = barAtMs(g, ms + 0.01).beatInBar < 0.01
+      this.click(when, down)
+      this.clickedUpTo.set(key, k)
+    }
+  }
+
+  private click(when: number, accent: boolean): void {
+    const osc = this.ctx.createOscillator()
+    const gain = this.ctx.createGain()
+    osc.frequency.value = accent ? 1760 : 1100
+    gain.gain.setValueAtTime(0, when)
+    gain.gain.linearRampToValueAtTime(0.5, when + 0.001)
+    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.05)
+    osc.connect(gain)
+    // 解析（映像）には入れないよう、マスター音量の後ろへ直接つなぐ
+    gain.connect(this.ctx.destination)
+    osc.start(when)
+    osc.stop(when + 0.06)
   }
 
   getWaveform(trackId: string | null): WaveformData | null {
@@ -420,6 +551,8 @@ export class Player {
 
   /** 曲を今のデッキで頭から（offset 秒から）鳴らす。読めなければ次の曲へ飛ばす */
   private async playTrack(trackId: string, offset: number): Promise<void> {
+    // 曲を鳴らすなら、ズレの測定はやめる
+    this.syncTestStart = null
     const token = ++this.playToken
     this.mix = null
     const otherId: DeckId = this.active === 'A' ? 'B' : 'A'
@@ -466,8 +599,10 @@ export class Player {
   }
 
   private tick(): void {
+    if (this.syncTestStart !== null) this.scheduleSyncClicks(this.ctx.currentTime)
     if (this.status !== 'playing' || !this.queue) return
     const now = this.ctx.currentTime
+    if (this.metronome) this.scheduleClicks(now)
 
     // つなぎの最中：終わったら入ってきた曲を今の曲にする
     if (this.mix) {

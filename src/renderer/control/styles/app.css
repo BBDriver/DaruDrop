@@ -1056,3 +1056,172 @@ input[type='range'] {
 .mixselect.dim {
   color: var(--ink-3);
 }
+
+/* ---- 拍のインジケーター（LIVE の BEAT） ---- */
+.beat {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+}
+.beat__bpm {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.beat__num {
+  font-size: 24px;
+  line-height: 28px;
+  min-width: 4.5ch;
+  text-align: right;
+}
+.beat__cells {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+}
+.beat__cells .cell {
+  height: 22px;
+}
+.beat__cells .cell--down {
+  border-width: 2px;
+}
+.beat__cells.is-idle .cell.is-on {
+  background: var(--ink-3);
+}
+.beat__bar {
+  display: grid;
+  grid-template-columns: auto 4ch;
+  column-gap: 6px;
+  row-gap: 2px;
+  align-items: baseline;
+}
+
+/* ---------- TRACKS ---------- */
+.tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  height: 100%;
+  min-height: 0;
+}
+.tracks__list {
+  min-height: 220px;
+}
+.table tr.is-selected,
+.table tr.is-selected:hover {
+  background: var(--meter);
+}
+.col-src {
+  width: 64px;
+}
+.tracked {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: none;
+}
+.tracked__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.tracked__title {
+  flex: 1;
+  min-width: 0;
+}
+.tracked__name {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 700;
+}
+.zoomlabel {
+  align-self: center;
+  min-width: 7ch;
+  text-align: center;
+}
+.gridedit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gridedit__frame {
+  height: 180px;
+}
+.gridedit__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  background: var(--panel);
+}
+.gridedit__overview {
+  display: block;
+  width: 100%;
+  height: 28px;
+  border: var(--line);
+  background: var(--panel);
+  cursor: pointer;
+}
+.tracked__controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.tracked__controls .panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+.tracked__offset {
+  align-self: center;
+  min-width: 9ch;
+  text-align: center;
+}
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.field__num {
+  width: 8ch;
+}
+.input.is-bad {
+  outline: 2px solid var(--b-mid);
+}
+.meter-select {
+  width: auto;
+}
+.meter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.meter-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--meter);
+  padding: 0 0 0 6px;
+}
+
+/* ---- ズレの測定（SETTINGS › AUDIO） ---- */
+.sync__val {
+  min-width: 7ch;
+}
+.sync__box {
+  width: 40px;
+  height: 24px;
+  border: var(--line);
+  background: var(--panel);
+  flex: none;
+}
+.sync__flash {
+  width: 100%;
+  height: 100%;
+  background: var(--ink);
+  opacity: 0;
+}
+.sync__flash[data-down='1'] {
+  background: var(--b-mid);
+}
