@@ -110,3 +110,13 @@ describe('キー', () => {
     expect(keyFromEssentia('Eb', 'major')).toBe('D#')
   })
 })
+
+describe('1拍目（強弱がない曲）', () => {
+  it('どの拍も同じ強さなら、曲の最初の拍を1拍目にする', () => {
+    const dur = 40
+    const low = env(dur, beats(0.5, 0.5, dur))
+    const ticks = beats(0.5, 0.5, dur).map((x) => x.t)
+    const r = detectGrid({ ticks, bpm: 120, low, full: low, durationSec: dur })
+    expect(r.beatOffsetMs).toBeCloseTo(500, -1)
+  })
+})

@@ -7,6 +7,7 @@ import { PlaceholderScreen } from './screens/PlaceholderScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { ShadersScreen } from './screens/ShadersScreen'
 import { useLibrary } from './state/library'
+import { startAnalysis } from './state/analysis'
 import { startOutputBridge } from './state/outputBridge'
 import { useShaders } from './state/shaders'
 
@@ -21,6 +22,7 @@ export function App() {
       await useLibrary.getState().init()
       await useShaders.getState().init()
       startOutputBridge()
+      startAnalysis()
     })()
   }, [])
 

@@ -98,26 +98,38 @@ export function splitTempoRuns(ticks: number[]): { from: number; to: number; bpm
   return merged.map((r) => ({ from: r.from, to: r.to, bpm: fitBpm(ticks.slice(r.from, r.to + 1)) }))
 }
 
-/** 拍の候補に直線を当てはめて BPM を出す（取りこぼし・二重拾いに強いよう、間隔の中央値で拍番号を振る） */
+/**
+ * 拍の候補に直線を当てはめて BPM を出す。取りこぼし・二重拾いに強いよう、間隔の中央値で拍番号を振る。
+ * 直線から大きく外れた候補（拍のないイントロなどで拾った音）は除いて当てはめ直す。
+ */
 export function fitBpm(ticks: number[]): number {
   if (ticks.length < 2) return 120
   const iv: number[] = []
   for (let i = 1; i < ticks.length; i++) iv.push(ticks[i] - ticks[i - 1])
   const p0 = median(iv)
-  // 拍番号：前の拍からの間隔を p0 で割って丸める
   const idx: number[] = [0]
   for (let i = 1; i < ticks.length; i++) idx.push(idx[i - 1] + Math.max(1, Math.round((ticks[i] - ticks[i - 1]) / p0)))
-  // 最小二乗の傾き＝1拍の秒数
-  const n = ticks.length
-  const mx = idx.reduce((a, b) => a + b, 0) / n
-  const my = ticks.reduce((a, b) => a + b, 0) / n
-  let num = 0
-  let den = 0
-  for (let i = 0; i < n; i++) {
-    num += (idx[i] - mx) * (ticks[i] - my)
-    den += (idx[i] - mx) ** 2
+  let use = ticks.map((_, i) => i)
+  let period = p0
+  let icpt = ticks[0]
+  for (let round = 0; round < 4; round++) {
+    const n = use.length
+    if (n < 2) break
+    const mx = use.reduce((a, i) => a + idx[i], 0) / n
+    const my = use.reduce((a, i) => a + ticks[i], 0) / n
+    let num = 0
+    let den = 0
+    for (const i of use) {
+      num += (idx[i] - mx) * (ticks[i] - my)
+      den += (idx[i] - mx) ** 2
+    }
+    if (den <= 0) break
+    period = num / den
+    icpt = my - period * mx
+    const keep = use.filter((i) => Math.abs(ticks[i] - (icpt + period * idx[i])) < period * 0.12)
+    if (keep.length === use.length || keep.length < Math.max(8, ticks.length * 0.3)) break
+    use = keep
   }
-  const period = den > 0 ? num / den : p0
   return 60 / period
 }
 
@@ -153,7 +165,10 @@ export function bestDownbeat(full: Envelope, low: Envelope, firstBeat: number, p
     scores[k % beatsPerBar] += peakNear(full, t) + 0.5 * peakNear(low, t)
   }
   let best = 0
-  for (let i = 1; i < beatsPerBar; i++) if (scores[i] > scores[best] * 1.0001) best = i
+  for (let i = 1; i < beatsPerBar; i++) if (scores[i] > scores[best]) best = i
+  // 強弱がはっきりしない曲（差が 5% 未満）は、曲の最初の拍を1拍目にする（曲は小節の頭から始まることが多い）
+  const min = Math.min(...scores)
+  if (scores[best] < min * 1.05) return 0
   return best
 }
 

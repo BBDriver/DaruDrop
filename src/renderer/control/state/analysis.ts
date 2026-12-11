@@ -163,7 +163,10 @@ function scan(tracks: Record<string, Track>): void {
 }
 
 /** 解析を始める（ライブラリを読み込んだ後に1回呼ぶ） */
+let started = false
 export function startAnalysis(): void {
+  if (started) return
+  started = true
   scan(useLibrary.getState().tracks)
   useLibrary.subscribe((s, prev) => {
     if (s.tracks !== prev.tracks) scan(s.tracks)
