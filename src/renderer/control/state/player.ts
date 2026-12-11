@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { Player, type PlayerState } from '../../audio/Player'
-import { useLibrary } from './library'
+import { resolveTransition, useLibrary } from './library'
 
 /** アプリ全体で1つの再生エンジン */
 export const player = new Player()
@@ -14,6 +14,20 @@ player.onDecoded = (trackId, durationSec) => {
   const ms = Math.round(durationSec * 1000)
   if (t && Math.abs(t.durationMs - ms) > 500) void window.daru.updateTrack(trackId, { durationMs: ms })
 }
+
+// 曲の組ごとのつなぎ方（保存した設定か、SETTINGS の既定）
+player.resolveTransition = (fromId, toId) => resolveTransition(fromId, toId)
+
+// つなぎの設定や既定が変わったら、まだ始まっていないつなぎを立て直す
+useLibrary.subscribe((s, prev) => {
+  if (
+    s.transitions !== prev.transitions ||
+    s.settings.mixDefaultPreset !== prev.settings.mixDefaultPreset ||
+    s.settings.mixDefaultBars !== prev.settings.mixDefaultBars
+  ) {
+    player.replanMix()
+  }
+})
 
 // 再生中のプレイリストが編集されたら、再生順に反映する
 useLibrary.subscribe((s, prev) => {

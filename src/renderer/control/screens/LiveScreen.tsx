@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { DeckId } from '../../audio/Deck'
 import { DotMeters } from '../components/DotMeters'
+import { NextMixPanel } from '../components/NextMix'
 import { Frame, Panel } from '../components/Frame'
 import { ShaderPreview } from '../components/ShaderPreview'
 import { useShaders } from '../state/shaders'
@@ -37,29 +38,7 @@ export function LiveScreen({
       </div>
 
       <aside className="live__side">
-        <Panel label="NEXT MIX" right={<span className="tag">STEP 3</span>}>
-          <div className="nextmix">
-            <div className="nextmix__row">
-              <span className="label">TYPE</span>
-              <span className="mono">GAPLESS</span>
-              <span className="label">LEN</span>
-              <span className="mono">0 BAR</span>
-            </div>
-            <div className="cells">
-              {Array.from({ length: 16 }, (_, i) => (
-                <span key={i} className="cell" />
-              ))}
-            </div>
-            <div className="btn-row">
-              <button className="btn" disabled>
-                EDIT
-              </button>
-              <button className="btn" disabled>
-                MIX NOW
-              </button>
-            </div>
-          </div>
-        </Panel>
+        <NextMixPanel />
 
         <Panel label="METER">
           <DotMeters />
@@ -180,13 +159,14 @@ function DeckRow({
   const onDeck = usePlayer((s) => s.deckTracks[deck] === trackId && trackId !== null)
   const pos = usePosition(deck, onDeck)
   const active = role === 'ON AIR'
+  const mixing = usePlayer((s) => !!s.mix && s.mix.toId === trackId && !active)
 
   return (
     <section className={`deck deck--${deck.toLowerCase()} ${active ? 'is-active' : ''}`}>
       <div className="deck__head">
         <span className={`deck__id deck__id--${deck.toLowerCase()}`}>{deck}</span>
         <span className="label deck__role">
-          {active && status === 'loading' ? 'LOADING' : active && status === 'paused' ? 'PAUSED' : role}
+          {active && status === 'loading' ? 'LOADING' : active && status === 'paused' ? 'PAUSED' : mixing ? 'MIX IN' : role}
         </span>
         <div className="deck__title">
           <div className="ellipsis deck__name">{track?.title ?? '—'}</div>
@@ -208,7 +188,7 @@ function DeckRow({
           <div className="deck__time">
             <dt className="label">TIME</dt>
             <dd className="mono">
-              {active && onDeck ? formatTime(pos.position) : '0:00'}
+              {onDeck ? formatTime(pos.position) : '0:00'}
               <span className="dim"> / {onDeck ? formatTime(pos.duration) : formatMs(track?.durationMs ?? 0)}</span>
             </dd>
           </div>

@@ -3,6 +3,7 @@ import { Panel } from '../components/Frame'
 import type { DisplayInfo } from '@shared/output'
 import { useLibrary } from '../state/library'
 import { useShaders } from '../state/shaders'
+import { FALLBACK_BPM, LENGTH_BARS, PRESETS, type PresetId } from '@shared/transition'
 
 interface OutputDevice {
   deviceId: string
@@ -117,18 +118,65 @@ export function SettingsScreen() {
 
       <OutputSettings />
       <ShaderSettings />
+      <MixSettings />
 
-      {(
-        [
-          ['MIX', 'ステップ3：つなぎの既定長さ、未編集時のつなぎ方、ビートマッチング上限'],
-          ['AUTO VJ', 'ステップ6：間隔、変化の閾値、静かな区間、同じシェーダーを避ける回数'],
-        ] as const
-      ).map(([label, note]) => (
-        <Panel key={label} label={label} className="is-pending">
-          <span className="small dim">{note}</span>
-        </Panel>
-      ))}
+      <Panel label="AUTO VJ" className="is-pending">
+        <span className="small dim">ステップ6：間隔、変化の閾値、静かな区間、同じシェーダーを避ける回数</span>
+      </Panel>
     </div>
+  )
+}
+
+function MixSettings() {
+  const settings = useLibrary((s) => s.settings)
+  const updateSettings = useLibrary((s) => s.updateSettings)
+  const savedCount = useLibrary((s) => Object.keys(s.transitions).length)
+  const bars = settings.mixDefaultBars
+  const sec = Math.round(((bars * 4 * 60) / FALLBACK_BPM) * 10) / 10
+
+  return (
+    <Panel label="MIX">
+      <div className="form-row">
+        <span className="label">DEFAULT TYPE</span>
+        <select
+          className="input"
+          value={settings.mixDefaultPreset}
+          onChange={(e) => updateSettings({ mixDefaultPreset: e.target.value as PresetId })}
+        >
+          {PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {`${p.label}：${p.note}`}
+            </option>
+          ))}
+        </select>
+        <span className="small dim">曲の組ごとに設定していないつなぎで使う</span>
+      </div>
+      <div className="form-row">
+        <span className="label">DEFAULT LENGTH</span>
+        <div className="btn-row">
+          {LENGTH_BARS.map((n) => (
+            <button
+              key={n}
+              className={`btn ${bars === n ? 'is-on' : ''}`}
+              disabled={settings.mixDefaultPreset === 'none'}
+              onClick={() => updateSettings({ mixDefaultBars: n })}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+        <span className="small dim">{`小節（${FALLBACK_BPM} BPM で約 ${sec} 秒）`}</span>
+      </div>
+      <div className="form-row">
+        <span className="label">SAVED PAIRS</span>
+        <span className="mono">{savedCount}</span>
+        <span className="small dim">LIBRARY の NEXT MIX 列・LIVE の NEXT MIX で曲の組ごとに変えられる</span>
+      </div>
+      <div className="form-row">
+        <span className="label">BEAT MATCH</span>
+        <span className="small dim">ステップ5：テンポ差の上限（±8%）。拍の位置はステップ4から使う</span>
+      </div>
+    </Panel>
   )
 }
 

@@ -1,3 +1,4 @@
+import { player } from './state/player'
 import { useEffect, useState } from 'react'
 import { Header, type Screen } from './components/Header'
 import { LibraryScreen } from './screens/LibraryScreen'
@@ -7,7 +8,6 @@ import { SettingsScreen } from './screens/SettingsScreen'
 import { ShadersScreen } from './screens/ShadersScreen'
 import { useLibrary } from './state/library'
 import { startOutputBridge } from './state/outputBridge'
-import './state/player'
 import { useShaders } from './state/shaders'
 
 export function App() {
@@ -43,6 +43,8 @@ export function App() {
       if (e.ctrlKey || e.altKey || e.metaKey) return
       if (e.key === 'f' || e.key === 'F') {
         void window.daru.output.setFullscreen()
+      } else if (e.key === 'Enter') {
+        void player.mixNow()
       } else if (e.key === 'ArrowRight') {
         useShaders.getState().step(1)
       } else if (e.key === 'ArrowLeft') {

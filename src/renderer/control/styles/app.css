@@ -667,7 +667,7 @@ input[type='range'] {
   width: 70px;
 }
 .col-mix {
-  width: 100px;
+  width: 130px;
 }
 .table .col-x {
   width: 36px;
@@ -1003,4 +1003,36 @@ input[type='range'] {
   background: var(--meter);
   border-left: var(--line);
   border-right: var(--line);
+}
+
+/* ---- ステップ3：つなぎ ---- */
+.cell.is-on {
+  background: var(--ink);
+}
+.cells--mixing .cell.is-on {
+  background: var(--b-mid);
+  border-color: var(--b-core);
+}
+.nextmix__status {
+  margin-top: -4px;
+}
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.seg .btn {
+  flex: 1 1 auto;
+}
+.mixselect {
+  width: 100%;
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 4px;
+  border: var(--line);
+  background: var(--panel);
+  border-radius: 0;
+}
+.mixselect.dim {
+  color: var(--ink-3);
 }

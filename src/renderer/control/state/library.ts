@@ -7,6 +7,7 @@ import {
   type Settings,
   type Track,
 } from '@shared/types'
+import { transitionKey, type PresetId, type TransitionRecord } from '@shared/transition'
 
 export type LibraryView = { kind: 'playlist'; id: string } | { kind: 'all' }
 
@@ -15,6 +16,8 @@ interface LibraryState {
   tracks: Record<string, Track>
   playlists: Playlist[]
   settings: Settings
+  /** 曲の組（transitionKey）ごとのつなぎ */
+  transitions: Record<string, TransitionRecord>
   view: LibraryView
   importProgress: ImportProgress | null
   lastImport: ImportResult | null
@@ -35,7 +38,26 @@ interface LibraryState {
   importDropped(paths: string[], targetPlaylistId: string | null): Promise<void>
   rescan(): Promise<void>
   updateSettings(patch: Partial<Settings>): void
+  /** 曲の組のつなぎを保存する。null で既定のつなぎ方に戻す */
+  setTransition(fromId: string, toId: string, choice: { preset: PresetId; lengthBars: number } | null): void
   clearError(): void
+}
+
+function toTransitionMap(list: TransitionRecord[]): Record<string, TransitionRecord> {
+  const m: Record<string, TransitionRecord> = {}
+  for (const t of list) m[transitionKey(t.fromId, t.toId)] = t
+  return m
+}
+
+/** 曲の組のつなぎ方：保存した設定があればそれ、なければ SETTINGS の既定 */
+export function resolveTransition(
+  fromId: string,
+  toId: string,
+  state: Pick<LibraryState, 'transitions' | 'settings'> = useLibrary.getState(),
+): { preset: PresetId; lengthBars: number; saved: boolean } {
+  const rec = state.transitions[transitionKey(fromId, toId)]
+  if (rec) return { preset: rec.preset, lengthBars: rec.lengthBars, saved: true }
+  return { preset: state.settings.mixDefaultPreset, lengthBars: state.settings.mixDefaultBars, saved: false }
 }
 
 const now = (): string => new Date().toISOString()
@@ -78,6 +100,7 @@ export const useLibrary = create<LibraryState>((set, get) => {
     tracks: {},
     playlists: [],
     settings: DEFAULT_SETTINGS,
+    transitions: {},
     view: { kind: 'all' },
     importProgress: null,
     lastImport: null,
@@ -94,7 +117,14 @@ export const useLibrary = create<LibraryState>((set, get) => {
           : snap.playlists[0]
             ? { kind: 'playlist', id: snap.playlists[0].id }
             : { kind: 'all' }
-      set({ loaded: true, tracks, playlists: snap.playlists, settings: snap.settings, view })
+      set({
+        loaded: true,
+        tracks,
+        playlists: snap.playlists,
+        settings: snap.settings,
+        transitions: toTransitionMap(snap.transitions),
+        view,
+      })
 
       window.daru.onTracksChanged((changed) => {
         set((s) => {
@@ -183,6 +213,21 @@ export const useLibrary = create<LibraryState>((set, get) => {
       } catch (e) {
         set({ error: `再スキャンに失敗しました：${(e as Error).message}`, importProgress: null })
       }
+    },
+
+    setTransition(fromId, toId, choice) {
+      const key = transitionKey(fromId, toId)
+      const next = { ...get().transitions }
+      if (choice) {
+        next[key] = { fromId, toId, preset: choice.preset, lengthBars: choice.lengthBars, updatedAt: now() }
+      } else {
+        delete next[key]
+      }
+      set({ transitions: next })
+      void window.daru
+        .saveTransition(fromId, toId, choice)
+        .then((all) => set({ transitions: toTransitionMap(all) }))
+        .catch((e) => set({ error: `つなぎを保存できませんでした: ${String(e)}` }))
     },
 
     updateSettings(patch) {

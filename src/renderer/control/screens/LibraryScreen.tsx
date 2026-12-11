@@ -1,3 +1,4 @@
+import { MixSelect } from '../components/NextMix'
 import { useMemo, useState } from 'react'
 import {
   closestCenter,
@@ -149,6 +150,7 @@ function Sidebar() {
 
 function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => void }) {
   const tracks = useLibrary((s) => s.tracks)
+  const repeat = useLibrary((s) => s.settings.repeat)
   const { renamePlaylist, deletePlaylist, setPlaylistTracks, removeTrackFromPlaylist, setPlaylistShuffle } =
     useLibrary.getState()
   const playingTrack = usePlayer((s) => (s.playlistId === playlist.id ? s.currentTrackId : null))
@@ -251,7 +253,10 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
                     id={id}
                     index={i}
                     track={tracks[id]}
-                    isLast={i === playlist.trackIds.length - 1}
+                    nextId={
+                      playlist.trackIds[i + 1] ??
+                      (repeat && playlist.trackIds.length > 1 ? playlist.trackIds[0] : null)
+                    }
                     playing={playingTrack === id}
                     failed={failed.includes(id)}
                     onPlay={() => play(id)}
@@ -272,7 +277,7 @@ function SortableRow({
   id,
   index,
   track,
-  isLast,
+  nextId,
   playing,
   failed,
   onPlay,
@@ -281,7 +286,7 @@ function SortableRow({
   id: string
   index: number
   track: Track | undefined
-  isLast: boolean
+  nextId: string | null
   playing: boolean
   failed: boolean
   onPlay: () => void
@@ -309,7 +314,7 @@ function SortableRow({
       <td className="col-num mono">{track?.bpm ?? '—'}</td>
       <td className="col-num mono">{track?.key ?? '—'}</td>
       <td className="col-num mono">{failed ? 'SKIP' : formatMs(track?.durationMs ?? 0)}</td>
-      <td className="col-mix mono dim">{isLast ? '' : 'GAPLESS'}</td>
+      <td className="col-mix mono">{nextId ? <MixSelect fromId={id} toId={nextId} /> : ''}</td>
       <td className="col-num mono dim">—</td>
       <td className="col-x">
         <button className="icon-btn" onClick={onRemove} title="プレイリストから外す">
