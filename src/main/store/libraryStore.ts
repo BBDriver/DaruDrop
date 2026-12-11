@@ -50,7 +50,7 @@ export class LibraryStore {
       readJson<Partial<Settings>>(join(this.dir, 'settings.json'), {}),
       readJson<TransitionsFile>(join(this.dir, 'transitions.json'), { version: 1, transitions: [] }),
     ])
-    this.tracks = new Map((t.tracks ?? []).map((tr) => [tr.id, tr]))
+    this.tracks = new Map((t.tracks ?? []).map((tr) => [tr.id, normalizeTrack(tr)]))
     this.playlists = p.playlists ?? []
     this.settings = { ...DEFAULT_SETTINGS, ...s }
     this.transitions = new Map((tr.transitions ?? []).map((x) => [transitionKey(x.fromId, x.toId), x]))
@@ -97,12 +97,7 @@ export class LibraryStore {
   updateTrack(id: string, patch: TrackPatch): Track | null {
     const t = this.tracks.get(id)
     if (!t) return null
-    const allowed: TrackPatch = {}
-    if (typeof patch.title === 'string') allowed.title = patch.title
-    if (typeof patch.artist === 'string') allowed.artist = patch.artist
-    if (typeof patch.durationMs === 'number' && Number.isFinite(patch.durationMs)) {
-      allowed.durationMs = Math.round(patch.durationMs)
-    }
+    const allowed = sanitizePatch(patch)
     const next = { ...t, ...allowed, updatedAt: new Date().toISOString() }
     this.tracks.set(id, next)
     this.saveTracks()
@@ -156,4 +151,57 @@ export class LibraryStore {
   private saveTracks(): void {
     this.tracksWriter.schedule({ version: 1, tracks: this.allTracks() })
   }
+}
+
+/** 古い tracks.json に無い項目を補う */
+function normalizeTrack(t: Track): Track {
+  return {
+    ...t,
+    detectedKey: t.detectedKey ?? null,
+    analyzedAt: t.analyzedAt ?? null,
+    analysisError: t.analysisError ?? null,
+    beatGrid: Array.isArray(t.beatGrid) ? t.beatGrid : [],
+  }
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const numOrNull = (v: unknown, min: number, max: number): number | null | undefined => {
+  if (v === null) return null
+  if (isNum(v) && v >= min && v <= max) return v
+  return undefined
+}
+const strOrNull = (v: unknown): string | null | undefined =>
+  v === null ? null : typeof v === 'string' && v.length <= 200 ? v : undefined
+
+/** レンダラーから来た値を確かめて、書き換えてよいものだけ残す */
+function sanitizePatch(patch: TrackPatch): TrackPatch {
+  const out: TrackPatch = {}
+  if (typeof patch.title === 'string') out.title = patch.title
+  if (typeof patch.artist === 'string') out.artist = patch.artist
+  if (isNum(patch.durationMs)) out.durationMs = Math.round(patch.durationMs)
+  const bpm = numOrNull(patch.bpm, 20, 400)
+  if (bpm !== undefined) out.bpm = bpm
+  const dbpm = numOrNull(patch.detectedBpm, 20, 400)
+  if (dbpm !== undefined) out.detectedBpm = dbpm
+  if (patch.bpmSource === null || patch.bpmSource === 'manual' || patch.bpmSource === 'tap' || patch.bpmSource === 'detected') {
+    out.bpmSource = patch.bpmSource
+  }
+  const off = numOrNull(patch.beatOffsetMs, -60000, 3600000)
+  if (off !== undefined) out.beatOffsetMs = off
+  if (patch.beatOffsetSource === null || patch.beatOffsetSource === 'auto' || patch.beatOffsetSource === 'manual') {
+    out.beatOffsetSource = patch.beatOffsetSource
+  }
+  for (const k of ['key', 'detectedKey', 'analyzedAt', 'analysisError'] as const) {
+    const v = strOrNull(patch[k])
+    if (v !== undefined) out[k] = v
+  }
+  if (Array.isArray(patch.beatGrid)) {
+    const ok = patch.beatGrid.every(
+      (s) => s && isNum(s.startMs) && isNum(s.bpm) && s.bpm >= 20 && s.bpm <= 400 && isNum(s.beatsPerBar) && s.beatsPerBar >= 1 && s.beatsPerBar <= 16,
+    )
+    if (ok && patch.beatGrid.length <= 256) {
+      out.beatGrid = patch.beatGrid.map((s) => ({ startMs: s.startMs, bpm: s.bpm, beatsPerBar: Math.round(s.beatsPerBar) }))
+    }
+  }
+  return out
 }

@@ -24,13 +24,20 @@ export interface Track {
   bpm: number | null
   bpmSource: BpmSource | null
   detectedBpm: number | null
+  /** 確定したキー（手入力）。null なら detectedKey を仮の値として使う */
   key: string | null
+  /** 自動判定したキーの候補 */
+  detectedKey: string | null
   beatOffsetMs: number | null
   beatOffsetSource: BeatOffsetSource | null
   mixInBar: number | null
   mixOutBar: number | null
   preferredShaders: string[]
   beatGrid: BeatGridSection[]
+  /** 取り込み時の解析が終わった日時（失敗も含む）。null は未解析。終わった曲は再解析しない */
+  analyzedAt: string | null
+  /** 解析に失敗したときの理由 */
+  analysisError: string | null
   addedAt: string
   updatedAt: string
 }
@@ -70,6 +77,10 @@ export interface Settings {
   mixDefaultPreset: PresetId
   /** つなぎの既定の長さ（小節） */
   mixDefaultBars: number
+  /** 音と映像のズレ補正（ms）。出力デバイスの遅延に足す。＋で映像を遅らせる */
+  avOffsetMs: number
+  /** ビートロック（F-08） */
+  beatLock: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -86,6 +97,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lastShaderId: null,
   mixDefaultPreset: 'fade',
   mixDefaultBars: 8,
+  avOffsetMs: 0,
+  beatLock: false,
 }
 
 export interface LibrarySnapshot {
@@ -115,6 +128,23 @@ export interface ImportResult {
 }
 
 /** レンダラーから書き換えてよい曲の項目 */
-export type TrackPatch = Partial<Pick<Track, 'title' | 'artist' | 'durationMs'>>
+export type TrackPatch = Partial<
+  Pick<
+    Track,
+    | 'title'
+    | 'artist'
+    | 'durationMs'
+    | 'bpm'
+    | 'bpmSource'
+    | 'detectedBpm'
+    | 'key'
+    | 'detectedKey'
+    | 'beatOffsetMs'
+    | 'beatOffsetSource'
+    | 'beatGrid'
+    | 'analyzedAt'
+    | 'analysisError'
+  >
+>
 
 export const AUDIO_EXTENSIONS = ['.mp3', '.flac', '.wav', '.aac', '.m4a', '.ogg', '.opus'] as const
