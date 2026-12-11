@@ -1,6 +1,7 @@
 import { mediaUrl } from '@shared/ipc'
 import { Deck, type DeckId } from './Deck'
 import { PlaybackQueue } from './PlaybackQueue'
+import { Analyzer } from './analysis'
 import { computeWaveform, type WaveformData } from './waveform'
 
 export type PlayerStatus = 'stopped' | 'loading' | 'playing' | 'paused'
@@ -36,7 +37,10 @@ const TICK_MS = 50
 export class Player {
   readonly ctx: AudioContext
   readonly master: GainNode
+  /** 2台のデッキを足し合わせた音（解析の入力） */
+  readonly mixBus: GainNode
   readonly decks: Record<DeckId, Deck>
+  readonly analyzer: Analyzer
 
   private active: DeckId = 'A'
   private status: PlayerStatus = 'stopped'
@@ -60,12 +64,18 @@ export class Player {
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'playback' })
+    // デッキ → ミックス → マスター音量 → 出力。解析はマスター音量の手前から取り、
+    // 音量つまみを下げても映像の反応が変わらないようにする
+    this.mixBus = this.ctx.createGain()
     this.master = this.ctx.createGain()
+    this.mixBus.connect(this.master)
     this.master.connect(this.ctx.destination)
     this.decks = {
-      A: new Deck('A', this.ctx, this.master),
-      B: new Deck('B', this.ctx, this.master),
+      A: new Deck('A', this.ctx, this.mixBus),
+      B: new Deck('B', this.ctx, this.mixBus),
     }
+    this.analyzer = new Analyzer(this.ctx, this.mixBus)
+    this.analyzer.start()
     this.timer = window.setInterval(() => this.tick(), TICK_MS)
   }
 
@@ -256,6 +266,7 @@ export class Player {
   dispose(): void {
     if (this.timer !== null) window.clearInterval(this.timer)
     this.timer = null
+    this.analyzer.stop()
     void this.ctx.close()
   }
 
