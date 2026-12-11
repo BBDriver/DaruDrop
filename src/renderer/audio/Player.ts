@@ -1,4 +1,5 @@
 import { mediaUrl } from '@shared/ipc'
+import { buildPreset, FALLBACK_BPM, fitLengthBars, type PresetId, type TransitionSpec } from '@shared/transition'
 import { Deck, type DeckId } from './Deck'
 import { PlaybackQueue } from './PlaybackQueue'
 import { Analyzer } from './analysis'
@@ -21,9 +22,45 @@ export interface PlayerState {
   repeat: boolean
   /** 読めなかった曲（飛ばした曲） */
   failedTrackIds: string[]
+  /** 予約済み・進行中のつなぎ */
+  mix: MixInfo | null
 }
 
-/** 次の曲を予約するのは、今の曲の残りがこの秒数を切ったとき */
+/** 画面に出すつなぎの情報 */
+export interface MixInfo {
+  fromId: string
+  toId: string
+  preset: PresetId
+  lengthBars: number
+  overlapBars: number
+  /** つなぎが始まる AudioContext 時刻 */
+  startCtx: number
+  /** つなぎが終わる（抜ける曲が止まる）時刻 */
+  endCtx: number
+  secPerBar: number
+  /** デッキに予約済みか（false はまだ計画だけ） */
+  scheduled: boolean
+}
+
+/** 曲の組ごとに、どのつなぎ方を使うか（保存した設定か既定値） */
+export type TransitionResolver = (fromId: string, toId: string) => { preset: PresetId; lengthBars: number }
+
+interface MixPlan {
+  fromId: string
+  toId: string
+  spec: TransitionSpec
+  secPerBeat: number
+  secPerBar: number
+  startCtx: number
+  endCtx: number
+}
+
+interface ActiveMix extends MixPlan {
+  outDeck: DeckId
+  inDeck: DeckId
+}
+
+/** つなぎをデッキに予約するのは、つなぎの開始がこの秒数先に来たとき */
 const SCHEDULE_AHEAD_SEC = 3
 /** 曲の先読みを始めるのは、残りがこの秒数を切ったとき */
 const PRELOAD_AHEAD_SEC = 45
@@ -31,8 +68,9 @@ const TICK_MS = 50
 
 /**
  * 再生エンジン。AudioContext・マスター音量・デッキA/Bを持つ。
- * ステップ1では、曲が終わる時刻ぴったりに次の曲をもう片方のデッキで鳴らす（ギャップなし）。
- * ステップ3でここにトランジション（音量・EQ・フィルターの自動変化）を足す。
+ * 曲の終わりが近づくと、次の曲をもう片方のデッキに載せ、つなぎ（F-09/F-10）を予約する。
+ * つなぎの線（音量・EQ・フィルター）は AudioParam の予約で動かすので、音声スレッド上で正確に進む。
+ * 流れ：計画（毎tick）→ 予約（開始の数秒前）→ 進行 → 完了（抜けた曲のデッキを空ける）
  */
 export class Player {
   readonly ctx: AudioContext
@@ -47,8 +85,8 @@ export class Player {
   private queue: PlaybackQueue | null = null
   private playlistId: string | null = null
   private currentTrackId: string | null = null
-  /** もう片方のデッキに予約済みの次の曲 */
-  private scheduledNext: string | null = null
+  /** 予約済み・進行中のつなぎ */
+  private mix: ActiveMix | null = null
   private repeat = true
   private failed = new Set<string>()
   /** 曲ごとのデコード結果（今の曲と次の曲だけ残す） */
@@ -61,6 +99,10 @@ export class Player {
 
   /** デコードで分かった曲の長さ（タグに長さが無かった曲の補完用） */
   onDecoded: ((trackId: string, durationSec: number) => void) | null = null
+  /** 曲の組ごとのつなぎ方（画面側の設定から決める） */
+  resolveTransition: TransitionResolver = () => ({ preset: 'fade', lengthBars: 8 })
+  /** 曲のBPM（分からなければ null。ステップ4で検出値が入る） */
+  getTrackBpm: (trackId: string) => number | null = () => null
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'playback' })
@@ -92,13 +134,14 @@ export class Player {
       status: this.status,
       playlistId: this.playlistId,
       currentTrackId: this.currentTrackId,
-      nextTrackId: this.scheduledNext ?? this.queue?.peekNext(this.repeat) ?? null,
+      nextTrackId: this.mix?.toId ?? this.queue?.peekNext(this.repeat) ?? null,
       activeDeck: this.active,
       deckTracks: { A: this.decks.A.trackId, B: this.decks.B.trackId },
       upcoming: this.queue?.upcoming() ?? [],
       shuffle: this.queue?.isShuffle ?? false,
       repeat: this.repeat,
       failedTrackIds: [...this.failed],
+      mix: this.mix ? this.toInfo(this.mix, true) : null,
     }
   }
 
@@ -154,18 +197,14 @@ export class Player {
     if (!this.queue || playlistId !== this.playlistId) return
     this.queue.setShuffle(shuffle)
     this.queue.setTrackIds(trackIds)
-    // 予約済みの次の曲がリストから消えた・順番が変わったら予約し直す
-    if (this.scheduledNext && this.scheduledNext !== this.queue.peekNext(this.repeat)) {
-      this.cancelScheduledNext()
-    }
+    // まだ始まっていないつなぎの相手がリストから消えた・順番が変わったら予約し直す
+    if (this.mix && this.mix.toId !== this.queue.peekNext(this.repeat)) this.cancelPendingMix()
     this.emit()
   }
 
   setRepeat(repeat: boolean): void {
     this.repeat = repeat
-    if (this.scheduledNext && this.scheduledNext !== this.queue?.peekNext(repeat)) {
-      this.cancelScheduledNext()
-    }
+    if (this.mix && this.mix.toId !== this.queue?.peekNext(repeat)) this.cancelPendingMix()
     this.emit()
   }
 
@@ -193,7 +232,7 @@ export class Player {
     this.playToken++
     this.decks.A.unload()
     this.decks.B.unload()
-    this.scheduledNext = null
+    this.mix = null
     this.currentTrackId = null
     this.status = 'stopped'
     // キューは残す（次に play() を押すと、止めた曲の頭から始まる）
@@ -220,6 +259,12 @@ export class Player {
 
   async next(): Promise<void> {
     if (!this.queue) return
+    // つなぎの途中なら、入ってくる曲をそのまま残してつなぎを終える
+    if (this.mix && this.ctx.currentTime >= this.mix.startCtx) {
+      this.decks[this.mix.inDeck].resetLanes()
+      this.finishMix()
+      return
+    }
     const id = this.queue.advance(this.repeat)
     if (!id) {
       this.stop()
@@ -248,9 +293,56 @@ export class Player {
   seek(positionSec: number): void {
     const d = this.decks[this.active]
     if (!d.buffer) return
-    this.cancelScheduledNext()
+    this.abortMix()
     d.start(this.ctx.currentTime, positionSec)
     this.emit()
+  }
+
+  /**
+   * 今すぐ次の曲へつなぎ始める（MIX NOW / Enter）。つなぎ方は曲の組の設定に従い、
+   * 残りが足りなければ小節数を縮める。すでにつなぎが始まっていれば何もしない。
+   */
+  async mixNow(): Promise<void> {
+    if (this.status !== 'playing' || !this.queue || !this.currentTrackId) return
+    if (this.mix && this.ctx.currentTime >= this.mix.startCtx) return
+    const nextId = this.queue.peekNext(this.repeat)
+    if (!nextId || this.failed.has(nextId)) return
+    const token = this.playToken
+    let buf: AudioBuffer
+    try {
+      buf = await this.loadBuffer(nextId)
+    } catch {
+      this.failed.add(nextId)
+      this.emit()
+      return
+    }
+    if (token !== this.playToken || this.status !== 'playing') return
+    if (this.mix && this.ctx.currentTime >= this.mix.startCtx) return
+    this.cancelPendingMix()
+    const plan = this.planMix(nextId, buf.duration, this.ctx.currentTime + 0.1)
+    if (plan) this.scheduleMix(plan, buf)
+  }
+
+  /** 次のつなぎの予定（予約前なら計画だけ）。画面のカウントダウン用 */
+  getNextMix(): MixInfo | null {
+    if (this.mix) return this.toInfo(this.mix, true)
+    if (this.status !== 'playing' && this.status !== 'paused') return null
+    const nextId = this.queue?.peekNext(this.repeat)
+    if (!nextId || !this.currentTrackId) return null
+    const buf = this.readyBuffer(nextId)
+    const plan = this.planMix(nextId, buf?.duration ?? Infinity)
+    return plan ? this.toInfo(plan, false) : null
+  }
+
+  /** つなぎの設定が変わった：まだ始まっていないつなぎを取り消し、次の tick で立て直す */
+  replanMix(): void {
+    this.cancelPendingMix()
+    this.emit()
+  }
+
+  /** 今つなぎの途中か（予約だけで始まっていなければ false） */
+  get isMixing(): boolean {
+    return !!this.mix && this.ctx.currentTime >= this.mix.startCtx
   }
 
   setVolume(v: number): void {
@@ -275,7 +367,7 @@ export class Player {
   /** 曲を今のデッキで頭から（offset 秒から）鳴らす。読めなければ次の曲へ飛ばす */
   private async playTrack(trackId: string, offset: number): Promise<void> {
     const token = ++this.playToken
-    this.cancelScheduledNext()
+    this.mix = null
     const otherId: DeckId = this.active === 'A' ? 'B' : 'A'
     this.decks[otherId].unload()
     this.decks[this.active].stop()
@@ -322,51 +414,144 @@ export class Player {
   private tick(): void {
     if (this.status !== 'playing' || !this.queue) return
     const now = this.ctx.currentTime
+
+    // つなぎの最中：終わったら入ってきた曲を今の曲にする
+    if (this.mix) {
+      if (now >= this.mix.endCtx) this.finishMix()
+      return
+    }
+
     const cur = this.decks[this.active]
     if (!cur.isRunning) return
-    const remaining = cur.endCtxTime - now
+    const remaining = cur.naturalEndCtxTime - now
     const nextId = this.queue.peekNext(this.repeat)
 
-    // 先読み
-    if (nextId && !this.failed.has(nextId) && remaining < PRELOAD_AHEAD_SEC) {
-      void this.loadBuffer(nextId).catch(() => this.failed.add(nextId))
+    // 先読み（長いつなぎでも間に合うよう早めに）
+    if (nextId && !this.failed.has(nextId) && remaining < PRELOAD_AHEAD_SEC + 75) {
+      void this.loadBuffer(nextId).catch(() => {
+        this.failed.add(nextId)
+        this.emit()
+      })
     }
 
-    // 次の曲を、今の曲が終わる時刻ちょうどに予約する
-    if (nextId && !this.scheduledNext && remaining < SCHEDULE_AHEAD_SEC) {
-      const ready = this.readyBuffer(nextId)
-      if (ready) {
-        const other = this.decks[this.active === 'A' ? 'B' : 'A']
-        other.load(nextId, ready)
-        other.start(cur.endCtxTime, 0)
-        this.scheduledNext = nextId
-        this.emit()
+    // つなぎの開始が近づいたら予約する
+    if (nextId && !this.failed.has(nextId)) {
+      const buf = this.readyBuffer(nextId)
+      if (buf) {
+        const plan = this.planMix(nextId, buf.duration)
+        if (plan && plan.startCtx - now < SCHEDULE_AHEAD_SEC) {
+          this.scheduleMix(plan, buf)
+          return
+        }
       }
     }
 
-    // 今の曲が終わった
-    if (now >= cur.endCtxTime) {
-      if (this.scheduledNext) {
-        cur.unload()
-        this.active = this.active === 'A' ? 'B' : 'A'
-        this.queue.advance(this.repeat)
-        this.currentTrackId = this.scheduledNext
-        this.scheduledNext = null
-        this.pruneBuffers()
-        this.emit()
-      } else if (nextId) {
-        // 先読みが間に合わなかった：少し間が空くが次へ
-        void this.next()
-      } else {
-        this.stop()
-      }
+    // 今の曲が終わった（次の曲の読み込みが間に合わなかった・次が読めない・最後の曲）
+    if (now >= cur.naturalEndCtxTime) {
+      if (nextId) void this.next()
+      else this.stop()
     }
   }
 
-  private cancelScheduledNext(): void {
-    if (!this.scheduledNext) return
-    this.decks[this.active === 'A' ? 'B' : 'A'].unload()
-    this.scheduledNext = null
+  /**
+   * つなぎの計画を立てる。startAt を渡すとその時刻から（MIX NOW）、
+   * 省略すると「抜ける曲の終わり − つなぎの長さ」から始める。
+   */
+  private planMix(toId: string, toDurationSec: number, startAt?: number): MixPlan | null {
+    const fromId = this.currentTrackId
+    const cur = this.decks[this.active]
+    if (!fromId || !cur.isRunning) return null
+    const choice = this.resolveTransition(fromId, toId)
+    const bpm = this.getTrackBpm(fromId) ?? FALLBACK_BPM
+    const beatsPerBar = 4
+    const secPerBeat = 60 / bpm
+    const secPerBar = secPerBeat * beatsPerBar
+    let { preset, lengthBars } = fitLengthBars(choice.preset, choice.lengthBars, secPerBar, cur.duration, toDurationSec)
+
+    const now = this.ctx.currentTime
+    const naturalEnd = cur.naturalEndCtxTime
+    const overlaps = preset === 'fade' || preset === 'bassSwap'
+    // 重ねるつなぎは終わりの手前から、カットは「終わり − 長さ」の位置で、なしは曲の終わりで切り替える
+    let start = startAt ?? (preset === 'none' ? naturalEnd : naturalEnd - lengthBars * secPerBar)
+    if (start < now + 0.05) {
+      // 予定の開始を過ぎていた・今すぐ始める：残りに入るよう縮める
+      start = Math.max(start, now + 0.05)
+      if (overlaps) {
+        const room = (naturalEnd - start) / secPerBar
+        while (lengthBars > 1 && lengthBars > room) lengthBars = Math.floor(lengthBars / 2)
+        if (lengthBars > room) preset = 'cut'
+      }
+    }
+    const spec = buildPreset(preset, lengthBars, beatsPerBar)
+    return {
+      fromId,
+      toId,
+      spec,
+      secPerBeat,
+      secPerBar,
+      startCtx: start,
+      endCtx: start + spec.overlapBars * secPerBar,
+    }
+  }
+
+  /** 計画どおりに、入る曲をもう片方のデッキで鳴らし、2曲の線と抜ける曲の停止を予約する */
+  private scheduleMix(plan: MixPlan, buf: AudioBuffer): void {
+    const outDeck = this.active
+    const inDeck: DeckId = outDeck === 'A' ? 'B' : 'A'
+    const out = this.decks[outDeck]
+    const inn = this.decks[inDeck]
+    inn.load(plan.toId, buf)
+    inn.scheduleLanes(plan.spec.in, plan.startCtx, plan.secPerBeat)
+    inn.start(plan.startCtx, 0)
+    out.scheduleLanes(plan.spec.out, plan.startCtx, plan.secPerBeat)
+    out.stopAt(plan.endCtx)
+    this.mix = { ...plan, outDeck, inDeck }
+    this.emit()
+  }
+
+  /** つなぎが終わった：抜けた曲のデッキを空け、入ってきた曲を今の曲にする */
+  private finishMix(): void {
+    const m = this.mix
+    if (!m || !this.queue) return
+    this.decks[m.outDeck].unload()
+    this.active = m.inDeck
+    this.queue.advance(this.repeat)
+    this.currentTrackId = m.toId
+    this.mix = null
+    this.pruneBuffers()
+    this.emit()
+  }
+
+  /** まだ始まっていないつなぎを取り消す（始まっていれば何もしない） */
+  private cancelPendingMix(): void {
+    if (!this.mix || this.ctx.currentTime >= this.mix.startCtx) return
+    this.abortMix()
+  }
+
+  /** つなぎを取り消して、今の曲だけが普通に鳴っている状態に戻す */
+  private abortMix(): void {
+    const m = this.mix
+    if (!m) return
+    this.mix = null
+    this.decks[m.inDeck].unload()
+    const out = this.decks[m.outDeck]
+    out.resetLanes()
+    out.clearStop()
+    this.emit()
+  }
+
+  private toInfo(p: MixPlan, scheduled: boolean): MixInfo {
+    return {
+      fromId: p.fromId,
+      toId: p.toId,
+      preset: p.spec.preset,
+      lengthBars: p.spec.lengthBars,
+      overlapBars: p.spec.overlapBars,
+      startCtx: p.startCtx,
+      endCtx: p.endCtx,
+      secPerBar: p.secPerBar,
+      scheduled,
+    }
   }
 
   /** デコード済みならその AudioBuffer、まだなら null */

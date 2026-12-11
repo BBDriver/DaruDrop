@@ -21,6 +21,7 @@ const api: DaruApi = {
   rescanFolders: () => ipcRenderer.invoke(IPC.rescanFolders),
   updateTrack: (id, patch) => ipcRenderer.invoke(IPC.updateTrack, id, patch),
   savePlaylists: (playlists) => ipcRenderer.invoke(IPC.savePlaylists, playlists),
+  saveTransition: (fromId, toId, choice) => ipcRenderer.invoke(IPC.saveTransition, fromId, toId, choice),
   saveSettings: (patch) => ipcRenderer.invoke(IPC.saveSettings, patch),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   onImportProgress: (cb) => subscribe<ImportProgress>(IPC.importProgress, cb),

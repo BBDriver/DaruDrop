@@ -1,12 +1,37 @@
+import { LANES, sampleLane, type LaneName, type Lanes } from '@shared/transition'
+
 export type DeckId = 'A' | 'B'
 
+/** 線の値（0〜1 など）を AudioParam の値に直す */
+interface LaneTarget {
+  param: AudioParam
+  map: (v: number) => number
+}
+
+const LP_OPEN = 22000
+const HP_OPEN = 10
+
+/** EQ：1 で 0dB、0 で -40dB（ほぼ消える） */
+const eqDb = (v: number): number => 20 * Math.log10(Math.max(0.01, Math.min(1, v)))
+/** フィルター：負でローパスを下げる（22kHz→80Hz）、正でハイパスを上げる（10Hz→8kHz）。どちらも対数で動かす */
+const lowpassHz = (v: number): number => (v >= 0 ? LP_OPEN : LP_OPEN * Math.pow(80 / LP_OPEN, Math.min(1, -v)))
+const highpassHz = (v: number): number => (v <= 0 ? HP_OPEN : HP_OPEN * Math.pow(8000 / HP_OPEN, Math.min(1, v)))
+
 /**
- * 1台のデッキ：AudioBufferSourceNode → GainNode。
+ * 1台のデッキ：ソース → EQ（低・中・高）→ ハイパス → ローパス → 音量 → ミックス。
  * ソースは使い捨てなので、再生・シークのたびに作り直す。
- * ステップ3でこの GainNode の前に EQ・フィルターを挟む。
+ * つなぎの間は、EQ・フィルター・音量を AudioParam の予約で動かす（音声スレッドで正確に動く）。
  */
 export class Deck {
-  readonly output: GainNode
+  readonly volume: GainNode
+  private readonly eqLow: BiquadFilterNode
+  private readonly eqMid: BiquadFilterNode
+  private readonly eqHigh: BiquadFilterNode
+  private readonly hp: BiquadFilterNode
+  private readonly lp: BiquadFilterNode
+  private readonly input: AudioNode
+  private readonly targets: Record<LaneName, LaneTarget[]>
+
   trackId: string | null = null
   buffer: AudioBuffer | null = null
 
@@ -17,14 +42,48 @@ export class Deck {
   private startOffset = 0
   /** 止めているときの曲内位置（秒） */
   private heldPosition = 0
+  /** 予約した停止時刻（つなぎで抜けていくとき） */
+  private plannedStop = Infinity
 
   constructor(
     readonly id: DeckId,
     private readonly ctx: AudioContext,
     destination: AudioNode,
   ) {
-    this.output = ctx.createGain()
-    this.output.connect(destination)
+    this.eqLow = ctx.createBiquadFilter()
+    this.eqLow.type = 'lowshelf'
+    this.eqLow.frequency.value = 220
+    this.eqMid = ctx.createBiquadFilter()
+    this.eqMid.type = 'peaking'
+    this.eqMid.frequency.value = 1000
+    this.eqMid.Q.value = 0.7
+    this.eqHigh = ctx.createBiquadFilter()
+    this.eqHigh.type = 'highshelf'
+    this.eqHigh.frequency.value = 3500
+    this.hp = ctx.createBiquadFilter()
+    this.hp.type = 'highpass'
+    this.hp.frequency.value = HP_OPEN
+    this.hp.Q.value = 0.9
+    this.lp = ctx.createBiquadFilter()
+    this.lp.type = 'lowpass'
+    this.lp.frequency.value = LP_OPEN
+    this.lp.Q.value = 0.9
+    this.volume = ctx.createGain()
+
+    this.eqLow.connect(this.eqMid).connect(this.eqHigh).connect(this.hp).connect(this.lp).connect(this.volume)
+    this.volume.connect(destination)
+    this.input = this.eqLow
+
+    this.targets = {
+      volume: [{ param: this.volume.gain, map: (v) => Math.max(0, v) }],
+      eqLow: [{ param: this.eqLow.gain, map: eqDb }],
+      eqMid: [{ param: this.eqMid.gain, map: eqDb }],
+      eqHigh: [{ param: this.eqHigh.gain, map: eqDb }],
+      filter: [
+        { param: this.hp.frequency, map: highpassHz },
+        { param: this.lp.frequency, map: lowpassHz },
+      ],
+    }
   }
 
   get isRunning(): boolean {
@@ -35,8 +94,14 @@ export class Deck {
     return this.buffer?.duration ?? 0
   }
 
-  /** 鳴り終わる AudioContext 時刻（鳴っていなければ Infinity） */
+  /** 鳴り終わる AudioContext 時刻（鳴っていなければ Infinity）。停止を予約していればその時刻 */
   get endCtxTime(): number {
+    if (!this.source || !this.buffer) return Infinity
+    return Math.min(this.plannedStop, this.naturalEndCtxTime)
+  }
+
+  /** 曲の最後まで流したときに終わる時刻 */
+  get naturalEndCtxTime(): number {
     if (!this.source || !this.buffer) return Infinity
     return this.startCtxTime + (this.buffer.duration - this.startOffset)
   }
@@ -51,6 +116,7 @@ export class Deck {
     this.trackId = trackId
     this.buffer = buffer
     this.heldPosition = 0
+    this.resetLanes()
   }
 
   unload(): void {
@@ -58,6 +124,7 @@ export class Deck {
     this.trackId = null
     this.buffer = null
     this.heldPosition = 0
+    this.resetLanes()
   }
 
   /** when（AudioContext 時刻）に offset 秒の位置から鳴らす */
@@ -66,12 +133,36 @@ export class Deck {
     this.stopSource()
     const src = this.ctx.createBufferSource()
     src.buffer = this.buffer
-    src.connect(this.output)
+    src.connect(this.input)
     const off = clamp(offset, 0, Math.max(0, this.buffer.duration - 0.001))
-    src.start(Math.max(when, this.ctx.currentTime), off)
+    const at = Math.max(when, this.ctx.currentTime)
+    src.start(at, off)
     this.source = src
-    this.startCtxTime = Math.max(when, this.ctx.currentTime)
+    this.startCtxTime = at
     this.startOffset = off
+    this.plannedStop = Infinity
+  }
+
+  /** when に止まるよう予約する（つなぎで抜けていく曲） */
+  stopAt(when: number): void {
+    if (!this.source) return
+    this.plannedStop = when
+    try {
+      this.source.stop(Math.max(when, this.ctx.currentTime))
+    } catch {
+      // すでに止まっている
+    }
+  }
+
+  /** stopAt の予約を取り消して、曲の最後まで流す（後から呼んだ stop の時刻が使われる） */
+  clearStop(): void {
+    if (!this.source || !this.buffer) return
+    this.plannedStop = Infinity
+    try {
+      this.source.stop(this.naturalEndCtxTime + 1)
+    } catch {
+      // すでに止まっている
+    }
   }
 
   /** 止めて、今の位置を覚えておく */
@@ -83,14 +174,48 @@ export class Deck {
   /** 曲内の現在位置（秒） */
   position(now = this.ctx.currentTime): number {
     if (!this.source || !this.buffer) return this.heldPosition
-    const p = this.startOffset + Math.max(0, now - this.startCtxTime)
+    const p = this.startOffset + Math.max(0, Math.min(now, this.plannedStop) - this.startCtxTime)
     return Math.min(p, this.buffer.duration)
+  }
+
+  /**
+   * 線を予約する。startTime（AudioContext 時刻）が拍0。
+   * 予約より前の今の時点で、線の最初の値にしておく（入ってくる曲が音量0で待つなど）。
+   */
+  scheduleLanes(lanes: Lanes, startTime: number, secPerBeat: number): void {
+    const now = this.ctx.currentTime
+    for (const name of Object.keys(LANES) as LaneName[]) {
+      const points = lanes[name]
+      if (!points || points.length === 0) continue
+      const samples = sampleLane(points)
+      for (const { param, map } of this.targets[name]) {
+        param.cancelScheduledValues(now)
+        param.setValueAtTime(map(samples[0].value), now)
+        for (const s of samples) {
+          const t = Math.max(now, startTime + s.beat * secPerBeat)
+          if (s.jump) param.setValueAtTime(map(s.value), t)
+          else param.linearRampToValueAtTime(map(s.value), t)
+        }
+      }
+    }
+  }
+
+  /** すべての線を、予約を消して元の値（何もかからない状態）に戻す */
+  resetLanes(): void {
+    const now = this.ctx.currentTime
+    for (const name of Object.keys(LANES) as LaneName[]) {
+      for (const { param, map } of this.targets[name]) {
+        param.cancelScheduledValues(0)
+        param.setValueAtTime(map(LANES[name].neutral), now)
+      }
+    }
   }
 
   private stopSource(): void {
     if (!this.source) return
     const src = this.source
     this.source = null
+    this.plannedStop = Infinity
     src.onended = null
     try {
       src.stop()

@@ -1,3 +1,5 @@
+import type { PresetId, TransitionRecord } from './transition'
+
 // 要件定義「データ設計」に対応する型。ステップ1で使わない項目も先に枠だけ持っておく。
 
 export type BpmSource = 'manual' | 'tap' | 'detected'
@@ -64,6 +66,10 @@ export interface Settings {
   /** 出力画面の FPS を操作画面に表示する */
   showFps: boolean
   lastShaderId: string | null
+  /** 曲の組ごとに設定していないつなぎで使うプリセット */
+  mixDefaultPreset: PresetId
+  /** つなぎの既定の長さ（小節） */
+  mixDefaultBars: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -78,12 +84,15 @@ export const DEFAULT_SETTINGS: Settings = {
   renderScale: 1,
   showFps: true,
   lastShaderId: null,
+  mixDefaultPreset: 'fade',
+  mixDefaultBars: 8,
 }
 
 export interface LibrarySnapshot {
   tracks: Track[]
   playlists: Playlist[]
   settings: Settings
+  transitions: TransitionRecord[]
 }
 
 /** 取り込みの進み具合 */

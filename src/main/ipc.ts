@@ -59,6 +59,14 @@ export function registerIpc(
     store.savePlaylists(playlists)
   })
 
+  ipcMain.handle(
+    IPC.saveTransition,
+    (_e, fromId: string, toId: string, choice: { preset: string; lengthBars: number } | null) => {
+      if (typeof fromId !== 'string' || typeof toId !== 'string') throw new Error('saveTransition: 曲IDが必要です')
+      return store.saveTransition(fromId, toId, choice)
+    },
+  )
+
   ipcMain.handle(IPC.saveSettings, (_e, patch: Partial<Settings>) => {
     const s = store.saveSettings(patch ?? {})
     onSettingsSaved(patch ?? {})

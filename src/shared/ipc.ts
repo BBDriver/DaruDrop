@@ -1,5 +1,6 @@
 import type { DisplayInfo, OutputState } from './output'
 import type { ShaderInfo, ShaderMeta } from './shader'
+import type { PresetId, TransitionRecord } from './transition'
 import type {
   ImportProgress,
   ImportResult,
@@ -21,6 +22,7 @@ export const IPC = {
   updateTrack: 'tracks:update',
   savePlaylists: 'playlists:save',
   saveSettings: 'settings:save',
+  saveTransition: 'transitions:save',
 
   shadersGet: 'shaders:get',
   shadersChanged: 'shaders:changed',
@@ -60,6 +62,12 @@ export interface DaruApi {
   updateTrack(id: string, patch: TrackPatch): Promise<Track | null>
   savePlaylists(playlists: Playlist[]): Promise<void>
   saveSettings(patch: Partial<Settings>): Promise<Settings>
+  /** 曲の組のつなぎを保存する。null で設定を消す。保存後の全件を返す */
+  saveTransition(
+    fromId: string,
+    toId: string,
+    choice: { preset: PresetId; lengthBars: number } | null,
+  ): Promise<TransitionRecord[]>
   /** ドロップされた File の実パス */
   getPathForFile(file: File): string
   onImportProgress(cb: (p: ImportProgress) => void): () => void
