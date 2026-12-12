@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { resolveGrid, type BeatGrid } from '@shared/beatgrid'
 import { wallMs, type BeatClock } from '@shared/beatClock'
+import type { TransitionChoice } from '@shared/transition'
 import type { Track } from '@shared/types'
 import { Player, type PlayerState } from '../../audio/Player'
 import { resolveTransition, useLibrary } from './library'
@@ -18,8 +19,18 @@ player.onDecoded = (trackId, durationSec) => {
   if (t && Math.abs(t.durationMs - ms) > 500) void window.daru.updateTrack(trackId, { durationMs: ms })
 }
 
-// 曲の組ごとのつなぎ方（保存した設定か、SETTINGS の既定）
-player.resolveTransition = (fromId, toId) => resolveTransition(fromId, toId)
+// 曲の組ごとのつなぎ方（保存した設定か、SETTINGS の既定）。編集画面の試聴中は、編集中の下書きを使う
+let transitionOverride: { fromId: string; toId: string; choice: TransitionChoice } | null = null
+player.resolveTransition = (fromId, toId) =>
+  transitionOverride && transitionOverride.fromId === fromId && transitionOverride.toId === toId
+    ? transitionOverride.choice
+    : resolveTransition(fromId, toId)
+
+/** 試聴用に、この曲の組のつなぎを下書きで置き換える（null で戻す）。まだ始まっていないつなぎは立て直す */
+export function setTransitionOverride(o: typeof transitionOverride): void {
+  transitionOverride = o
+  player.replanMix()
+}
 
 // 曲の拍グリッド。曲データが変わったときだけ作り直す
 const gridCache = new WeakMap<Track, BeatGrid | null>()

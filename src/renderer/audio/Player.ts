@@ -411,6 +411,8 @@ export class Player {
     trackIds: string[],
     shuffle: boolean,
     startTrackId?: string,
+    /** 最初の曲をどこから鳴らすか（秒） */
+    startAt = 0,
   ): Promise<void> {
     this.playlistId = playlistId
     this.queue = new PlaybackQueue(trackIds, shuffle)
@@ -425,7 +427,7 @@ export class Player {
       this.stop()
       return
     }
-    await this.playTrack(first, 0)
+    await this.playTrack(first, Math.max(0, startAt))
   }
 
   /** 再生中のプレイリストが編集されたとき */

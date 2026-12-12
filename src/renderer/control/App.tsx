@@ -1,6 +1,6 @@
 import { player } from './state/player'
-import { useEffect, useState } from 'react'
-import { Header, type Screen } from './components/Header'
+import { useEffect } from 'react'
+import { Header } from './components/Header'
 import { LibraryScreen } from './screens/LibraryScreen'
 import { LiveScreen } from './screens/LiveScreen'
 import { PlaceholderScreen } from './screens/PlaceholderScreen'
@@ -12,12 +12,15 @@ import { startAnalysis } from './state/analysis'
 import { heardTrackId, scaleBeat, tap, toggleBeatLock } from './state/beatEdit'
 import { startOutputBridge } from './state/outputBridge'
 import { useShaders } from './state/shaders'
+import { useUi } from './state/ui'
+import { TransitionScreen } from './screens/TransitionScreen'
 
 export function App() {
   const loaded = useLibrary((s) => s.loaded)
   const error = useLibrary((s) => s.error)
   const clearError = useLibrary((s) => s.clearError)
-  const [screen, setScreen] = useState<Screen>('LIBRARY')
+  const screen = useUi((st) => st.screen)
+  const setScreen = useUi((st) => st.setScreen)
 
   useEffect(() => {
     void (async () => {
@@ -90,6 +93,8 @@ export function App() {
           <LibraryScreen onPlay={() => setScreen('LIVE')} />
         ) : screen === 'TRACKS' ? (
           <TracksScreen />
+        ) : screen === 'TRANSITION' ? (
+          <TransitionScreen />
         ) : screen === 'SHADERS' ? (
           <ShadersScreen />
         ) : screen === 'SETTINGS' ? (

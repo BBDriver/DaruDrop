@@ -4,7 +4,6 @@ import { barAtMs, beatAtMs, explicitSections, msAtBeat, type BeatGrid } from '@s
 import { camelot } from '@shared/beatDetect'
 import type { Track } from '@shared/types'
 import type { DeckId } from '../../audio/Deck'
-import { computeWaveform, type WaveformData } from '../../audio/waveform'
 import { formatBpm } from '../components/BeatPanel'
 import { Frame, Panel } from '../components/Frame'
 import { DECK_COLORS } from '../components/Waveform'
@@ -21,6 +20,7 @@ import {
   tap,
 } from '../state/beatEdit'
 import { useLibrary } from '../state/library'
+import { useDetailWaveform } from '../components/useDetailWaveform'
 import { player, playPlaylist, trackGrid, usePlayer } from '../state/player'
 import { formatMs } from '../util/format'
 
@@ -369,28 +369,6 @@ function MeterMarkButton({ track, deck }: { track: Track; deck: DeckId | null })
 // ---------------------------------------------------------------------------
 
 /** 細かい波形（1秒あたり 200 本）。1曲ずつ作って、最近の数曲だけ覚えておく */
-const detailCache = new Map<string, WaveformData>()
-function useDetailWaveform(trackId: string): WaveformData | null {
-  const [data, setData] = useState<WaveformData | null>(detailCache.get(trackId) ?? null)
-  useEffect(() => {
-    if (detailCache.has(trackId)) return
-    let alive = true
-    player
-      .loadTrackBuffer(trackId)
-      .then((buf) => {
-        const w = computeWaveform(buf, Math.max(2000, Math.round(buf.duration * 200)))
-        detailCache.set(trackId, w)
-        while (detailCache.size > 4) detailCache.delete(detailCache.keys().next().value!)
-        if (alive) setData(w)
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [trackId])
-  return data
-}
-
 const RULER_H = 20
 
 /**

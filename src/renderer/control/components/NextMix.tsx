@@ -3,6 +3,7 @@ import { LENGTH_BARS, PRESETS, presetLabel, type PresetId } from '@shared/transi
 import type { MixInfo } from '../../audio/Player'
 import { resolveTransition, useLibrary } from '../state/library'
 import { player, usePlayer } from '../state/player'
+import { openTransition } from '../state/transitionEdit'
 import { Panel } from './Frame'
 
 const CELLS = 16
@@ -122,7 +123,12 @@ export function NextMixPanel() {
         </div>
 
         <div className="btn-row">
-          <button className="btn" disabled title="ステップ5（トランジション編集）で使えるようになります">
+          <button
+            className="btn"
+            disabled={!fromId || !toId}
+            title="このつなぎを TRANSITION で編集する"
+            onClick={() => fromId && toId && openTransition(fromId, toId)}
+          >
             EDIT
           </button>
           <button
