@@ -1,4 +1,5 @@
-// 出力画面：シェーダーの映像だけを出す（UIなし）。値はすべて操作画面から MessagePort で届く
+// 出力画面：シェーダーの映像だけを出す（ウィンドウ表示のときだけ上に細い帯）。値はすべて操作画面から MessagePort で届く
+import '@fontsource/ibm-plex-mono/400.css'
 import { SILENT_FRAME, type AnalysisFrame } from '@shared/analysis'
 import { beatAt, wallMs, type BeatClock } from '@shared/beatClock'
 import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/output'
@@ -33,6 +34,7 @@ function onMessage(msg: ToOutput): void {
       clock = msg.clock
       break
     case 'shader': {
+      shaderName.textContent = msg.id.toUpperCase().replace(/[-_]+/g, ' ')
       const r = renderer.setShader(msg.id, msg.source, msg.fadeSec, msg.params)
       send(r.ok ? { type: 'compiled', id: msg.id } : { type: 'compileError', id: msg.id, error: r.error })
       break
@@ -63,6 +65,21 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') void window.daru.output.setFullscreen(false)
 })
 window.addEventListener('dblclick', () => void window.daru.output.setFullscreen())
+
+// ウィンドウ表示のときの黒い細帯（全画面のときは隠して、映像だけにする）
+const shaderName = document.getElementById('bar-shader') as HTMLElement
+document.getElementById('bar-full')?.addEventListener('click', () => void window.daru.output.setFullscreen(true))
+document.getElementById('bar-min')?.addEventListener('click', () => void window.daru.window.minimize())
+document.getElementById('bar-close')?.addEventListener('click', () => void window.daru.window.close())
+const bar = document.getElementById('bar') as HTMLElement
+bar.addEventListener('dblclick', (e) => e.stopPropagation())
+function updateBar(): void {
+  // 画面いっぱい（全画面）ならバーを出さない
+  const full = window.innerWidth >= screen.width && window.innerHeight >= screen.height
+  document.body.classList.toggle('windowed', !full)
+}
+window.addEventListener('resize', updateBar)
+updateBar()
 
 // FPS を数えて1秒ごとに操作画面へ知らせる
 let frames = 0

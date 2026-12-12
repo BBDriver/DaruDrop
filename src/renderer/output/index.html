@@ -21,9 +21,79 @@
         width: 100vw;
         height: 100vh;
       }
+      /* ウィンドウ表示のときだけ出す黒い細帯（OS のタイトルバーの代わり）。全画面では出さない */
+      #bar {
+        display: none;
+        height: 28px;
+        align-items: center;
+        justify-content: space-between;
+        padding-left: 10px;
+        background: #111;
+        color: #fff;
+        font-family: 'IBM Plex Mono', ui-monospace, monospace;
+        font-size: 11px;
+        line-height: 16px;
+        letter-spacing: 0.05em;
+        cursor: default;
+        user-select: none;
+        -webkit-app-region: drag;
+      }
+      body.windowed #bar {
+        display: flex;
+      }
+      body.windowed canvas {
+        height: calc(100vh - 28px);
+      }
+      #bar .k {
+        color: #777;
+      }
+      #bar .btns {
+        display: flex;
+        height: 100%;
+        -webkit-app-region: no-drag;
+      }
+      #bar button {
+        width: 38px;
+        border: none;
+        background: transparent;
+        color: #ddd;
+        display: grid;
+        place-items: center;
+        padding: 0;
+        cursor: default;
+      }
+      #bar button:hover {
+        background: #2a2a2a;
+      }
+      #bar button.close:hover {
+        background: #e5602f;
+        color: #fff;
+      }
+      #bar svg {
+        width: 10px;
+        height: 10px;
+        stroke: currentColor;
+        stroke-width: 1;
+        fill: none;
+        shape-rendering: crispEdges;
+      }
     </style>
   </head>
   <body>
+    <div id="bar">
+      <span>DARUDROP <span class="k">·</span> OUTPUT <span class="k">·</span> <span id="bar-shader"></span></span>
+      <span class="btns">
+        <button id="bar-full" title="全画面（F）" aria-label="全画面">
+          <svg viewBox="0 0 10 10"><path d="M0 3V0h3M7 0h3v3M10 7v3H7M3 10H0V7" /></svg>
+        </button>
+        <button id="bar-min" title="最小化" aria-label="最小化">
+          <svg viewBox="0 0 10 10"><path d="M0 5.5h10" /></svg>
+        </button>
+        <button id="bar-close" class="close" title="閉じる" aria-label="閉じる">
+          <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" /></svg>
+        </button>
+      </span>
+    </div>
     <canvas id="out"></canvas>
     <script type="module" src="./main.ts"></script>
   </body>

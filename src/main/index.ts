@@ -5,6 +5,7 @@ import { IPC, MEDIA_SCHEME } from '@shared/ipc'
 import { broadcast, registerIpc } from './ipc'
 import { OutputWindowManager } from './output/outputWindow'
 import { registerShaderAndOutputIpc } from './shaders/shaderIpc'
+import { registerWindowChromeIpc, watchMaximize } from './windowChrome'
 import { seedShaderFolder, ShaderLibrary } from './shaders/shaderLibrary'
 import { LibraryStore } from './store/libraryStore'
 
@@ -74,6 +75,8 @@ function createControlWindow(): BrowserWindow {
     title: 'DaruDrop',
     show: false,
     autoHideMenuBar: true,
+    // OS のタイトルバーは出さず、画面の中に表題欄のバーを描く（端をつかんでの大きさ変更・スナップは使える）
+    frame: false,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -84,6 +87,7 @@ function createControlWindow(): BrowserWindow {
     },
   })
   win.once('ready-to-show', () => win.show())
+  watchMaximize(win)
   // 操作画面を閉じたら出力画面も閉じてアプリを終える
   win.on('closed', () => {
     controlWindow = null
@@ -116,6 +120,7 @@ app.whenReady().then(async () => {
     if ('outputDisplayId' in patch) output.moveToPreferredDisplay()
   })
   registerShaderAndOutputIpc({ store, shaders, output, openShaderFolder, broadcast })
+  registerWindowChromeIpc()
 
   // 初回はサンプルシェーダーを既定のフォルダへ入れておく
   await seedShaderFolder(defaultShaderFolder(), bundledShaderFolder())

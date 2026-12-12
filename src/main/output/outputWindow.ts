@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, MessageChannelMain, screen, type Display } from 'electron'
 import type { DisplayInfo, OutputState } from '@shared/output'
+import { watchMaximize } from '../windowChrome'
 
 /**
  * 出力ウィンドウ（F-21）。映像だけを出す。別モニターに全画面で置ける。
@@ -120,6 +121,8 @@ export class OutputWindowManager {
       backgroundColor: '#000000',
       title: 'DaruDrop Output',
       autoHideMenuBar: true,
+      // OS のタイトルバーは出さず、ウィンドウ表示のときだけ画面の中に黒い細帯を描く
+      frame: false,
       show: false,
       webPreferences: {
         preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -131,6 +134,7 @@ export class OutputWindowManager {
     })
     this.win = win
     win.setMenuBarVisibility(false)
+    watchMaximize(win)
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (e) => e.preventDefault())
     win.once('ready-to-show', () => {

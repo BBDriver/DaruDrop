@@ -1,6 +1,5 @@
 import { useLibrary } from '../state/library'
 import { usePlayer } from '../state/player'
-import { useShaders } from '../state/shaders'
 import { useTransitionEdit } from '../state/transitionEdit'
 
 export const SCREENS = ['LIVE', 'LIBRARY', 'TRACKS', 'TRANSITION', 'SHADERS', 'SETTINGS'] as const
@@ -15,17 +14,8 @@ export function Header({ screen, onScreen }: { screen: Screen; onScreen: (s: Scr
   const importProgress = useLibrary((s) => s.importProgress)
   const { status, currentTrackId, activeDeck } = usePlayer()
   const current = currentTrackId ? tracks[currentTrackId] : null
-  const output = useShaders((s) => s.output)
-  const stats = useShaders((s) => s.stats)
-  const showFps = useLibrary((s) => s.settings.showFps)
   /** TRANSITION を開いているあいだは、開いた画面のタブを光らせる */
   const transitionHome = useTransitionEdit((s) => s.returnTo)
-
-  const systemLine = !output.open
-    ? 'System: Output closed'
-    : `System: Output ${output.fullscreen ? 'fullscreen' : 'window'}` +
-      (stats ? ` ${stats.width}×${stats.height}` : '') +
-      (stats && showFps ? ` @ ${stats.fps}fps` : '')
 
   const deckLine =
     status === 'stopped' || !current
@@ -42,7 +32,8 @@ export function Header({ screen, onScreen }: { screen: Screen; onScreen: (s: Scr
         <span className="app-header__ver">0.1</span>
       </div>
       <div className="app-header__spec">
-        <div>{systemLine}</div>
+        {/* 出力画面の状態（System）は上の表題欄に出す */}
+        <div className="dim">AUTO MIX + AUTO VJ</div>
         <div className="ellipsis">{deckLine}</div>
         <div>{libLine}</div>
       </div>

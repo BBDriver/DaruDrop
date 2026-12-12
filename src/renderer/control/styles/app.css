@@ -1572,3 +1572,88 @@ input[type='range'] {
   outline: 2px solid var(--a-mid);
   outline-offset: 2px;
 }
+
+/* ---------- タイトルバー（図面の表題欄。OS のバーの代わり） ---------- */
+.titlebar {
+  height: 34px;
+  flex: none;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto auto;
+  align-items: stretch;
+  border-bottom: var(--line);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  /* 全体をつかんで動かせる。ボタンだけは押せるようにする */
+  -webkit-app-region: drag;
+}
+.titlebar__cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-right: var(--line);
+  white-space: nowrap;
+  line-height: 16px;
+}
+.titlebar__k {
+  color: var(--ink-3);
+}
+.titlebar__cell > .titlebar__k:not(:first-child) {
+  margin-left: 4px;
+}
+/* つかんで動かす場所：細い斜線 */
+.titlebar__drag {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-right: var(--line);
+  color: var(--ink-3);
+  line-height: 16px;
+  min-width: 80px;
+}
+.titlebar__drag::before {
+  content: '';
+  position: absolute;
+  inset: 9px 12px;
+  background: repeating-linear-gradient(135deg, transparent 0 5px, #d9d9d4 5px 6px);
+}
+.titlebar__drag span {
+  position: relative;
+  background: var(--bg);
+  padding: 0 8px;
+}
+.winbtns {
+  display: flex;
+  -webkit-app-region: no-drag;
+}
+.winbtn {
+  width: 44px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: default;
+}
+.winbtn + .winbtn {
+  border-left: var(--line);
+}
+.winbtn svg {
+  width: 10px;
+  height: 10px;
+  stroke: currentColor;
+  stroke-width: 1;
+  fill: none;
+  shape-rendering: crispEdges;
+}
+.winbtn:hover {
+  background: rgba(17, 17, 17, 0.08);
+}
+.winbtn--close:hover {
+  background: var(--b-mid);
+  color: #fff;
+}

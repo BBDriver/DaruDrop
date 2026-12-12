@@ -45,6 +45,14 @@ const api: DaruApi = {
     listDisplays: () => ipcRenderer.invoke(IPC.outputDisplays),
     onState: (cb) => subscribe<OutputState>(IPC.outputState, cb),
   },
+
+  window: {
+    minimize: () => ipcRenderer.invoke(IPC.windowMinimize),
+    toggleMaximize: () => ipcRenderer.invoke(IPC.windowToggleMaximize),
+    close: () => ipcRenderer.invoke(IPC.windowClose),
+    isMaximized: () => ipcRenderer.invoke(IPC.windowIsMaximized),
+    onMaximized: (cb) => subscribe<boolean>(IPC.windowMaximized, cb),
+  },
 }
 
 contextBridge.exposeInMainWorld('daru', api)

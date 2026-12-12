@@ -39,6 +39,14 @@ export const IPC = {
   outputState: 'output:state',
   /** メイン → 各画面：MessagePort の受け渡し */
   outputPort: 'output:port',
+
+  // 画面の中に描いたタイトルバーのボタン（押した画面のウィンドウを動かす）
+  windowMinimize: 'window:minimize',
+  windowToggleMaximize: 'window:toggleMaximize',
+  windowClose: 'window:close',
+  windowIsMaximized: 'window:isMaximized',
+  /** メイン → 画面：最大化の状態が変わった */
+  windowMaximized: 'window:maximized',
 } as const
 
 /** 音源ファイルを読むURL。パスではなく曲IDで引くので、取り込み済みの曲しか読めない */
@@ -94,5 +102,14 @@ export interface DaruApi {
     getState(): Promise<OutputState>
     listDisplays(): Promise<DisplayInfo[]>
     onState(cb: (s: OutputState) => void): () => void
+  }
+
+  /** このウィンドウ（OS のタイトルバーを消しているので、画面のバーから動かす） */
+  window: {
+    minimize(): Promise<void>
+    toggleMaximize(): Promise<void>
+    close(): Promise<void>
+    isMaximized(): Promise<boolean>
+    onMaximized(cb: (maximized: boolean) => void): () => void
   }
 }

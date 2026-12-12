@@ -2,6 +2,7 @@ import { player } from './state/player'
 import { useEffect } from 'react'
 import { ConfirmHost } from './components/ConfirmDialog'
 import { Header } from './components/Header'
+import { TitleBar } from './components/TitleBar'
 import { LibraryScreen } from './screens/LibraryScreen'
 import { LiveScreen } from './screens/LiveScreen'
 import { PlaceholderScreen } from './screens/PlaceholderScreen'
@@ -80,6 +81,7 @@ export function App() {
 
   return (
     <div className="app">
+      <TitleBar screen={screen} />
       <Header screen={screen} onScreen={setScreen} />
       {error && (
         <div className="toast" role="alert">
