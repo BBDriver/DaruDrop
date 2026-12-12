@@ -1,5 +1,4 @@
-// 再生の操作（PREV / PLAY・PAUSE / STOP / NEXT）。LIVE・TRACKS・TRANSITION で同じ player を動かす
-import { useLibrary } from '../state/library'
+// 再生の操作（PREV / PLAY・PAUSE / STOP / NEXT）。LIVE で使う
 import { player, playOrResume, usePlayer } from '../state/player'
 
 export function TransportButtons({ small = false }: { small?: boolean }) {
@@ -25,18 +24,3 @@ export function TransportButtons({ small = false }: { small?: boolean }) {
   )
 }
 
-/** 画面の上に置く細い帯：再生の操作と、いま鳴っている曲 */
-export function TransportBar() {
-  const status = usePlayer((s) => s.status)
-  const currentId = usePlayer((s) => s.currentTrackId)
-  const track = useLibrary((s) => (currentId ? s.tracks[currentId] : undefined))
-  return (
-    <div className="transport-bar">
-      <TransportButtons small />
-      <span className="transport-bar__now mono small">
-        <span className="label">{status === 'playing' ? 'NOW' : status === 'paused' ? 'PAUSED' : 'STOPPED'}</span>
-        <span className="ellipsis">{status === 'stopped' ? '' : (track?.title ?? '')}</span>
-      </span>
-    </div>
-  )
-}

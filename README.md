@@ -179,7 +179,6 @@ LIVE の AUTO VJ（または A キー）で ON。小節の頭ちょうどに、�
 - 波形の下に線が1本ずつ並ぶ（VOLUME・EQ LOW/MID/HIGH・FILTER・ECHO・REVERB、それぞれ A と B の2段）。線にマウスを乗せると「+」が出て、クリックで点を足し、そのままドラッグで動かす。右クリック・Delete で削除。同じ拍に2点置くと縦に跳ぶ。CURVE で選んだ点から次の点までのつなぎ方
 - TYPE はプリセットから選ぶ。線を編集すると CUSTOM になり、別のプリセットを選ぶとプリセットの線に戻る
 - 目盛りの ■ をドラッグすると長さが変わる
-- 上の帯の PREV / PLAY / STOP / NEXT で、ふだんの再生も操作できる（TRACKS も同じ）
 - LOOP で抜ける曲を 1・2・4 小節くり返す。ECHO・REVERB の線で響きの量を動かす
 - ▶ PREVIEW でつなぎの2小節前から鳴らす（本物の再生エンジンで、編集中の線を使う）。SAVE（Ctrl+S）で保存、UNDO / REDO（Ctrl+Z / Ctrl+Y）
 

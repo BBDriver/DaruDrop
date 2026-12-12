@@ -26,7 +26,6 @@ import {
 import type { Track } from '@shared/types'
 import type { WaveformData } from '../../audio/waveform'
 import { Frame, Panel } from '../components/Frame'
-import { TransportBar } from '../components/TransportBar'
 import { DECK_COLORS } from '../components/Waveform'
 import { useDetailWaveform } from '../components/useDetailWaveform'
 import { useLibrary } from '../state/library'
@@ -139,7 +138,6 @@ export function TransitionScreen() {
   if (!from || !to || !s.draft) {
     return (
       <div className="transition-screen">
-        <TransportBar />
         <Panel label="TRANSITION">
           <div className="empty">プレイリストに曲が2曲以上あると、曲と曲のつなぎを編集できます</div>
         </Panel>
@@ -193,7 +191,6 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
 
   return (
     <div className="transition-screen">
-      <TransportBar />
       <Panel
         label="TRANSITION"
         right={<span className={`tag ${dirty ? '' : 'tag--off'}`}>{dirty ? 'UNSAVED' : 'SAVED'}</span>}

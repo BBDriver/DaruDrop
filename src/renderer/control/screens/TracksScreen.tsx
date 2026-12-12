@@ -23,7 +23,6 @@ import { useLibrary } from '../state/library'
 import { useDetailWaveform } from '../components/useDetailWaveform'
 import { player, playPlaylist, trackGrid, usePlayer } from '../state/player'
 import { formatMs } from '../util/format'
-import { TransportBar } from '../components/TransportBar'
 
 type Filter = 'all' | 'todo' | 'failed'
 
@@ -56,7 +55,6 @@ export function TracksScreen() {
 
   return (
     <div className="tracks">
-      <TransportBar />
       {sel ? <TrackEditor key={sel.id} track={sel} /> : <div className="empty">下の表から曲を選んでください。</div>}
 
       <section className="pl tracks__list">
@@ -163,6 +161,11 @@ function TrackEditor({ track }: { track: Track }) {
   const playingHere = deck !== null && status === 'playing'
 
   const playHere = (): void => {
+    // この曲を一時停止しているなら、その位置から続ける
+    if (deck !== null && status === 'paused') {
+      void player.play()
+      return
+    }
     const lib = useLibrary.getState()
     const pl =
       lib.playlists.find((p) => p.id === usePlayer.getState().playlistId && p.trackIds.includes(track.id)) ??
@@ -184,6 +187,12 @@ function TrackEditor({ track }: { track: Track }) {
         <div className="btn-group">
           <button className={`btn ${playingHere ? 'is-on' : ''}`} onClick={playHere} title="この曲を再生する（プレイリストに入っていればその位置から）">
             ▶ PLAY
+          </button>
+          <button className="btn" onClick={() => void player.pause()} disabled={status !== 'playing'} title="一時停止（PLAY で続きから）">
+            ❚❚ PAUSE
+          </button>
+          <button className="btn" onClick={() => player.stop()} disabled={status === 'stopped'} title="止める">
+            ■ STOP
           </button>
           <button
             className={`btn ${metronome ? 'is-on' : ''}`}
