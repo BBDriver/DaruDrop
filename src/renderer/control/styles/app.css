@@ -1361,7 +1361,7 @@ input[type='range'] {
 }
 .params__row {
   display: grid;
-  grid-template-columns: 96px 1fr 56px;
+  grid-template-columns: 96px 1fr 72px;
   align-items: center;
   gap: 8px;
   line-height: 20px;

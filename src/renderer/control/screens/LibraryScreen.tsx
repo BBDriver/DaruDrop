@@ -19,6 +19,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import type { Playlist, Track } from '@shared/types'
 import { playlistDurationMs, useLibrary } from '../state/library'
+import { useAnalysis } from '../state/analysis'
 import { playPlaylist, usePlayer } from '../state/player'
 import { formatMs } from '../util/format'
 
@@ -139,10 +140,21 @@ function Sidebar() {
             )}
           </div>
         ) : (
-          <div className="small dim">タグの読み込みのみ（拍の解析はステップ4）</div>
+          <AnalysisNote />
         )}
       </section>
     </aside>
+  )
+}
+
+/** 取り込みがまだ無いとき：拍・キーの解析の進み具合 */
+function AnalysisNote() {
+  const { current, pending } = useAnalysis()
+  const left = pending.length + (current ? 1 : 0)
+  return (
+    <div className="small dim">
+      {left > 0 ? `BPM・1拍目・キーを解析中（残り ${left} 曲）` : '曲を取り込むと、裏で BPM・1拍目・キーを解析する'}
+    </div>
   )
 }
 
