@@ -1330,3 +1330,39 @@ input[type='range'] {
   border-color: var(--b-mid);
   color: #fff;
 }
+
+/* LIVE：オートVJの状態 */
+.autovj-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  line-height: 16px;
+  color: var(--ink-2);
+}
+
+/* SHADERS：盛り上がりの範囲とパラメータ */
+.energy__sliders {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+}
+.energy__slider,
+.params__row input[type='range'] {
+  width: 100%;
+  accent-color: var(--ink);
+}
+.params {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.params__row {
+  display: grid;
+  grid-template-columns: 96px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+  line-height: 20px;
+}

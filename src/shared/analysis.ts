@@ -8,9 +8,13 @@ export interface AnalysisFrame {
   high: number
   /** 全体音量 0〜1 */
   level: number
+  /** 盛り上がり 0〜1（数十秒単位でならした値。u_energy） */
+  energy: number
+  /** 今の大きさ 0〜1（ならさない。曲の中で一番大きいところを1とする。オートVJが小節ごとに平均する） */
+  loudness: number
 }
 
-export const SILENT_FRAME: AnalysisFrame = { bass: 0, mid: 0, high: 0, level: 0 }
+export const SILENT_FRAME: AnalysisFrame = { bass: 0, mid: 0, high: 0, level: 0, energy: 0, loudness: 0 }
 
 /** 帯域の境目（Hz） */
 export const BANDS = {

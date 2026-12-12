@@ -25,14 +25,21 @@ const UNIFORM_KEYS = [
   'u_beatPhase',
   'u_bpm',
   'u_energy',
+  'u_hue',
 ] as const
 type UniformKey = (typeof UNIFORM_KEYS)[number]
+
+/** シェーダーのパラメータの値（F-18）。float は数、color は [r,g,b]、bool は真偽 */
+export type ParamValues = Record<string, number | number[] | boolean>
 
 interface Program {
   id: string
   source: string
   program: WebGLProgram
   loc: Record<UniformKey, WebGLUniformLocation | null>
+  params: ParamValues
+  /** パラメータの uniform の場所（名前 → 場所。シェーダーに無ければ null） */
+  paramLoc: Map<string, WebGLUniformLocation | null>
 }
 
 export type CompileResult = { ok: true } | { ok: false; error: string }
@@ -46,8 +53,11 @@ export class ShaderRenderer {
   private vao: WebGLVertexArrayObject | null = null
   private vs: WebGLShader | null = null
   private current: Program | null = null
+  /** クロスフェード中の、抜けていくシェーダー（F-20） */
+  private previous: Program | null = null
+  private fade: { start: number; dur: number } | null = null
   /** コンテキストが失われたとき、作り直すために覚えておく */
-  private wanted: { id: string; source: string } | null = null
+  private wanted: { id: string; source: string; params: ParamValues } | null = null
   private lost = false
 
   onContextRestored: (() => void) | null = null
@@ -76,7 +86,9 @@ export class ShaderRenderer {
         this.lost = false
         this.current = null
         this.setup()
-        if (this.wanted) this.setShader(this.wanted.id, this.wanted.source)
+        this.previous = null
+        this.fade = null
+        if (this.wanted) this.setShader(this.wanted.id, this.wanted.source, 0, this.wanted.params)
         this.onContextRestored?.()
       })
     }
@@ -86,11 +98,17 @@ export class ShaderRenderer {
     return this.current?.id ?? null
   }
 
-  /** シェーダーを差し替える。失敗したら前のものを残してエラーを返す */
-  setShader(id: string, source: string): CompileResult {
-    if (this.current && this.current.id === id && this.current.source === source) return { ok: true }
+  /**
+   * シェーダーを差し替える。失敗したら前のものを残してエラーを返す。
+   * fadeSec > 0 なら、前のシェーダーから fadeSec 秒かけてクロスフェードする（F-20）
+   */
+  setShader(id: string, source: string, fadeSec = 0, params: ParamValues = {}): CompileResult {
+    if (this.current && this.current.id === id && this.current.source === source) {
+      this.setParams(params)
+      return { ok: true }
+    }
     if (this.lost) {
-      this.wanted = { id, source }
+      this.wanted = { id, source, params }
       return { ok: true }
     }
     const gl = this.gl
@@ -114,10 +132,26 @@ export class ShaderRenderer {
     }
     const loc = {} as Program['loc']
     for (const k of UNIFORM_KEYS) loc[k] = gl.getUniformLocation(program, k)
-    if (this.current) gl.deleteProgram(this.current.program)
-    this.current = { id, source, program, loc }
-    this.wanted = { id, source }
+    // フェード中にまた切り替えたら、抜けていく途中のものは捨てる
+    if (this.previous) gl.deleteProgram(this.previous.program)
+    this.previous = null
+    this.fade = null
+    if (this.current) {
+      // 同じシェーダーの保存し直し（ホットリロード）はフェードしない
+      if (fadeSec > 0 && this.current.id !== id) {
+        this.previous = this.current
+        this.fade = { start: performance.now(), dur: fadeSec * 1000 }
+      } else gl.deleteProgram(this.current.program)
+    }
+    this.current = { id, source, program, loc, params: { ...params }, paramLoc: new Map() }
+    this.wanted = { id, source, params }
     return { ok: true }
+  }
+
+  /** 今のシェーダーのパラメータの値を変える */
+  setParams(params: ParamValues): void {
+    if (this.current) this.current.params = { ...params }
+    if (this.wanted) this.wanted.params = { ...params }
   }
 
   /** 描画バッファの大きさを合わせる（CSS の大きさ × scale） */
@@ -141,7 +175,31 @@ export class ShaderRenderer {
       gl.clear(gl.COLOR_BUFFER_BIT)
       return
     }
-    const { program, loc } = this.current
+    // クロスフェード：抜けていくものを描いてから、入るものを一定の透明度で重ねる（フレームバッファは使わない）
+    let t = 1
+    if (this.previous && this.fade) {
+      t = Math.min(1, (performance.now() - this.fade.start) / this.fade.dur)
+      if (t >= 1) {
+        gl.deleteProgram(this.previous.program)
+        this.previous = null
+        this.fade = null
+      }
+    }
+    if (this.previous && t < 1) {
+      this.draw(this.previous, u, w, h)
+      gl.enable(gl.BLEND)
+      gl.blendColor(0, 0, 0, t * t * (3 - 2 * t))
+      gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA)
+      this.draw(this.current, u, w, h)
+      gl.disable(gl.BLEND)
+      return
+    }
+    this.draw(this.current, u, w, h)
+  }
+
+  private draw(p: Program, u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number): void {
+    const gl = this.gl
+    const { program, loc } = p
     gl.useProgram(program)
     gl.uniform1f(loc.u_time, u.time)
     gl.uniform2f(loc.u_resolution, w, h)
@@ -153,6 +211,20 @@ export class ShaderRenderer {
     gl.uniform1f(loc.u_beatPhase, u.beatPhase)
     gl.uniform1f(loc.u_bpm, u.bpm)
     gl.uniform1f(loc.u_energy, u.energy)
+    gl.uniform1f(loc.u_hue, u.hue)
+    for (const [name, v] of Object.entries(p.params)) {
+      let l = p.paramLoc.get(name)
+      if (l === undefined) {
+        l = gl.getUniformLocation(program, name)
+        p.paramLoc.set(name, l)
+      }
+      if (!l) continue
+      if (typeof v === 'boolean') gl.uniform1f(l, v ? 1 : 0)
+      else if (typeof v === 'number') gl.uniform1f(l, v)
+      else if (v.length === 3) gl.uniform3f(l, v[0], v[1], v[2])
+      else if (v.length === 4) gl.uniform4f(l, v[0], v[1], v[2], v[3])
+      else if (v.length === 2) gl.uniform2f(l, v[0], v[1])
+    }
     gl.bindVertexArray(this.vao)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
@@ -160,6 +232,8 @@ export class ShaderRenderer {
   dispose(): void {
     const gl = this.gl
     if (this.current) gl.deleteProgram(this.current.program)
+    if (this.previous) gl.deleteProgram(this.previous.program)
+    this.previous = null
     if (this.vs) gl.deleteShader(this.vs)
     if (this.vao) gl.deleteVertexArray(this.vao)
     this.current = null
@@ -182,8 +256,9 @@ export class ShaderRenderer {
 /** 解析値と拍から uniform を組み立てる */
 export function makeUniforms(
   time: number,
-  a: { bass: number; mid: number; high: number; level: number },
+  a: { bass: number; mid: number; high: number; level: number; energy?: number },
   b: BeatValues = NO_BEAT,
+  hue = 0,
 ): Omit<ShaderUniforms, 'width' | 'height'> {
   return {
     time,
@@ -194,6 +269,7 @@ export function makeUniforms(
     beat: b.beat,
     beatPhase: b.beatPhase,
     bpm: b.bpm,
-    energy: a.level,
+    energy: a.energy ?? a.level,
+    hue,
   }
 }

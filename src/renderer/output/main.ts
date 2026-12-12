@@ -13,9 +13,14 @@ let renderScale = 1
 let clock: BeatClock | null = null
 /** 音と映像のズレ補正（ms、＋で映像を遅らせる） */
 let avOffsetMs = 0
+/** オートVJの見た目の調整。hue は目標へゆっくり寄せ、speed は時間の進み方を変える */
+let hue = 0
+let hueTarget = 0
+let speed = 1
+let time = 0
+let lastNow = performance.now()
 /** 描いた絵が画面に出るまでの遅れ（だいたい1フレーム） */
 const DISPLAY_LEAD_SEC = 1 / 60
-const start = performance.now()
 
 function send(msg: FromOutput): void {
   port?.postMessage(msg)
@@ -28,10 +33,14 @@ function onMessage(msg: ToOutput): void {
       clock = msg.clock
       break
     case 'shader': {
-      const r = renderer.setShader(msg.id, msg.source)
+      const r = renderer.setShader(msg.id, msg.source, msg.fadeSec, msg.params)
       send(r.ok ? { type: 'compiled', id: msg.id } : { type: 'compileError', id: msg.id, error: r.error })
       break
     }
+    case 'look':
+      hueTarget = msg.hue
+      speed = Math.min(3, Math.max(0.1, msg.speed))
+      break
     case 'config':
       renderScale = Math.min(1, Math.max(0.25, msg.renderScale))
       avOffsetMs = msg.avOffsetMs
@@ -62,7 +71,11 @@ let lastStats = performance.now()
 function frame(now: number): void {
   const dpr = window.devicePixelRatio || 1
   renderer.resize(canvas.clientWidth * dpr * renderScale, canvas.clientHeight * dpr * renderScale)
-  renderer.render(makeUniforms((now - start) / 1000, analysis, beatAt(clock, wallMs(), DISPLAY_LEAD_SEC - avOffsetMs / 1000)))
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000))
+  lastNow = now
+  time += dt * speed
+  hue = approachHue(hue, hueTarget, dt)
+  renderer.render(makeUniforms(time, analysis, beatAt(clock, wallMs(), DISPLAY_LEAD_SEC - avOffsetMs / 1000), hue))
   frames++
   if (now - lastStats >= 1000) {
     send({
@@ -77,3 +90,11 @@ function frame(now: number): void {
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
+
+/** 色相を目標へ、近い向きに 2 秒ほどかけて寄せる（0〜1 で一周） */
+function approachHue(cur: number, target: number, dt: number): number {
+  let d = target - cur
+  d -= Math.round(d)
+  const next = cur + d * (1 - Math.exp(-dt / 0.7))
+  return next - Math.floor(next)
+}

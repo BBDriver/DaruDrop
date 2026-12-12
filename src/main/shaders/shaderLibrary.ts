@@ -27,10 +27,16 @@ export function parseShaderMeta(text: string): ShaderMeta {
     meta.energyRange = [Math.max(0, Math.min(a, b)), Math.min(1, Math.max(a, b))]
   }
   if (Array.isArray(raw.params)) {
-    meta.params = raw.params.filter(
-      (p): p is ShaderParam =>
-        typeof p === 'object' && p !== null && typeof (p as ShaderParam).name === 'string',
-    )
+    // 型と初期値が合っているものだけ使う（float は数、color は 3〜4 個の数、bool は真偽）
+    meta.params = raw.params.filter((p): p is ShaderParam => {
+      if (typeof p !== 'object' || p === null) return false
+      const q = p as ShaderParam
+      if (typeof q.name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(q.name)) return false
+      if (q.type === 'float') return typeof q.default === 'number' && Number.isFinite(q.default)
+      if (q.type === 'color') return Array.isArray(q.default) && q.default.length >= 3 && q.default.length <= 4 && q.default.every((v) => typeof v === 'number')
+      if (q.type === 'bool') return typeof q.default === 'boolean'
+      return false
+    })
   }
   if (typeof raw.favorite === 'boolean') meta.favorite = raw.favorite
   if (typeof raw.excluded === 'boolean') meta.excluded = raw.excluded
@@ -81,7 +87,7 @@ export class ShaderLibrary {
   }
 
   /** お気に入り・除外を同名 JSON に書く（ほかの項目は残す） */
-  async updateMeta(id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded'>): Promise<ShaderInfo | null> {
+  async updateMeta(id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded' | 'energyRange'>): Promise<ShaderInfo | null> {
     const s = this.shaders.find((x) => x.id === id)
     if (!s) return null
     const jsonPath = join(this.folder, `${basename(s.fileName, extname(s.fileName))}.json`)
@@ -94,6 +100,12 @@ export class ShaderLibrary {
     const next = { ...current }
     if (typeof patch.favorite === 'boolean') next.favorite = patch.favorite
     if (typeof patch.excluded === 'boolean') next.excluded = patch.excluded
+    const r = patch.energyRange
+    if (Array.isArray(r) && r.length === 2 && r.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+      const lo = Math.min(1, Math.max(0, Math.min(r[0], r[1])))
+      const hi = Math.min(1, Math.max(0, Math.max(r[0], r[1])))
+      next.energyRange = [Math.round(lo * 100) / 100, Math.round(hi * 100) / 100]
+    }
     await writeJsonAtomic(jsonPath, next)
     await this.reload()
     return this.shaders.find((x) => x.id === id) ?? null

@@ -6,7 +6,7 @@ import { useLibrary } from '../state/library'
 import { useShaders } from '../state/shaders'
 import { usePlayer } from '../state/player'
 import { playAudition, setAudition, stopAudition, useAudition, type AuditionSource } from '../state/audition'
-import type { TempoEngine } from '@shared/types'
+import type { Settings, TempoEngine } from '@shared/types'
 import { FALLBACK_BPM, LENGTH_BARS, PRESETS, type PresetId } from '@shared/transition'
 
 interface OutputDevice {
@@ -122,9 +122,7 @@ export function SettingsScreen() {
       <MixSettings />
       <TempoSettings />
 
-      <Panel label="AUTO VJ" className="is-pending">
-        <span className="small dim">ステップ6：間隔、変化の閾値、静かな区間、同じシェーダーを避ける回数</span>
-      </Panel>
+      <AutoVjSettings />
     </div>
   )
 }
@@ -417,6 +415,40 @@ function ShaderSettings() {
         </button>
         <span className="small dim">保存したらすぐ映像に反映する</span>
       </div>
+    </Panel>
+  )
+}
+
+/** AUTO VJ：間隔、変化の閾値、静かな区間、同じシェーダーを避ける回数（F-19） */
+function AutoVjSettings() {
+  const settings = useLibrary((s) => s.settings)
+  const updateSettings = useLibrary((s) => s.updateSettings)
+  const choice = (label: string, note: string, values: number[], cur: number, fmt: (v: number) => string, patch: (v: number) => Partial<Settings>) => (
+    <div className="form-row form-row--stack">
+      <span className="label">{label}</span>
+      <div className="btn-row">
+        {values.map((v) => (
+          <button key={v} className={`btn ${Math.abs(cur - v) < 1e-9 ? 'is-on' : ''}`} onClick={() => updateSettings(patch(v))}>
+            {fmt(v)}
+          </button>
+        ))}
+      </div>
+      <span className="small dim">{note}</span>
+    </div>
+  )
+  return (
+    <Panel label="AUTO VJ">
+      <div className="form-row">
+        <span className="label">AUTO VJ</span>
+        <button className={`btn ${settings.autoVj ? 'is-on' : ''}`} onClick={() => updateSettings({ autoVj: !settings.autoVj })}>
+          {settings.autoVj ? 'ON' : 'OFF'}
+        </button>
+        <span className="small dim">A キーでも切り替えられる</span>
+      </div>
+      {choice('INTERVAL', '安定しているときに切り替える間隔（小節）。盛り上がりが急に変わったときは 4・8 小節に縮める', [8, 16, 32], settings.autoVjIntervalBars, (v) => `${v} BAR`, (v) => ({ autoVjIntervalBars: v }))}
+      {choice('CHANGE', '直近1小節の大きさが、直近8小節の平均からこれだけ上下したら「急な変化」とみなす', [20, 30, 40, 50], settings.autoVjChangePct, (v) => `±${v}%`, (v) => ({ autoVjChangePct: v }))}
+      {choice('QUIET', '盛り上がりがこれより低いと静かな区間：切り替えを最大32小節まで延ばし、8小節ごとに色と速さだけ変える', [0.2, 0.3, 0.4], settings.autoVjQuietEnergy, (v) => v.toFixed(1), (v) => ({ autoVjQuietEnergy: v }))}
+      {choice('AVOID', '直近この回数に使ったシェーダーは選ばない（数が足りなければゆるめる）', [1, 2, 3, 4], settings.autoVjAvoidRecent, (v) => `${v}`, (v) => ({ autoVjAvoidRecent: v }))}
     </Panel>
   )
 }

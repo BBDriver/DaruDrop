@@ -1,0 +1,195 @@
+import { create } from 'zustand'
+import {
+  fadeBarsFor,
+  initialVjState,
+  onBar,
+  pickShader,
+  shiftParams,
+  type AutoVjSettings,
+  type SwitchReason,
+  type VjState,
+} from '@shared/autoVj'
+import type { Settings } from '@shared/types'
+import { useLibrary } from './library'
+import { msUntilNextBar, player } from './player'
+import { paramValues, useShaders } from './shaders'
+
+/**
+ * オートVJ（F-19）。再生中の拍を見て、小節の最後の拍で「次の小節の頭で切り替えるか」を決め、
+ * 小節の頭ちょうどにシェーダー・パラメータを切り替える。判定そのものは @shared/autoVj。
+ */
+
+export interface AutoVjStatus {
+  /** 最後に切り替えた理由 */
+  lastReason: SwitchReason | 'param' | 'manual' | null
+  /** 前に切り替えてからの小節数 */
+  barsSince: number
+  /** 盛り上がり（小節の頭で更新） */
+  energy: number
+  /** 切り替えた回数（このセッション） */
+  switches: number
+}
+
+export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0 }))
+
+export const REASON_LABEL: Record<NonNullable<AutoVjStatus['lastReason']>, string> = {
+  mix: 'つなぎ',
+  rise: '盛り上がり',
+  fall: 'ブレイク',
+  interval: '間隔',
+  quiet: '静かな区間',
+  param: '色・速さだけ',
+  manual: '手動',
+}
+
+export function autoVjSettings(s: Settings): AutoVjSettings {
+  return {
+    intervalBars: s.autoVjIntervalBars,
+    changeRatio: s.autoVjChangePct / 100,
+    quietEnergy: s.autoVjQuietEnergy,
+    quietMaxBars: Math.max(s.autoVjIntervalBars, 32),
+    avoidRecent: s.autoVjAvoidRecent,
+  }
+}
+
+export function toggleAutoVj(): void {
+  const st = useLibrary.getState()
+  st.updateSettings({ autoVj: !st.settings.autoVj })
+}
+
+let vj: VjState = initialVjState(null)
+/** 今数えている小節（曲＋小節番号）と、その間の大きさの合計 */
+let barKey: string | null = null
+let loudSum = 0
+let loudN = 0
+/** 判定を済ませた小節 */
+let decidedKey: string | null = null
+/** 切り替えに使ったつなぎ（同じつなぎで2回切り替えない） */
+let consumedMix: string | null = null
+let switchTimer: number | null = null
+/** エンジンが自分で切り替えた直後の id（手動の切り替えと見分ける） */
+let selfSwitchId: string | null = null
+let started = false
+
+function clearTimer(): void {
+  if (switchTimer !== null) window.clearTimeout(switchTimer)
+  switchTimer = null
+}
+
+function tick(): void {
+  if (!useLibrary.getState().settings.autoVj) return
+  const b = player.getBeat()
+  if (!b || !b.playing || b.bpm <= 0) {
+    barKey = null
+    return
+  }
+  const key = `${b.trackId}:${b.bar}`
+  if (key !== barKey) {
+    barKey = key
+    loudSum = 0
+    loudN = 0
+  }
+  loudSum += player.analyzer.latest.loudness
+  loudN++
+  // 小節の最後の拍に入ったら、次の小節の頭での動きを決める
+  if (b.beatInBar < b.beatsPerBar - 1 || decidedKey === key) return
+  decidedKey = key
+  decide()
+}
+
+function decide(): void {
+  const settings = useLibrary.getState().settings
+  const ms = msUntilNextBar()
+  if (ms === null) return
+  const energy = player.analyzer.latest.energy
+  const barEnergy = loudN > 0 ? loudSum / loudN : 0
+  // 次の小節の頭までにつなぎが始まるか
+  const m = player.getState().mix
+  let mixStarted = false
+  if (m && m.scheduled) {
+    const mixKey = `${m.fromId}>${m.toId}@${m.startCtx.toFixed(3)}`
+    if (consumedMix !== mixKey && m.startCtx <= player.ctx.currentTime + ms / 1000 + 0.25) {
+      consumedMix = mixKey
+      mixStarted = true
+    }
+  }
+  const d = onBar(vj, { barEnergy, energy, mixStarted }, autoVjSettings(settings))
+  vj = d.state
+  useAutoVj.setState({ barsSince: vj.barsSince, energy })
+
+  if (d.switchReason) {
+    const sh = useShaders.getState()
+    const id = pickShader(sh.list, {
+      energy,
+      recent: vj.recent.length ? vj.recent : sh.currentId ? [sh.currentId] : [],
+      avoidRecent: settings.autoVjAvoidRecent,
+      preferCalm: d.preferCalm,
+      broken: new Set(Object.keys(sh.errors)),
+      rnd: Math.random,
+    })
+    if (!id) return
+    const secPerBar = (60 / Math.max(1, player.getBeat()?.bpm ?? 120)) * Math.max(1, player.getBeat()?.beatsPerBar ?? 4)
+    const fadeSec = fadeBarsFor(d.switchReason, mixStarted ? (m?.preset ?? null) : null) * secPerBar
+    const reason = d.switchReason
+    vj = { ...vj, recent: [id, ...vj.recent.filter((x) => x !== id)].slice(0, 8) }
+    at(ms, () => {
+      selfSwitchId = id
+      useShaders.setState({ look: { hue: 0, speed: 1 } })
+      useShaders.getState().select(id, true, fadeSec)
+      useAutoVj.setState((s) => ({ lastReason: reason, switches: s.switches + 1 }))
+    })
+  } else if (d.paramShift) {
+    const sh = useShaders.getState()
+    const cur = sh.list.find((x) => x.id === sh.currentId)
+    if (!cur) return
+    at(ms, () => {
+      const look = useShaders.getState().look
+      const shifted = shiftParams(cur.params, paramValues(cur.id), Math.random)
+      useShaders.setState((s) => ({
+        paramShift: cur.params.length ? { ...s.paramShift, [cur.id]: shifted } : s.paramShift,
+        look: { hue: (look.hue + 0.15 + Math.random() * 0.3) % 1, speed: 0.7 + Math.random() * 0.6 },
+      }))
+      useAutoVj.setState({ lastReason: 'param' })
+    })
+  }
+}
+
+/** タイマーが遅れて発火する分（実測で平均 7ms ほど）を先回りする */
+const TIMER_LEAD_MS = 6
+
+/** ms 後（小節の頭）に実行する */
+function at(ms: number, fn: () => void): void {
+  clearTimer()
+  switchTimer = window.setTimeout(() => {
+    switchTimer = null
+    fn()
+  }, Math.max(0, ms - TIMER_LEAD_MS))
+}
+
+/** オートVJを動かし始める（アプリ起動時に1回） */
+export function startAutoVj(): void {
+  if (started) return
+  started = true
+  vj = initialVjState(useShaders.getState().currentId)
+  player.analyzer.subscribe(tick)
+  // 手で切り替えたら、そこから数え直す
+  useShaders.subscribe((s, prev) => {
+    if (s.currentId === prev.currentId || !s.currentId) return
+    if (s.currentId === selfSwitchId) {
+      selfSwitchId = null
+      return
+    }
+    vj = { ...vj, barsSince: 0, barsSinceParam: 0, recent: [s.currentId, ...vj.recent.filter((x) => x !== s.currentId)].slice(0, 8) }
+    if (useLibrary.getState().settings.autoVj) useAutoVj.setState({ lastReason: 'manual', barsSince: 0 })
+  })
+  // 切った・入れたら、予約を消して数え直す。切ったら色と速さを元に戻す
+  useLibrary.subscribe((s, prev) => {
+    if (s.settings.autoVj === prev.settings.autoVj) return
+    clearTimer()
+    decidedKey = null
+    vj = initialVjState(useShaders.getState().currentId)
+    useAutoVj.setState({ barsSince: 0, lastReason: null })
+    if (!s.settings.autoVj) useShaders.setState({ look: { hue: 0, speed: 1 }, paramShift: {} })
+  })
+  Object.assign((window as unknown as { __daruDebug: object }).__daruDebug, { useAutoVj })
+}

@@ -1,7 +1,7 @@
 import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/output'
 import { useLibrary } from './library'
 import { currentBeatClock, player } from './player'
-import { setShaderError, useShaders } from './shaders'
+import { paramValues, setShaderError, useShaders } from './shaders'
 
 /**
  * 出力画面とのつなぎ。メインプロセスから受け取った MessagePort で、
@@ -13,10 +13,16 @@ function send(msg: ToOutput): void {
   port?.postMessage(msg)
 }
 
-function sendCurrentShader(): void {
-  const { list, currentId } = useShaders.getState()
+/** fade：前のシェーダーからクロスフェードするか（つなぎ直したときや保存し直しでは一瞬で） */
+function sendCurrentShader(fade = false): void {
+  const { list, currentId, fadeSec } = useShaders.getState()
   const s = list.find((x) => x.id === currentId)
-  if (s) send({ type: 'shader', id: s.id, source: s.source })
+  if (s) send({ type: 'shader', id: s.id, source: s.source, fadeSec: fade ? fadeSec : 0, params: paramValues(s.id) })
+}
+
+function sendLook(): void {
+  const { look } = useShaders.getState()
+  send({ type: 'look', hue: look.hue, speed: look.speed })
 }
 
 function sendConfig(): void {
@@ -29,6 +35,7 @@ function onMessage(msg: FromOutput): void {
     case 'ready':
       sendConfig()
       sendCurrentShader()
+      sendLook()
       break
     case 'stats':
       useShaders.setState({ stats: { fps: msg.fps, width: msg.width, height: msg.height } })
@@ -59,6 +66,7 @@ export function startOutputBridge(): void {
     port.start()
     sendConfig()
     sendCurrentShader()
+    sendLook()
   })
 
   // 解析値を毎フレーム送る
@@ -68,11 +76,14 @@ export function startOutputBridge(): void {
   useShaders.subscribe((s, prev) => {
     const cur = s.list.find((x) => x.id === s.currentId)
     const old = prev.list.find((x) => x.id === prev.currentId)
-    if (s.currentId !== prev.currentId || cur?.source !== old?.source) sendCurrentShader()
+    if (s.currentId !== prev.currentId) sendCurrentShader(true)
+    else if (cur?.source !== old?.source || s.paramShift !== prev.paramShift || cur?.params !== old?.params) sendCurrentShader()
+    if (s.look !== prev.look) sendLook()
   })
 
   useLibrary.subscribe((s, prev) => {
     if (s.settings.renderScale !== prev.settings.renderScale || s.settings.avOffsetMs !== prev.settings.avOffsetMs) sendConfig()
+    if (s.settings.shaderParams !== prev.settings.shaderParams) sendCurrentShader()
   })
 
   void window.daru.output.connect()

@@ -11,6 +11,7 @@ import { useLibrary } from './state/library'
 import { startAnalysis } from './state/analysis'
 import { heardTrackId, scaleBeat, tap, toggleBeatLock } from './state/beatEdit'
 import { startOutputBridge } from './state/outputBridge'
+import { startAutoVj, toggleAutoVj } from './state/autoVj'
 import { useShaders } from './state/shaders'
 import { useUi } from './state/ui'
 import { TransitionScreen } from './screens/TransitionScreen'
@@ -28,6 +29,7 @@ export function App() {
       await useShaders.getState().init()
       startOutputBridge()
       startAnalysis()
+      startAutoVj()
     })()
   }, [])
 
@@ -64,6 +66,8 @@ export function App() {
         if (id) scaleBeat(id, e.key === ']' ? 2 : 0.5)
       } else if (e.key === 'l' || e.key === 'L') {
         toggleBeatLock()
+      } else if (e.key === 'a' || e.key === 'A') {
+        toggleAutoVj()
       } else {
         return
       }

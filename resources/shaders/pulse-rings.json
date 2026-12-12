@@ -1,5 +1,29 @@
 {
   "name": "Pulse Rings",
-  "tags": ["intense", "colorful"],
-  "energyRange": [0.4, 1.0]
+  "tags": [
+    "intense",
+    "colorful"
+  ],
+  "energyRange": [
+    0.4,
+    1
+  ],
+  "params": [
+    {
+      "name": "u_rings",
+      "type": "float",
+      "min": 8,
+      "max": 60,
+      "default": 28
+    },
+    {
+      "name": "u_tint",
+      "type": "color",
+      "default": [
+        0.9,
+        0.38,
+        0.18
+      ]
+    }
+  ]
 }

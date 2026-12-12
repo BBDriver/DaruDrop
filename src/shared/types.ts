@@ -89,6 +89,18 @@ export interface Settings {
   beatMatchMaxPct: number
   /** テンポ伸縮のエンジン */
   tempoEngine: TempoEngine
+  /** オートVJ（F-19） */
+  autoVj: boolean
+  /** オートVJ：安定しているときの切り替え間隔（小節） */
+  autoVjIntervalBars: number
+  /** オートVJ：盛り上がりの変化とみなす割合（%） */
+  autoVjChangePct: number
+  /** オートVJ：静かな区間とみなす energy（0〜1） */
+  autoVjQuietEnergy: number
+  /** オートVJ：同じシェーダーを避ける回数 */
+  autoVjAvoidRecent: number
+  /** シェーダーごとのパラメータの値（F-18。シェーダーフォルダには書かない） */
+  shaderParams: Record<string, Record<string, number | number[] | boolean>>
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -109,6 +121,12 @@ export const DEFAULT_SETTINGS: Settings = {
   beatLock: false,
   beatMatchMaxPct: 8,
   tempoEngine: 'soundtouch',
+  autoVj: false,
+  autoVjIntervalBars: 16,
+  autoVjChangePct: 30,
+  autoVjQuietEnergy: 0.3,
+  autoVjAvoidRecent: 3,
+  shaderParams: {},
 }
 
 export interface LibrarySnapshot {

@@ -3,7 +3,10 @@ import type { BeatClock } from './beatClock'
 
 /** 操作画面 → 出力画面（MessagePort で直接送る） */
 export type ToOutput =
-  | { type: 'shader'; id: string; source: string }
+  /** fadeSec：前のシェーダーからクロスフェードする秒数（0 は一瞬で切り替える）。params：パラメータの値 */
+  | { type: 'shader'; id: string; source: string; fadeSec: number; params: Record<string, number | number[] | boolean> }
+  /** 見た目の調整（オートVJ）。hue：色相のずれ（u_hue）、speed：時間の進む速さ（u_time） */
+  | { type: 'look'; hue: number; speed: number }
   | ({ type: 'frame'; clock: BeatClock | null } & AnalysisFrame)
   /** avOffsetMs：音と映像のズレ補正（＋で映像を遅らせる） */
   | { type: 'config'; renderScale: number; avOffsetMs: number }

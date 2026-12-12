@@ -65,6 +65,35 @@ export class BandNormalizer {
   }
 }
 
+/**
+ * 盛り上がり（F-19 の energy）。全体の大きさ（dB）を、最近の一番大きい音（数分かけてゆっくり下がる）から
+ * rangeDb 下までで 0〜1 にする（loudness）。energy はそれを数十秒単位でならした値。
+ * BandNormalizer は数秒で上端が下がるので、曲の中の静かな区間でも大きく見えてしまう。ここでは上端をほぼ動かさない
+ */
+export class EnergyMeter {
+  private refDb: number
+  loudness = 0
+  energy = 0
+
+  constructor(
+    private readonly rangeDb = 18,
+    private readonly minRefDb = -40,
+    /** 上端が1秒あたりに下がる量（ブレイクが2分続いても 3dB ほど） */
+    private readonly refDecayDbPerSec = 0.025,
+    /** energy のならしの時定数（秒） */
+    private readonly tauSec = 12,
+  ) {
+    this.refDb = minRefDb
+  }
+
+  update(db: number, dtSec: number): void {
+    if (Number.isFinite(db) && db > this.refDb) this.refDb = db
+    else this.refDb = Math.max(this.minRefDb, this.refDb - this.refDecayDbPerSec * dtSec)
+    this.loudness = Number.isFinite(db) ? clamp01((db - (this.refDb - this.rangeDb)) / this.rangeDb) : 0
+    this.energy += (this.loudness - this.energy) * (1 - Math.exp(-dtSec / this.tauSec))
+  }
+}
+
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v
 }
@@ -86,6 +115,9 @@ export class Analyzer {
   private frame: AnalysisFrame = { ...SILENT_FRAME }
   private timer: number | null = null
   private lastT = 0
+  private readonly energyMeter = new EnergyMeter()
+  /** ブロックごとの RMS を少しならしたもの（1フレームの瞬間値だとキックの間で大きく揺れる） */
+  private slowDb = -Infinity
   private listeners = new Set<(f: AnalysisFrame) => void>()
 
   constructor(
@@ -134,16 +166,28 @@ export class Analyzer {
         mid: this.norm.mid.update(-Infinity, dt),
         high: this.norm.high.update(-Infinity, dt),
         level: this.norm.level.update(-Infinity, dt),
+        // 一時停止中は盛り上がりを動かさない（再開したときに急に落ちないように）
+        energy: this.energyMeter.energy,
+        loudness: 0,
       }
     } else {
       this.node.getFloatFrequencyData(this.freq)
       this.node.getFloatTimeDomainData(this.time)
       const binHz = this.ctx.sampleRate / this.node.fftSize
+      const db = rmsDb(this.time)
+      // パワーで 0.2 秒ほどならす
+      const p = Number.isFinite(db) ? Math.pow(10, db / 10) : 0
+      const prevP = Number.isFinite(this.slowDb) ? Math.pow(10, this.slowDb / 10) : 0
+      const sp = prevP + (p - prevP) * (1 - Math.exp(-dt / 0.2))
+      this.slowDb = sp > 1e-12 ? 10 * Math.log10(sp) : -Infinity
+      this.energyMeter.update(this.slowDb, dt)
       this.frame = {
+        energy: this.energyMeter.energy,
+        loudness: this.energyMeter.loudness,
         bass: this.norm.bass.update(bandPowerDb(this.freq, binHz, ...BANDS.bass), dt),
         mid: this.norm.mid.update(bandPowerDb(this.freq, binHz, ...BANDS.mid), dt),
         high: this.norm.high.update(bandPowerDb(this.freq, binHz, ...BANDS.high), dt),
-        level: this.norm.level.update(rmsDb(this.time), dt),
+        level: this.norm.level.update(db, dt),
       }
     }
     for (const fn of this.listeners) fn(this.frame)

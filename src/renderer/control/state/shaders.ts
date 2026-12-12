@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { ShaderLibrarySnapshot } from '@shared/ipc'
 import type { OutputState } from '@shared/output'
 import type { ShaderInfo } from '@shared/shader'
-import { makeUniforms, ShaderRenderer } from '../../gfx/ShaderRenderer'
+import { makeUniforms, ShaderRenderer, type ParamValues } from '../../gfx/ShaderRenderer'
 import { useLibrary } from './library'
 import { msUntilNextBar } from './player'
 
@@ -26,10 +26,25 @@ interface ShadersState {
   stats: OutputStats | null
   /** ビートロック中、次の小節の頭で切り替える予定のシェーダー */
   pendingId: string | null
+  /** 最後の切り替えのクロスフェードの秒数（出力画面とプレビューが使う） */
+  fadeSec: number
+  /** オートVJが一時的に動かしたパラメータ（保存しない。シェーダーが変わると消す） */
+  paramShift: Record<string, ParamValues>
+  /** オートVJの見た目の調整（色相のずれ・時間の速さ） */
+  look: { hue: number; speed: number }
 
   init(): Promise<void>
-  /** 出力するシェーダーを変える。ビートロック中は次の小節の頭まで待つ（now で待たない） */
-  select(id: string, now?: boolean): void
+  /**
+   * 出力するシェーダーを変える。ビートロック中は次の小節の頭まで待つ（now で待たない）。
+   * fadeSec 秒かけてクロスフェードする（F-20）
+   */
+  select(id: string, now?: boolean, fadeSec?: number): void
+  /** パラメータの値を変えて保存する（F-18） */
+  setParam(id: string, name: string, value: number | number[] | boolean): void
+  /** パラメータを初期値に戻す */
+  resetParams(id: string): void
+  /** 盛り上がりの範囲を保存する */
+  setEnergyRange(id: string, range: [number, number]): void
   /** 前後のシェーダーへ（コンパイルエラーのものは飛ばす） */
   step(dir: 1 | -1): void
   toggleFavorite(id: string): void
@@ -68,6 +83,9 @@ export const useShaders = create<ShadersState>((set, get) => {
     output: { open: false, fullscreen: false, displayId: null },
     stats: null,
     pendingId: null,
+    fadeSec: 0,
+    paramShift: {},
+    look: { hue: 0, speed: 1 },
 
     async init() {
       window.daru.shaders.onChanged(applySnapshot)
@@ -79,7 +97,7 @@ export const useShaders = create<ShadersState>((set, get) => {
       applySnapshot(snap)
     },
 
-    select(id, now = false) {
+    select(id, now = false, fadeSec = MANUAL_FADE_SEC) {
       if (pendingTimer !== null) {
         window.clearTimeout(pendingTimer)
         pendingTimer = null
@@ -92,7 +110,7 @@ export const useShaders = create<ShadersState>((set, get) => {
         pendingTimer = null
         set({ pendingId: null })
         if (get().currentId === id) return
-        set({ currentId: id })
+        set({ currentId: id, fadeSec, paramShift: {} })
         useLibrary.getState().updateSettings({ lastShaderId: id })
       }
       const wait = !now && useLibrary.getState().settings.beatLock ? msUntilNextBar() : null
@@ -115,6 +133,26 @@ export const useShaders = create<ShadersState>((set, get) => {
       get().select(next.id)
     },
 
+    setParam(id, name, value) {
+      const st = useLibrary.getState().settings
+      const cur = st.shaderParams[id] ?? {}
+      useLibrary.getState().updateSettings({ shaderParams: { ...st.shaderParams, [id]: { ...cur, [name]: value } } })
+      // 手で動かしたら、オートVJのずらしは捨てる
+      set((x) => ({ paramShift: Object.fromEntries(Object.entries(x.paramShift).filter(([k]) => k !== id)) }))
+    },
+
+    resetParams(id) {
+      const st = useLibrary.getState().settings
+      const rest = { ...st.shaderParams }
+      delete rest[id]
+      useLibrary.getState().updateSettings({ shaderParams: rest })
+      set((x) => ({ paramShift: Object.fromEntries(Object.entries(x.paramShift).filter(([k]) => k !== id)) }))
+    },
+
+    setEnergyRange(id, range) {
+      void window.daru.shaders.updateMeta(id, { energyRange: range })
+    },
+
     toggleFavorite(id) {
       const s = get().list.find((x) => x.id === id)
       if (s) void window.daru.shaders.updateMeta(id, { favorite: !s.favorite })
@@ -126,6 +164,19 @@ export const useShaders = create<ShadersState>((set, get) => {
     },
   }
 })
+
+/** 手で切り替えたときのクロスフェード（秒） */
+export const MANUAL_FADE_SEC = 0.4
+
+/** シェーダーのパラメータの値：JSON の初期値 → 保存した値 → オートVJのずらし、の順に上書き */
+export function paramValues(id: string): ParamValues {
+  const s = useShaders.getState().list.find((x) => x.id === id)
+  if (!s) return {}
+  const out: ParamValues = {}
+  for (const p of s.params) out[p.name] = p.default
+  Object.assign(out, useLibrary.getState().settings.shaderParams[id] ?? {}, useShaders.getState().paramShift[id] ?? {})
+  return out
+}
 
 export function setShaderError(id: string, error: string | null): void {
   useShaders.setState((st) => {
@@ -152,7 +203,7 @@ async function renderThumbnails(shaders: ShaderInfo[]): Promise<void> {
   }
   const r = thumbRenderer
   for (const s of shaders) {
-    const res = r.setShader(`thumb:${s.id}:${s.mtimeMs}`, s.source)
+    const res = r.setShader(`thumb:${s.id}:${s.mtimeMs}`, s.source, 0, Object.fromEntries(s.params.map((p) => [p.name, p.default])))
     if (!res.ok) {
       // サムネイルは直前に描けたものを残す（出力画面も直前のシェーダーを出し続ける）
       setShaderError(s.id, res.error)

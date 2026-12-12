@@ -1,5 +1,20 @@
 {
   "name": "Soft Plasma",
-  "tags": ["calm", "colorful"],
-  "energyRange": [0.0, 0.5]
+  "tags": [
+    "calm",
+    "colorful"
+  ],
+  "energyRange": [
+    0,
+    0.5
+  ],
+  "params": [
+    {
+      "name": "u_flow",
+      "type": "float",
+      "min": 0.2,
+      "max": 3,
+      "default": 1
+    }
+  ]
 }

@@ -18,7 +18,7 @@ export function registerShaderAndOutputIpc(deps: {
 
   ipcMain.handle(IPC.shadersGet, () => snapshot())
 
-  ipcMain.handle(IPC.shadersUpdateMeta, (_e, id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded'>) =>
+  ipcMain.handle(IPC.shadersUpdateMeta, (_e, id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded' | 'energyRange'>) =>
     shaders.updateMeta(String(id), patch ?? {}),
   )
 

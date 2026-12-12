@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import type { ShaderInfo } from '@shared/shader'
+import { useEffect, useMemo, useState } from 'react'
+import type { ShaderInfo, ShaderParam } from '@shared/shader'
 import { Frame } from '../components/Frame'
 import { useLibrary } from '../state/library'
 import { useShaders } from '../state/shaders'
@@ -140,7 +140,6 @@ function ShaderDetail({ shader }: { shader: ShaderInfo }) {
   const error = useShaders((s) => s.errors[shader.id])
   const onAir = useShaders((s) => s.currentId === shader.id)
   const thumb = useShaders((s) => s.thumbnails[shader.id])
-  const [lo, hi] = shader.energyRange
 
   return (
     <div className="detail">
@@ -162,7 +161,7 @@ function ShaderDetail({ shader }: { shader: ShaderInfo }) {
         <button
           className={`btn ${shader.excluded ? 'is-on' : ''}`}
           onClick={() => useShaders.getState().toggleExcluded(shader.id)}
-          title="オートVJで選ばない（ステップ6）"
+          title="オートVJで選ばない"
         >
           EXCLUDE
         </button>
@@ -193,27 +192,129 @@ function ShaderDetail({ shader }: { shader: ShaderInfo }) {
         <div className="small">{shader.tags.join(', ') || '—'}</div>
       </section>
 
-      <section className="detail__block">
-        <span className="label">ENERGY RANGE</span>
-        <div className="energy">
-          <div className="energy__track">
-            <span className="energy__range" style={{ left: `${lo * 100}%`, width: `${(hi - lo) * 100}%` }} />
-          </div>
-          <span className="mono small">
-            {lo.toFixed(2)} – {hi.toFixed(2)}
-          </span>
-        </div>
-        <p className="small dim">オートVJがこのシェーダーを選ぶ盛り上がりの範囲（ステップ6で使用）</p>
-      </section>
-
-      <section className="detail__block">
-        <span className="label">PARAMS</span>
-        <p className="small dim">
-          {shader.params.length > 0
-            ? `${shader.params.map((p) => p.name).join(', ')}（スライダーはステップ6）`
-            : 'なし（スライダーはステップ6）'}
-        </p>
-      </section>
+      <EnergyRangeEditor shader={shader} />
+      <ParamsEditor shader={shader} />
     </div>
   )
+}
+
+/** 盛り上がりの範囲（オートVJがこのシェーダーを選ぶ energy）。つまみを離したときにシェーダーの JSON へ保存する */
+function EnergyRangeEditor({ shader }: { shader: ShaderInfo }) {
+  const [range, setRange] = useState<[number, number]>(shader.energyRange)
+  useEffect(() => setRange(shader.energyRange), [shader.id, shader.energyRange])
+  const [lo, hi] = range
+  const commit = (): void => {
+    if (range[0] !== shader.energyRange[0] || range[1] !== shader.energyRange[1]) useShaders.getState().setEnergyRange(shader.id, range)
+  }
+  const slider = (i: 0 | 1) => (
+    <input
+      type="range"
+      className="energy__slider"
+      min={0}
+      max={1}
+      step={0.05}
+      value={range[i]}
+      onChange={(e) => {
+        const v = Number(e.target.value)
+        setRange((r) => (i === 0 ? [Math.min(v, r[1]), r[1]] : [r[0], Math.max(v, r[0])]))
+      }}
+      onPointerUp={commit}
+      onKeyUp={commit}
+      onBlur={commit}
+      aria-label={i === 0 ? '下限' : '上限'}
+    />
+  )
+  return (
+    <section className="detail__block">
+      <span className="label">ENERGY RANGE</span>
+      <div className="energy">
+        <div className="energy__track">
+          <span className="energy__range" style={{ left: `${lo * 100}%`, width: `${(hi - lo) * 100}%` }} />
+        </div>
+        <span className="mono small">
+          {lo.toFixed(2)} – {hi.toFixed(2)}
+        </span>
+      </div>
+      <div className="energy__sliders">
+        <span className="mono small">MIN</span>
+        {slider(0)}
+        <span className="mono small">MAX</span>
+        {slider(1)}
+      </div>
+      <p className="small dim">オートVJがこのシェーダーを選ぶ盛り上がりの範囲（0〜1）。シェーダーと同名の JSON に保存する</p>
+    </section>
+  )
+}
+
+/** パラメータのスライダー（F-18）。値は settings.json に保存し、シェーダーの uniform に渡す */
+function ParamsEditor({ shader }: { shader: ShaderInfo }) {
+  const saved = useLibrary((s) => s.settings.shaderParams[shader.id])
+  const shift = useShaders((s) => s.paramShift[shader.id])
+  const { setParam, resetParams } = useShaders.getState()
+  if (shader.params.length === 0) {
+    return (
+      <section className="detail__block">
+        <span className="label">PARAMS</span>
+        <p className="small dim">なし。同名の JSON の params に書くとスライダーが出る（README「シェーダーの書き方」）</p>
+      </section>
+    )
+  }
+  const valueOf = (p: ShaderParam) => shift?.[p.name] ?? saved?.[p.name] ?? p.default
+  return (
+    <section className="detail__block">
+      <span className="label">PARAMS</span>
+      <div className="params">
+        {shader.params.map((p) => {
+          const v = valueOf(p)
+          return (
+            <label key={p.name} className="params__row">
+              <span className="mono small ellipsis" title={p.name}>
+                {p.name}
+              </span>
+              {p.type === 'float' && typeof v === 'number' && (
+                <>
+                  <input
+                    type="range"
+                    min={p.min ?? 0}
+                    max={p.max ?? 1}
+                    step={((p.max ?? 1) - (p.min ?? 0)) / 200}
+                    value={v}
+                    onChange={(e) => setParam(shader.id, p.name, Number(e.target.value))}
+                  />
+                  <span className="mono small">{v.toFixed(2)}</span>
+                </>
+              )}
+              {p.type === 'color' && Array.isArray(v) && (
+                <>
+                  <input type="color" value={toHex(v)} onChange={(e) => setParam(shader.id, p.name, fromHex(e.target.value))} />
+                  <span className="mono small">{toHex(v)}</span>
+                </>
+              )}
+              {p.type === 'bool' && (
+                <>
+                  <input type="checkbox" checked={!!v} onChange={(e) => setParam(shader.id, p.name, e.target.checked)} />
+                  <span className="mono small">{v ? 'ON' : 'OFF'}</span>
+                </>
+              )}
+            </label>
+          )
+        })}
+      </div>
+      <div className="btn-row">
+        <button className="btn" onClick={() => resetParams(shader.id)} disabled={!saved && !shift}>
+          RESET
+        </button>
+        {shift && <span className="small dim">オートVJが一時的に動かしています（手で動かすと戻ります）</span>}
+      </div>
+    </section>
+  )
+}
+
+function toHex(rgb: number[]): string {
+  return '#' + rgb.slice(0, 3).map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, '0')).join('')
+}
+
+function fromHex(hex: string): number[] {
+  const n = parseInt(hex.slice(1), 16)
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
 }

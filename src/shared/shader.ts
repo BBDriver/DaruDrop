@@ -51,6 +51,8 @@ export interface ShaderUniforms {
   beatPhase: number
   bpm: number
   energy: number
+  /** 色相をずらす量（0〜1 周）。オートVJが静かな区間で動かす。使うかはシェーダー次第 */
+  hue: number
 }
 
 /**
@@ -70,6 +72,7 @@ uniform float u_beat;
 uniform float u_beatPhase;
 uniform float u_bpm;
 uniform float u_energy;
+uniform float u_hue;
 out vec4 fragColor;
 #define iTime u_time
 #define iResolution vec3(u_resolution, 1.0)

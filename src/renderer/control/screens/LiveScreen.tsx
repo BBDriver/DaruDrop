@@ -9,6 +9,7 @@ import { NextMixPanel } from '../components/NextMix'
 import { Frame, Panel } from '../components/Frame'
 import { ShaderPreview } from '../components/ShaderPreview'
 import { useShaders } from '../state/shaders'
+import { REASON_LABEL, toggleAutoVj, useAutoVj } from '../state/autoVj'
 import { DECK_COLORS, Waveform } from '../components/Waveform'
 import { useLibrary } from '../state/library'
 import { player, playOrResume, toggleShuffle, usePlayer } from '../state/player'
@@ -90,10 +91,9 @@ export function LiveScreen({
 
         <div className="btn-row">
           <BeatLockButton />
-          <button className="btn btn--wide" disabled title="ステップ6で使えるようになります">
-            AUTO VJ
-          </button>
+          <AutoVjButton />
         </div>
+        <AutoVjLine />
       </aside>
     </div>
   )
@@ -109,6 +109,34 @@ function BeatLockButton() {
     >
       BEAT LOCK
     </button>
+  )
+}
+
+function AutoVjButton() {
+  const on = useLibrary((s) => s.settings.autoVj)
+  return (
+    <button
+      className={`btn btn--wide ${on ? 'is-on' : ''}`}
+      onClick={toggleAutoVj}
+      title="オートVJ（A）：盛り上がり・拍・つなぎ目に合わせて、小節の頭でシェーダーを切り替える"
+    >
+      AUTO VJ
+    </button>
+  )
+}
+
+/** オートVJの状態（切り替えてからの小節数・最後の理由・盛り上がり） */
+function AutoVjLine() {
+  const on = useLibrary((s) => s.settings.autoVj)
+  const interval = useLibrary((s) => s.settings.autoVjIntervalBars)
+  const st = useAutoVj()
+  if (!on) return null
+  return (
+    <div className="autovj-line mono small">
+      <span>BAR {st.barsSince}/{interval}</span>
+      <span>{st.lastReason ? REASON_LABEL[st.lastReason] : '—'}</span>
+      <span>ENERGY {st.energy.toFixed(2)}</span>
+    </div>
   )
 }
 
