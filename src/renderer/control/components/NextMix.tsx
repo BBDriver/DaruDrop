@@ -65,6 +65,20 @@ export function NextMixPanel() {
           <span className="label">LEN</span>
           <span className="mono">{shown && shown.preset !== 'none' ? `${shown.lengthBars} BAR` : '—'}</span>
         </div>
+        <div className="nextmix__row">
+          <span className="label">SYNC</span>
+          <span className="mono" title={mix?.beatMatch.reason ?? 'ビートマッチング：入る曲を伸縮して拍をそろえる'}>
+            {beatMatchText(mix)}
+          </span>
+          <button
+            className={`btn btn--small ${choice?.beatMatch !== false ? 'is-on' : ''}`}
+            disabled={!canEdit}
+            title="この曲の組でビートマッチングするか"
+            onClick={() => fromId && toId && updateTransition(fromId, toId, { beatMatch: choice?.beatMatch === false })}
+          >
+            BEAT MATCH
+          </button>
+        </div>
 
         <div className={`cells ${mixing ? 'cells--mixing' : ''}`} title={view.title}>
           {Array.from({ length: CELLS }, (_, i) => (
@@ -123,6 +137,25 @@ export function NextMixPanel() {
       </div>
     </Panel>
   )
+}
+
+/** ビートマッチングの状態を短く */
+function beatMatchText(mix: MixInfo | null): string {
+  if (!mix) return '—'
+  const b = mix.beatMatch
+  const pct = `${b.tempo >= 1 ? '+' : ''}${((b.tempo - 1) * 100).toFixed(1)}%`
+  switch (b.state) {
+    case 'off':
+      return b.reason ? `OFF · ${b.reason}` : 'OFF'
+    case 'same':
+      return 'SAME BPM'
+    case 'pending':
+      return `${pct} · PREPARING`
+    case 'ready':
+      return `${pct} · READY`
+    case 'late':
+      return `${pct} · ${b.reason ?? 'LATE'}`
+  }
 }
 
 /** 16マスの表示：つなぎの前は残り小節（16小節以内になると点き始める）、最中は進み具合 */

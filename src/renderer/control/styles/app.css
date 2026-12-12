@@ -731,6 +731,17 @@ input[type='range'] {
   padding: 8px 0;
   border-bottom: var(--line-soft);
 }
+/* 説明が長い行：説明を操作の下の行に回す（狭いパネルで重ならないように） */
+.form-row--stack {
+  grid-template-columns: 150px minmax(0, 1fr);
+  row-gap: 4px;
+}
+.form-row--stack > :nth-child(3) {
+  grid-column: 2;
+}
+.form-row--stack .btn-row {
+  flex-wrap: wrap;
+}
 .form-row:last-child {
   border-bottom: none;
 }

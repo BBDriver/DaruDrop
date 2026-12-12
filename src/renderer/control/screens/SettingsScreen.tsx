@@ -4,6 +4,9 @@ import { SyncSettings } from '../components/SyncTest'
 import type { DisplayInfo } from '@shared/output'
 import { useLibrary } from '../state/library'
 import { useShaders } from '../state/shaders'
+import { usePlayer } from '../state/player'
+import { playAudition, setAudition, stopAudition, useAudition, type AuditionSource } from '../state/audition'
+import type { TempoEngine } from '@shared/types'
 import { FALLBACK_BPM, LENGTH_BARS, PRESETS, type PresetId } from '@shared/transition'
 
 interface OutputDevice {
@@ -117,6 +120,7 @@ export function SettingsScreen() {
       <OutputSettings />
       <ShaderSettings />
       <MixSettings />
+      <TempoSettings />
 
       <Panel label="AUTO VJ" className="is-pending">
         <span className="small dim">ステップ6：間隔、変化の閾値、静かな区間、同じシェーダーを避ける回数</span>
@@ -170,9 +174,116 @@ function MixSettings() {
         <span className="mono">{savedCount}</span>
         <span className="small dim">LIBRARY の NEXT MIX 列・LIVE の NEXT MIX で曲の組ごとに変えられる</span>
       </div>
-      <div className="form-row">
+      <div className="form-row form-row--stack">
         <span className="label">BEAT MATCH</span>
-        <span className="small dim">ステップ5：テンポ差の上限（±8%）</span>
+        <div className="btn-row">
+          {[4, 6, 8, 10, 12].map((n) => (
+            <button
+              key={n}
+              className={`btn ${settings.beatMatchMaxPct === n ? 'is-on' : ''}`}
+              onClick={() => updateSettings({ beatMatchMaxPct: n })}
+            >
+              {`±${n}%`}
+            </button>
+          ))}
+        </div>
+        <span className="small dim">テンポ差がこれ以内なら、入る曲を伸縮して拍をそろえる（曲の組ごとに OFF にできる）</span>
+      </div>
+    </Panel>
+  )
+}
+
+const ENGINES: { id: TempoEngine; label: string; note: string }[] = [
+  { id: 'soundtouch', label: 'SOUNDTOUCH', note: 'LGPL-2.1・軽い（8小節で約0.2秒）' },
+  { id: 'rubberband', label: 'RUBBER BAND', note: 'GPLv2・重い（8小節で約5秒）' },
+]
+
+/** テンポ伸縮のエンジンと聞き比べ（未決事項：耳で決める） */
+function TempoSettings() {
+  const settings = useLibrary((s) => s.settings)
+  const updateSettings = useLibrary((s) => s.updateSettings)
+  const tracks = useLibrary((s) => s.tracks)
+  const currentTrackId = usePlayer((s) => s.currentTrackId)
+  const a = useAudition()
+  const candidates = Object.values(tracks)
+    .filter((t) => t.bpm)
+    .sort((x, y) => (x.title ?? '').localeCompare(y.title ?? ''))
+  const trackId = a.trackId ?? currentTrackId ?? candidates[0]?.id ?? null
+  useEffect(() => {
+    if (!a.trackId && trackId) useAudition.setState({ trackId })
+  }, [a.trackId, trackId])
+  useEffect(() => () => stopAudition(), [])
+
+  const sources: { id: AuditionSource; label: string }[] = [
+    { id: 'original', label: 'ORIGINAL' },
+    { id: 'soundtouch', label: 'SOUNDTOUCH' },
+    { id: 'rubberband', label: 'RUBBER BAND' },
+  ]
+  return (
+    <Panel label="TEMPO STRETCH">
+      <div className="form-row form-row--stack">
+        <span className="label">ENGINE</span>
+        <div className="btn-row">
+          {ENGINES.map((e) => (
+            <button
+              key={e.id}
+              className={`btn ${settings.tempoEngine === e.id ? 'is-on' : ''}`}
+              title={e.note}
+              onClick={() => updateSettings({ tempoEngine: e.id })}
+            >
+              {e.label}
+            </button>
+          ))}
+        </div>
+        <span className="small dim">ビートマッチングで使う。下で聞き比べて、よい方を選ぶ（決まったらもう片方は外す）</span>
+      </div>
+      <div className="form-row form-row--stack">
+        <span className="label">COMPARE</span>
+        <select className="input" value={trackId ?? ''} onChange={(e) => setAudition({ trackId: e.target.value })}>
+          {candidates.length === 0 && <option value="">（BPM の分かる曲がない）</option>}
+          {candidates.map((t) => (
+            <option key={t.id} value={t.id}>
+              {`${t.title ?? t.filePath} · ${t.bpm} BPM`}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="form-row form-row--stack">
+        <span className="label">SPEED</span>
+        <div className="btn-row">
+          {[-8, -4, -2, 2, 4, 8].map((n) => (
+            <button key={n} className={`btn ${a.pct === n ? 'is-on' : ''}`} onClick={() => setAudition({ pct: n })}>
+              {`${n > 0 ? '+' : ''}${n}%`}
+            </button>
+          ))}
+        </div>
+        <span className="small dim">曲の 1/3 あたりから 8 小節をくり返す。切り替えても同じ位置から続く</span>
+      </div>
+      <div className="form-row form-row--stack">
+        <span className="label">LISTEN</span>
+        <div className="btn-row">
+          {sources.map((src) => (
+            <button
+              key={src.id}
+              className={`btn ${a.playing === src.id ? 'is-on' : ''}`}
+              disabled={!trackId || a.busy.includes(src.id)}
+              onClick={() => void playAudition(src.id)}
+            >
+              {a.busy.includes(src.id) ? `${src.label} …` : `▶ ${src.label}`}
+            </button>
+          ))}
+          <button className="btn" disabled={!a.playing} onClick={stopAudition}>
+            ■ STOP
+          </button>
+        </div>
+        <span className="small dim">
+          {a.error ??
+            ((['soundtouch', 'rubberband'] as const)
+              .filter((k) => a.renderMs[k] !== undefined)
+              .map((k) => `${k === 'soundtouch' ? 'SoundTouch' : 'Rubber Band'} ${a.renderMs[k]}ms`)
+              .join(' · ') ||
+              '再生中の曲は一時停止する')}
+        </span>
       </div>
     </Panel>
   )
