@@ -9,16 +9,18 @@ export interface EqBand {
   /** 山の鋭さ（peaking のみ使う） */
   q: number
   label: string
+  /** 棚の曲がり角の周波数（棚だけ。点の周波数でほぼ全部の dB が出るよう、少し内側に置く） */
+  corner?: number
 }
 
-/** 帯域（60Hz・15kHz は棚、ほかは山） */
+/** 帯域（60Hz・15kHz は棚、ほかは山）。フィルターの周波数は corner があればそちら */
 export const EQ_BANDS: EqBand[] = [
-  { freq: 60, type: 'lowshelf', q: 0.7, label: '60Hz' },
+  { freq: 60, type: 'lowshelf', q: 0.7, label: '60Hz', corner: 110 },
   { freq: 150, type: 'peaking', q: 1.0, label: '150Hz' },
   { freq: 400, type: 'peaking', q: 1.0, label: '400Hz' },
   { freq: 1000, type: 'peaking', q: 1.0, label: '1kHz' },
   { freq: 2400, type: 'peaking', q: 1.0, label: '2.4kHz' },
-  { freq: 15000, type: 'highshelf', q: 0.7, label: '15kHz' },
+  { freq: 15000, type: 'highshelf', q: 0.7, label: '15kHz', corner: 8000 },
 ]
 
 export const EQ_MAX_DB = 12
@@ -66,7 +68,7 @@ export function matchPreset(gains: number[], presets: { id: string; gains: numbe
 export function bandResponseDb(band: EqBand, gainDb: number, f: number, sampleRate = 48000): number {
   if (gainDb === 0) return 0
   const A = Math.pow(10, gainDb / 40)
-  const w0 = (2 * Math.PI * band.freq) / sampleRate
+  const w0 = (2 * Math.PI * (band.corner ?? band.freq)) / sampleRate
   const cos = Math.cos(w0)
   const sin = Math.sin(w0)
   let b0: number, b1: number, b2: number, a0: number, a1: number, a2: number
@@ -111,10 +113,38 @@ export function bandResponseDb(band: EqBand, gainDb: number, f: number, sampleRa
   return 20 * Math.log10(mag)
 }
 
-/** 全帯域を合わせた増幅（dB） */
-export function responseDb(gains: number[], f: number, sampleRate = 48000): number {
+/** 全帯域を合わせた増幅（dB）。filterGains はフィルターに入れる値（点の値なら solveFilterGains を通す） */
+export function responseDb(filterGains: number[], f: number, sampleRate = 48000): number {
+  return responseAt(filterGains, f, sampleRate)
+}
+
+/**
+ * 画面の点（各帯域の周波数で欲しい dB）から、実際のフィルターに入れる dB を求める。
+ * となりの帯域どうしが重なるので、点の値をそのまま入れると曲線が点を通らない。
+ * 「点の周波数での合計の特性」が点の値になるよう、ずれを少しずつ直す（数回で 0.1dB 以内に収まる）
+ */
+export function solveFilterGains(targets: number[], sampleRate = 48000): number[] {
+  const g = EQ_BANDS.map((_, i) => targets[i] ?? 0)
+  if (g.every((v) => v === 0)) return g
+  for (let iter = 0; iter < 12; iter++) {
+    let worst = 0
+    const err = EQ_BANDS.map((b, i) => {
+      const e = (targets[i] ?? 0) - responseAt(g, b.freq, sampleRate)
+      worst = Math.max(worst, Math.abs(e))
+      return e
+    })
+    if (worst < 0.05) break
+    for (let i = 0; i < g.length; i++) g[i] = Math.max(-FILTER_LIMIT_DB, Math.min(FILTER_LIMIT_DB, g[i] + err[i] * 0.8))
+  }
+  return g
+}
+
+/** フィルターに入れてよい dB の上限（点は ±12dB だが、重なりの補正で少し超えることがある） */
+const FILTER_LIMIT_DB = 18
+
+function responseAt(filterGains: number[], f: number, sampleRate: number): number {
   let sum = 0
-  EQ_BANDS.forEach((b, i) => (sum += bandResponseDb(b, gains[i] ?? 0, f, sampleRate)))
+  EQ_BANDS.forEach((b, i) => (sum += bandResponseDb(b, filterGains[i] ?? 0, f, sampleRate)))
   return sum
 }
 
@@ -122,11 +152,11 @@ export function responseDb(gains: number[], f: number, sampleRate = 48000): numb
  * 音割れを防ぐための全体の下げ幅（dB、0 以下）。20Hz〜20kHz で一番持ち上がるところの分だけ下げる。
  * 下げるだけなら 0（音量は変えない）
  */
-export function headroomDb(gains: number[], sampleRate = 48000): number {
+export function headroomDb(filterGains: number[], sampleRate = 48000): number {
   let max = 0
   for (let i = 0; i <= 120; i++) {
     const f = 20 * Math.pow(1000, i / 120)
-    max = Math.max(max, responseDb(gains, f, sampleRate))
+    max = Math.max(max, responseDb(filterGains, f, sampleRate))
   }
   return -max
 }

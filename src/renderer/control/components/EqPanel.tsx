@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { EQ_BANDS, EQ_MAX_DB, EQ_PRESETS, FLAT_GAINS, freqToX, matchPreset, responseDb, sanitizeGains } from '@shared/eq'
+import { EQ_BANDS, EQ_MAX_DB, EQ_PRESETS, FLAT_GAINS, freqToX, matchPreset, responseDb, sanitizeGains, solveFilterGains } from '@shared/eq'
 import { useLibrary } from '../state/library'
 import { player } from '../state/player'
 import { Panel } from './Frame'
@@ -50,12 +50,13 @@ export function EqPanel() {
     return Math.round(Math.min(EQ_MAX_DB, Math.max(-EQ_MAX_DB, db)) * 2) / 2
   }
 
-  // 実際の特性の曲線（画面の 2px ごと）
+  // 実際の特性の曲線（画面の 2px ごと）。点を通るように直したフィルターの値で描く
   const curve = useMemo(() => {
+    const filterGains = solveFilterGains(gains)
     const pts: string[] = []
     for (let x = PAD_L; x <= PAD_L + plotW; x += 2) {
       const f = 20 * Math.pow(1000, lx + ((x - PAD_L) / plotW) * (hx - lx))
-      const db = Math.max(-EQ_MAX_DB - 2, Math.min(EQ_MAX_DB + 2, responseDb(gains, f)))
+      const db = Math.max(-EQ_MAX_DB - 2, Math.min(EQ_MAX_DB + 2, responseDb(filterGains, f)))
       pts.push(`${x},${yOf(db).toFixed(1)}`)
     }
     return pts

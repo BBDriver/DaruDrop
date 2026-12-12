@@ -1,5 +1,5 @@
 import { barAtMs, beatAtMs, msAtBar, msAtBeat, nextBeatMs, type BeatGrid } from '@shared/beatgrid'
-import { EQ_BANDS, FLAT_GAINS, headroomDb } from '@shared/eq'
+import { EQ_BANDS, FLAT_GAINS, headroomDb, solveFilterGains } from '@shared/eq'
 import { mediaUrl } from '@shared/ipc'
 import { barLoudness, overallRms } from '@shared/autoMix'
 import { beatMatchAllowed, buildTempoPlan, type TempoPlan } from '@shared/tempoPlan'
@@ -196,7 +196,7 @@ export class Player {
     this.eqFilters = EQ_BANDS.map((b) => {
       const f = this.ctx.createBiquadFilter()
       f.type = b.type
-      f.frequency.value = b.freq
+      f.frequency.value = b.corner ?? b.freq
       f.Q.value = b.q
       f.gain.value = 0
       return f
@@ -643,7 +643,8 @@ export class Player {
 
   /** イコライザ（enabled が false なら全部 0dB）。値は 50ms ほどかけて動かし、プツッと鳴らないようにする */
   setEq(enabled: boolean, gains: number[]): void {
-    const g = enabled ? gains : FLAT_GAINS
+    // 画面の点の値 → 曲線が点を通るようにしたフィルターの値
+    const g = enabled ? solveFilterGains(gains, this.ctx.sampleRate) : FLAT_GAINS
     const t = this.ctx.currentTime
     this.eqFilters.forEach((f, i) => f.gain.setTargetAtTime(g[i] ?? 0, t, 0.015))
     this.eqTrim.gain.setTargetAtTime(Math.pow(10, headroomDb(g, this.ctx.sampleRate) / 20), t, 0.015)
