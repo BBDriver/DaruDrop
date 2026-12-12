@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs'
+import { basename } from 'node:path'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { ImportProgress, ImportResult, Playlist, Settings, Track, TrackPatch } from '@shared/types'
@@ -98,13 +99,20 @@ async function importPaths(store: LibraryStore, paths: string[]): Promise<Import
   const sendProgress = (p: ImportProgress): void => broadcast(IPC.importProgress, p)
   const results = await readTracks(files, sendProgress)
 
-  const result: ImportResult = { trackIds: [], added: 0, updated: 0, failed: [] }
+  const result: ImportResult = { trackIds: [], added: 0, updated: 0, failed: [], folders: [] }
+  const byFolder = folders.map((f) => ({ path: f, name: basename(f) || f, trackIds: [] as string[] }))
   const changed: Track[] = []
   const seen = new Set<string>()
   results.forEach((r, i) => {
     if (r instanceof Error) {
       result.failed.push({ filePath: files[i], reason: r.message })
       return
+    }
+    // 指定したフォルダごとにも分けておく（同じ中身が別のフォルダにあれば、両方に入れる）
+    const fp = files[i].toLowerCase()
+    for (const g of byFolder) {
+      const root = g.path.toLowerCase().replace(/[\\/]+$/, '')
+      if ((fp.startsWith(root + '\\') || fp.startsWith(root + '/')) && !g.trackIds.includes(r.id)) g.trackIds.push(r.id)
     }
     if (seen.has(r.id)) return // 同じ中身のファイルが2つある
     seen.add(r.id)
@@ -114,6 +122,7 @@ async function importPaths(store: LibraryStore, paths: string[]): Promise<Import
     result.trackIds.push(r.id)
     changed.push(store.getTrack(r.id)!)
   })
+  result.folders = byFolder.filter((g) => g.trackIds.length > 0)
   if (changed.length > 0) broadcast(IPC.tracksChanged, changed)
   sendProgress({ total: files.length, done: files.length, current: null, finished: true })
   return result

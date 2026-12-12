@@ -1,5 +1,5 @@
 import { MixSelect } from '../components/NextMix'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect, useRef } from 'react'
 import {
   closestCenter,
   DndContext,
@@ -54,7 +54,11 @@ function Sidebar() {
           <span className="label">PLAYLISTS</span>
           <button
             className="btn btn--small"
-            onClick={() => setView({ kind: 'playlist', id: createPlaylist() })}
+            onClick={() => {
+              const id = createPlaylist()
+              renameNext = id
+              setView({ kind: 'playlist', id })
+            }}
           >
             + NEW
           </button>
@@ -160,6 +164,9 @@ function AnalysisNote() {
 
 // ---------------- 右：プレイリストの曲順 ----------------
 
+/** 作ったばかりのプレイリスト：開いたらすぐ名前を入力できるようにする */
+let renameNext: string | null = null
+
 function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => void }) {
   const tracks = useLibrary((s) => s.tracks)
   const repeat = useLibrary((s) => s.settings.repeat)
@@ -173,6 +180,23 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
     setEditingFor(playlist.id)
     setName(playlist.name)
   }
+  // 名前が外から変わった（フォルダ名で作り直した・別の画面で変えた）ら合わせる
+  const [shownName, setShownName] = useState(playlist.name)
+  if (shownName !== playlist.name) {
+    setShownName(playlist.name)
+    setName(playlist.name)
+  }
+  const nameRef = useRef<HTMLInputElement>(null)
+  const startRename = (): void => {
+    nameRef.current?.focus()
+    nameRef.current?.select()
+  }
+  useEffect(() => {
+    if (renameNext === playlist.id) {
+      renameNext = null
+      startRename()
+    }
+  }, [playlist.id])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -197,13 +221,24 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
     <section className="pl">
       <header className="pl__head">
         <input
+          ref={nameRef}
           className="pl__name"
+          title="クリックして名前を変える（Enter で確定、Esc で戻す）"
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={() => (name.trim() ? renamePlaylist(playlist.id, name) : setName(playlist.name))}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+            else if (e.key === 'Escape') {
+              setName(playlist.name)
+              requestAnimationFrame(() => nameRef.current?.blur())
+            }
+          }}
           aria-label="プレイリスト名"
         />
+        <button className="btn btn--small" onClick={startRename} title="プレイリストの名前を変える">
+          RENAME
+        </button>
         <span className="mono small dim">
           {playlist.trackIds.length} TRACKS · {formatMs(playlistDurationMs(playlist, tracks))}
         </span>

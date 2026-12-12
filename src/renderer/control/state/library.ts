@@ -32,7 +32,7 @@ interface LibraryState {
   addTracksToPlaylist(id: string, trackIds: string[]): void
   removeTrackFromPlaylist(id: string, trackId: string): void
   setPlaylistShuffle(id: string, shuffle: boolean): void
-  /** フォルダ選択→取り込み。プレイリストを開いていればそこへ追加 */
+  /** フォルダ選択→取り込み。フォルダごとに、フォルダ名のプレイリストを作る（同じ名前があればそこへ足す） */
   importFolders(): Promise<void>
   /** ドロップされたパスを取り込む。targetPlaylistId があればそこへ追加 */
   importDropped(paths: string[], targetPlaylistId: string | null): Promise<void>
@@ -87,22 +87,28 @@ export const useLibrary = create<LibraryState>((set, get) => {
     commitPlaylists(get().playlists.map((p) => (p.id === id ? { ...fn(p), updatedAt: now() } : p)))
   }
 
-  /** 取り込み結果を受け取って、必要ならプレイリストへ追加する */
-  const afterImport = (result: ImportResult, target: string | null, folderName?: string): void => {
+  /**
+   * 取り込み結果を受け取って、プレイリストへ入れる。
+   * target があればそこへ足す。無ければフォルダごとに、フォルダ名のプレイリストを作る（同じ名前があればそこへ足す）。
+   * フォルダでなくファイルだけを取り込み、プレイリストがまだ無いときは「Playlist 1」を作る
+   */
+  const afterImport = (result: ImportResult, target: string | null): void => {
     set({ lastImport: result })
     if (result.trackIds.length === 0) return
     if (target) {
       get().addTracksToPlaylist(target, result.trackIds)
-    } else if (get().playlists.length === 0) {
-      // まだプレイリストが無いなら、取り込んだ曲で1つ作る
-      const id = get().createPlaylist(folderName ?? 'Playlist 1', result.trackIds)
-      get().setView({ kind: 'playlist', id })
+      return
     }
-  }
-
-  const currentPlaylistTarget = (): string | null => {
-    const v = get().view
-    return v.kind === 'playlist' ? v.id : null
+    let lastId: string | null = null
+    for (const g of result.folders ?? []) {
+      const same = get().playlists.find((p) => p.name === g.name)
+      if (same) {
+        get().addTracksToPlaylist(same.id, g.trackIds)
+        lastId = same.id
+      } else lastId = get().createPlaylist(g.name, g.trackIds)
+    }
+    if (!lastId && get().playlists.length === 0) lastId = get().createPlaylist('Playlist 1', result.trackIds)
+    if (lastId) get().setView({ kind: 'playlist', id: lastId })
   }
 
   return {
@@ -198,9 +204,9 @@ export const useLibrary = create<LibraryState>((set, get) => {
 
     async importFolders() {
       try {
-        const target = currentPlaylistTarget()
+        // フォルダ追加は、選んだフォルダごとにフォルダ名のプレイリストを作る（今開いているプレイリストには足さない）
         const result = await window.daru.pickAndImportFolders()
-        if (result) afterImport(result, target, 'Playlist 1')
+        if (result) afterImport(result, null)
       } catch (e) {
         set({ error: `取り込みに失敗しました：${(e as Error).message}`, importProgress: null })
       }

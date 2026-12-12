@@ -101,6 +101,12 @@ export interface Settings {
   autoVjAvoidRecent: number
   /** シェーダーごとのパラメータの値（F-18。シェーダーフォルダには書かない） */
   shaderParams: Record<string, Record<string, number | number[] | boolean>>
+  /** マスターのイコライザ（SETTINGS › AUDIO） */
+  eqEnabled: boolean
+  /** 帯域ごとの dB（60Hz・150Hz・400Hz・1kHz・2.4kHz・15kHz） */
+  eqGains: number[]
+  /** 自分で保存したプリセット */
+  eqUserPresets: { name: string; gains: number[] }[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -127,6 +133,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autoVjQuietEnergy: 0.3,
   autoVjAvoidRecent: 3,
   shaderParams: {},
+  eqEnabled: false,
+  eqGains: [0, 0, 0, 0, 0, 0],
+  eqUserPresets: [],
 }
 
 export interface LibrarySnapshot {
@@ -153,6 +162,8 @@ export interface ImportResult {
   added: number
   updated: number
   failed: { filePath: string; reason: string }[]
+  /** 指定したフォルダごとの曲（プレイリストをフォルダ名で作る用）。name はフォルダ名 */
+  folders: { path: string; name: string; trackIds: string[] }[]
 }
 
 /** レンダラーから書き換えてよい曲の項目 */
