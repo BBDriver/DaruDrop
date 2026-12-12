@@ -111,6 +111,9 @@ const PRELOAD_AHEAD_SEC = 45
 const TICK_MS = 50
 /** ビートマッチングのあと、元のテンポへ戻すのにかける小節数（つなぎが終わってから） */
 const RAMP_BARS = 8
+/** MIX NOW で伸縮ができるのを待つ上限（ms） */
+const MIX_NOW_WAIT_MS = 2500
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 /**
  * 再生エンジン。AudioContext・マスター音量・デッキA/Bを持つ。
@@ -149,13 +152,16 @@ export class Player {
   resolveTransition: TransitionResolver = () => ({ preset: 'fade', lengthBars: 8 })
 
   /** 伸縮の結果（鍵 → 作っている途中・でき上がり）。最近のものだけ残す */
-  private stretches = new Map<string, { state: 'pending' | 'ready' | 'failed'; buffer?: AudioBuffer; ms?: number }>()
+  private stretches = new Map<string, { state: 'pending' | 'ready' | 'failed'; buffer?: AudioBuffer; ms?: number; done?: Promise<void> }>()
 
-  private requestStretch(key: string, buf: AudioBuffer, plan: TempoPlan, engine: TempoEngine): void {
-    if (this.stretches.has(key)) return
-    this.stretches.set(key, { state: 'pending' })
+  /** 伸縮を頼む（同じ鍵は1回だけ）。でき上がるか失敗したら解決する */
+  private requestStretch(key: string, buf: AudioBuffer, plan: TempoPlan, engine: TempoEngine): Promise<void> {
+    const have = this.stretches.get(key)
+    if (have) return have.done ?? Promise.resolve()
+    const entry: { state: 'pending' | 'ready' | 'failed'; done?: Promise<void> } = { state: 'pending' }
+    this.stretches.set(key, entry)
     while (this.stretches.size > 4) this.stretches.delete(this.stretches.keys().next().value!)
-    stretchBuffer(this.ctx, buf, plan, engine)
+    entry.done = stretchBuffer(this.ctx, buf, plan, engine)
       .then((r) => {
         if (this.stretches.has(key)) this.stretches.set(key, { state: 'ready', buffer: r.buffer, ms: r.ms })
         this.emit()
@@ -165,6 +171,7 @@ export class Player {
         if (this.stretches.has(key)) this.stretches.set(key, { state: 'failed' })
         this.emit()
       })
+    return entry.done
   }
   /** ビートマッチングの設定（テンポ差の上限 %・伸縮のエンジン） */
   getBeatMatchSettings: () => { maxPct: number; engine: TempoEngine } = () => ({ maxPct: 8, engine: 'soundtouch' })
@@ -547,6 +554,13 @@ export class Player {
     }
     if (token !== this.playToken || this.status !== 'playing') return
     if (this.mix && this.ctx.currentTime >= this.mix.startCtx) return
+    // ビートマッチングするなら、伸縮ができるのを少し待ってから始める（間に合わなければ伸縮なし）
+    const draft = this.planMix(nextId, buf.duration, this.ctx.currentTime + 0.1)
+    if (draft?.tempoPlan && draft.stretchKey) {
+      await Promise.race([this.requestStretch(draft.stretchKey, buf, draft.tempoPlan, draft.beatMatch.engine), sleep(MIX_NOW_WAIT_MS)])
+      if (token !== this.playToken || this.status !== 'playing') return
+      if (this.mix && this.ctx.currentTime >= this.mix.startCtx) return
+    }
     this.cancelPendingMix()
     const plan = this.planMix(nextId, buf.duration, this.ctx.currentTime + 0.1)
     if (plan) this.scheduleMix(plan, buf)

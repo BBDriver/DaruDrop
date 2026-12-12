@@ -1,8 +1,8 @@
 // CSSの読み込み（Viteが処理する）
 declare module '*.css'
 
-// Vite の ?inline（ファイルを data: URL で埋め込む）
-declare module '*?inline' {
+// WASM を base64 の文字列で埋め込む（electron.vite.config.ts の wasmBase64）
+declare module 'virtual:wasm-base64/*' {
   const src: string
   export default src
 }
