@@ -201,6 +201,35 @@ function cellsView(mix: MixInfo | null, now: number): { filled: number; text: st
   }
 }
 
+/** つなぎの短い名前：CUSTOM・FADE 8・NONE。保存していなければ AUTO / DEF を前に付ける */
+export function mixChipLabel(c: ReturnType<typeof resolvePair>): string {
+  const body = c.preset === 'none' ? 'NONE' : `${choiceLabel(c)} ${c.lengthBars}`
+  return c.saved ? body : `${c.autoReason ? 'AUTO' : 'DEF'} · ${body}`
+}
+
+/** LIBRARY の曲と曲のあいだ：つなぎのボタン（押すと TRANSITION で編集）と、すばやく選ぶ欄 */
+export function MixChip({ fromId, toId, playlistId }: { fromId: string; toId: string; playlistId: string }) {
+  const choice = useMixChoice(fromId, toId)
+  if (!choice) return null
+  return (
+    <div className="mixchip-line">
+      <button
+        className={`mixchip ${choice.saved ? '' : 'mixchip--default'} ${choice.custom ? 'mixchip--custom' : ''}`}
+        title={choice.saved ? 'このつなぎを編集する' : `${choice.autoReason ?? 'SETTINGS の既定のつなぎ'}（押すと編集）`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onClick={() => openTransition(fromId, toId, true, playlistId)}
+      >
+        <span className="mixchip__icon" aria-hidden>
+          ∿
+        </span>
+        {mixChipLabel(choice)}
+      </button>
+      <MixSelect fromId={fromId} toId={toId} />
+    </div>
+  )
+}
+
 /** LIBRARY の曲順の表：次の曲へのつなぎ方を選ぶ */
 export function MixSelect({ fromId, toId }: { fromId: string; toId: string }) {
   const choice = useMixChoice(fromId, toId)
@@ -208,14 +237,15 @@ export function MixSelect({ fromId, toId }: { fromId: string; toId: string }) {
   const updateTransition = useLibrary((s) => s.updateTransition)
   const defaults = useLibrary((s) => s.settings)
   if (!choice) return null
-  const value = choice.saved ? `${choice.preset}:${choice.preset === 'none' ? 0 : choice.lengthBars}` : ''
+  const value = choice.saved ? (choice.custom ? 'custom' : `${choice.preset}:${choice.preset === 'none' ? 0 : choice.lengthBars}`) : ''
   const label = (preset: PresetId, bars: number): string => (preset === 'none' ? 'NONE' : `${presetLabel(preset)} ${bars}`)
   const options: { value: string; label: string }[] = PRESETS.filter((p) => p.id !== 'none').flatMap((p) =>
     LENGTH_BARS.map((n) => ({ value: `${p.id}:${n}`, label: label(p.id, n) })),
   )
   options.push({ value: 'none:0', label: 'NONE' })
   // 一覧に無い長さで保存した組（LIVE で変えた・ステップ5で編集した）もそのまま出す
-  if (value && !options.some((o) => o.value === value)) options.unshift({ value, label: label(choice.preset, choice.lengthBars) })
+  if (value === 'custom') options.unshift({ value, label: `CUSTOM ${choice.lengthBars}` })
+  else if (value && !options.some((o) => o.value === value)) options.unshift({ value, label: label(choice.preset, choice.lengthBars) })
 
   return (
     <select
@@ -227,8 +257,10 @@ export function MixSelect({ fromId, toId }: { fromId: string; toId: string }) {
       onChange={(e) => {
         const v = e.target.value
         if (!v) return setTransition(fromId, toId, null)
+        if (v === 'custom') return
+        // プリセットを選び直したら、編集した線は捨てる（CUSTOM からプリセットに戻る）
         const [preset, bars] = v.split(':')
-        updateTransition(fromId, toId, { preset: preset as PresetId, lengthBars: Number(bars) }, baseOf(choice))
+        updateTransition(fromId, toId, { preset: preset as PresetId, lengthBars: Number(bars), custom: undefined }, baseOf(choice))
       }}
     >
       <option value="">

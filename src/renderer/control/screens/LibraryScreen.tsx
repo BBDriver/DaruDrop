@@ -1,4 +1,4 @@
-import { MixSelect } from '../components/NextMix'
+import { MixChip } from '../components/NextMix'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import {
   closestCenter,
@@ -287,17 +287,16 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
                 <th className="col-num">BPM</th>
                 <th className="col-num">KEY</th>
                 <th className="col-num">TIME</th>
-                <th className="col-mix">NEXT MIX</th>
                 <th className="col-num">MATCH</th>
                 <th className="col-x" />
               </tr>
             </thead>
             <SortableContext items={playlist.trackIds} strategy={verticalListSortingStrategy}>
-              <tbody>
                 {playlist.trackIds.map((id, i) => (
                   <SortableRow
                     key={id}
                     id={id}
+                    playlistId={playlist.id}
                     index={i}
                     track={tracks[id]}
                     nextId={
@@ -310,7 +309,6 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
                     onRemove={() => removeTrackFromPlaylist(playlist.id, id)}
                   />
                 ))}
-              </tbody>
             </SortableContext>
           </table>
         </div>
@@ -320,8 +318,13 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
   )
 }
 
+/** 表の列の数（曲と曲のあいだの行を全部の列にまたがせる） */
+const PL_COLS = 9
+
+/** プレイリストの1曲：曲の行と、その下に次の曲へのつなぎの行（Spotify の Mix のように曲と曲のあいだに出す）。並べ替えはまとめて動く */
 function SortableRow({
   id,
+  playlistId,
   index,
   track,
   nextId,
@@ -331,6 +334,7 @@ function SortableRow({
   onRemove,
 }: {
   id: string
+  playlistId: string
   index: number
   track: Track | undefined
   nextId: string | null
@@ -345,9 +349,8 @@ function SortableRow({
     transition,
   }
   return (
+    <tbody ref={setNodeRef} style={style} className={`pl-item ${isDragging ? 'is-dragging' : ''}`}>
     <tr
-      ref={setNodeRef}
-      style={style}
       className={`${playing ? 'is-playing' : ''} ${isDragging ? 'is-dragging' : ''} ${failed ? 'is-failed' : ''}`}
       onDoubleClick={onPlay}
       title="ダブルクリックでここから再生"
@@ -361,7 +364,6 @@ function SortableRow({
       <td className="col-num mono">{track?.bpm ?? '—'}</td>
       <td className="col-num mono">{track?.key ?? '—'}</td>
       <td className="col-num mono">{failed ? 'SKIP' : formatMs(track?.durationMs ?? 0)}</td>
-      <td className="col-mix mono">{nextId ? <MixSelect fromId={id} toId={nextId} /> : ''}</td>
       <td className="col-num mono dim">—</td>
       <td className="col-x">
         <button className="icon-btn" onClick={onRemove} title="プレイリストから外す">
@@ -369,6 +371,15 @@ function SortableRow({
         </button>
       </td>
     </tr>
+    {nextId && (
+      <tr className="mixrow">
+        <td className="col-handle" />
+        <td colSpan={PL_COLS - 1}>
+          <MixChip fromId={id} toId={nextId} playlistId={playlistId} />
+        </td>
+      </tr>
+    )}
+    </tbody>
   )
 }
 

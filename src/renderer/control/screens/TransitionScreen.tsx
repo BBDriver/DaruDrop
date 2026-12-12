@@ -1,4 +1,5 @@
-// TRANSITION：2曲のつなぎの編集（F-12, F-13）。
+// TRANSITION：2曲のつなぎの編集（F-12, F-13）。LIBRARY の曲と曲のあいだのつなぎのボタン（LIVE の EDIT）から開き、
+// SAVE で保存してプレイリストへ戻る。
 // 上に2曲の波形を拍でそろえて並べ、波形を左右にドラッグしてつなぎの位置（A の抜け始め・B の入り）を拍単位で動かす。
 // 下に線（音量・EQ・フィルター・エコー・リバーブ）を1本ずつ行に並べ、点で編集する。線を編集すると種類は CUSTOM になる
 import { useEffect, useMemo, useRef } from 'react'
@@ -32,6 +33,7 @@ import { useLibrary } from '../state/library'
 import { player, trackGrid, usePlayer } from '../state/player'
 import {
   PREVIEW_PLAYLIST,
+  closeTransition,
   commitDraft,
   isDirty,
   openTransition,
@@ -67,16 +69,26 @@ const snapStep = (snap: Snap, bpb: number): number => (snap === 'bar' ? bpb : sn
 const buttonStep = (snap: Snap, bpb: number): number => snapStep(snap, bpb) || 0.25
 const roundBeats = (v: number): number => Math.round(v * 1000) / 1000
 
-/** 編集する曲の組の候補：再生中（なければ最初）のプレイリストの、となりあう曲 */
+/** 編集する曲の組の候補：開いたプレイリストの、今の並びでとなりあう曲（くり返しなら最後→最初も） */
 function usePairs(): { fromId: string; toId: string }[] {
   const playlists = useLibrary((s) => s.playlists)
-  const playlistId = usePlayer((s) => s.playlistId)
+  const repeat = useLibrary((s) => s.settings.repeat)
+  const playlistId = useTransitionEdit((s) => s.playlistId)
   return useMemo(() => {
-    const pl = playlists.find((p) => p.id === playlistId) ?? playlists[0]
+    const pl = playlists.find((p) => p.id === playlistId)
     if (!pl) return []
     const ids = pl.trackIds
-    return ids.slice(0, -1).map((id, i) => ({ fromId: id, toId: ids[i + 1] }))
-  }, [playlists, playlistId])
+    const pairs = ids.slice(0, -1).map((id, i) => ({ fromId: id, toId: ids[i + 1] }))
+    if (repeat && ids.length > 1) pairs.push({ fromId: ids[ids.length - 1], toId: ids[0] })
+    return pairs
+  }, [playlists, playlistId, repeat])
+}
+
+/** 戻る：保存していない編集があれば確かめる */
+function backToPlaylist(): void {
+  const s = useTransitionEdit.getState()
+  if (isDirty(s) && !confirm('保存していない編集があります。保存せずに戻りますか？')) return
+  closeTransition()
 }
 
 export function TransitionScreen() {
@@ -108,6 +120,8 @@ export function TransitionScreen() {
       if (e.ctrlKey && k === 'z' && !e.shiftKey) undo()
       else if (e.ctrlKey && (k === 'y' || (k === 'z' && e.shiftKey))) redo()
       else if (e.ctrlKey && k === 's') saveDraft()
+      else if (e.key === 'Escape' && !useTransitionEdit.getState().selected) backToPlaylist()
+      else if (e.key === 'Escape') useTransitionEdit.setState({ selected: null })
       else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey) {
         const st = useTransitionEdit.getState()
         if (!st.selected || !st.draft) return
@@ -146,7 +160,15 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
   const layout = mixLayout(draft.choice, outGrid, from.durationMs / 1000, inGrid, to.durationMs / 1000)
   const choice = draft.choice
   const dirty = isDirty(s)
-  const pairIndex = pairs.findIndex((p) => p.fromId === from.id && p.toId === to.id)
+  // 今の組の場所。並べ替えで組がとなりあわなくなっていても、A の曲の場所から前後へ移れる
+  const exact = pairs.findIndex((p) => p.fromId === from.id && p.toId === to.id)
+  const pairIndex = exact >= 0 ? exact : pairs.findIndex((p) => p.fromId === from.id)
+  const playlistName = useLibrary((st) => st.playlists.find((p) => p.id === s.playlistId)?.name ?? null)
+  const returnTo = s.returnTo
+  const goPair = (p: { fromId: string; toId: string }): void => {
+    if (dirty && !confirm('保存していない編集があります。保存せずにとなりの組へ移りますか？')) return
+    openTransition(p.fromId, p.toId, false, s.playlistId)
+  }
 
   // ビートマッチングの見込み
   const outBpm = 60 / layout.secPerBeat
@@ -178,7 +200,10 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
       >
         <div className="tr-head">
           <div className="tr-pair">
-            <button className="btn btn--small" disabled={pairIndex <= 0} onClick={() => openTransition(pairs[pairIndex - 1].fromId, pairs[pairIndex - 1].toId)} title="前の組">
+            <button className="btn" onClick={backToPlaylist} title="編集を閉じて戻る（Esc）">
+              ← {returnTo === 'LIBRARY' && playlistName ? playlistName : returnTo}
+            </button>
+            <button className="btn btn--small" disabled={pairIndex <= 0} onClick={() => goPair(pairs[pairIndex - 1])} title="前の組">
               ◀
             </button>
             <span className="tr-deck tr-deck--a">A</span>
@@ -191,11 +216,12 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
             <button
               className="btn btn--small"
               disabled={pairIndex < 0 || pairIndex >= pairs.length - 1}
-              onClick={() => openTransition(pairs[pairIndex + 1].fromId, pairs[pairIndex + 1].toId)}
+              onClick={() => goPair(pairs[pairIndex + 1])}
               title="次の組"
             >
               ▶
             </button>
+            {exact < 0 && s.playlistId && <span className="tr-warn small">今の曲順ではとなりあっていない組です</span>}
           </div>
           <div className="btn-row">
             <button className="btn" disabled={s.past.length === 0} onClick={undo} title="元に戻す（Ctrl+Z）">
@@ -220,8 +246,15 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
             <button className="btn" disabled={!dirty} onClick={revertDraft} title="保存したところまで戻す">
               REVERT
             </button>
-            <button className={`btn ${dirty ? 'btn--primary' : ''}`} disabled={!dirty} onClick={saveDraft} title="保存（Ctrl+S）">
-              SAVE
+            <button
+              className="btn btn--primary"
+              onClick={() => {
+                if (dirty) saveDraft()
+                closeTransition()
+              }}
+              title="保存してプレイリストへ戻る（保存だけなら Ctrl+S）"
+            >
+              {dirty ? 'SAVE & BACK' : 'DONE'}
             </button>
           </div>
         </div>
