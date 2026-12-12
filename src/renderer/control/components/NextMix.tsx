@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { LENGTH_BARS, PRESETS, presetLabel, type PresetId, type TransitionChoice } from '@shared/transition'
+import { LENGTH_BARS, PRESETS, choiceLabel, presetLabel, type PresetId, type TransitionChoice } from '@shared/transition'
 import type { MixInfo } from '../../audio/Player'
 import { useLibrary } from '../state/library'
 import { player, resolvePair, usePlayer } from '../state/player'
@@ -54,7 +54,7 @@ export function NextMixPanel() {
 
   const mixing = !!mix && mix.scheduled && now >= mix.startCtx
   // 曲が短くて縮めた・今すぐ始めたときは、実際に使う値を出す
-  const shown = mix ? { preset: mix.preset, lengthBars: mix.lengthBars } : choice
+  const shown = mix ? { preset: mix.preset, lengthBars: mix.lengthBars, custom: choice?.custom && choice.preset === mix.preset ? choice.custom : undefined } : choice
   const view = cellsView(mix, now)
   const canEdit = !!fromId && !!toId && !mixing
 
@@ -75,7 +75,7 @@ export function NextMixPanel() {
       <div className="nextmix">
         <div className="nextmix__row">
           <span className="label">TYPE</span>
-          <span className="mono">{shown ? presetLabel(shown.preset) : '—'}</span>
+          <span className="mono">{shown ? choiceLabel(shown) : '—'}</span>
           <span className="label">LEN</span>
           <span className="mono">{shown && shown.preset !== 'none' ? `${shown.lengthBars} BAR` : '—'}</span>
         </div>

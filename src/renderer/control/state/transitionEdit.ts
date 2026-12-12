@@ -132,3 +132,8 @@ export const PREVIEW_PLAYLIST = '__transition-preview__'
 
 // 動作確認用（DevTools のコンソールから状態を見る）
 Object.assign((window as unknown as { __daruDebug: object }).__daruDebug, { useTransitionEdit })
+
+// 確認用（DevTools・自動確認から状態を見る）
+if (typeof window !== 'undefined' && (window as unknown as { __daruDebug?: object }).__daruDebug) {
+  Object.assign((window as unknown as { __daruDebug: object }).__daruDebug, { useTransitionEdit })
+}

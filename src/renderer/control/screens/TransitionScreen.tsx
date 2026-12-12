@@ -1,9 +1,10 @@
-// TRANSITION：2曲のつなぎの編集（F-12, F-13）。上に抜ける曲、下に入る曲の波形を拍でそろえて並べ、
-// 音量・EQ・フィルターの線を点で編集する。その場で試聴して保存する
+// TRANSITION：2曲のつなぎの編集（F-12, F-13）。
+// 上に2曲の波形を拍でそろえて並べ、波形を左右にドラッグしてつなぎの位置（A の抜け始め・B の入り）を拍単位で動かす。
+// 下に線（音量・EQ・フィルター・エコー・リバーブ）を1本ずつ行に並べ、点で編集する。線を編集すると種類は CUSTOM になる
 import { useEffect, useMemo, useRef } from 'react'
 import { barAtMs, beatAtMs, type BeatGrid } from '@shared/beatgrid'
 import { beatMatchAllowed } from '@shared/tempoPlan'
-import { LANES, LENGTH_BARS, LOOP_BARS, PRESETS, laneValueAt, presetLabel, type CurveType, type LaneName } from '@shared/transition'
+import { LANES, LENGTH_BARS, LOOP_BARS, PRESETS, choiceLabel, laneValueAt, outShiftBeats, presetLabel, type CurveType, type LaneName } from '@shared/transition'
 import {
   SNAPS,
   addPoint,
@@ -19,10 +20,12 @@ import {
   type EditDraft,
   type MixLayout,
   type Side,
+  type Snap,
 } from '@shared/transitionEdit'
 import type { Track } from '@shared/types'
 import type { WaveformData } from '../../audio/waveform'
 import { Frame, Panel } from '../components/Frame'
+import { TransportBar } from '../components/TransportBar'
 import { DECK_COLORS } from '../components/Waveform'
 import { useDetailWaveform } from '../components/useDetailWaveform'
 import { useLibrary } from '../state/library'
@@ -43,11 +46,26 @@ import {
 } from '../state/transitionEdit'
 
 const LANE_ORDER: LaneName[] = ['volume', 'eqLow', 'eqMid', 'eqHigh', 'filter', 'echo', 'reverb']
+/** 行の見出し（上下の目安つき） */
+const LANE_TITLE: Record<LaneName, { name: string; hi: string; lo: string }> = {
+  volume: { name: 'VOLUME', hi: '100%', lo: '0' },
+  eqLow: { name: 'EQ LOW', hi: '0dB', lo: 'CUT' },
+  eqMid: { name: 'EQ MID', hi: '0dB', lo: 'CUT' },
+  eqHigh: { name: 'EQ HIGH', hi: '0dB', lo: 'CUT' },
+  filter: { name: 'FILTER', hi: 'HPF', lo: 'LPF' },
+  echo: { name: 'ECHO', hi: 'WET', lo: 'OFF' },
+  reverb: { name: 'REVERB', hi: 'WET', lo: 'OFF' },
+}
 const CURVES: { id: CurveType; label: string }[] = [
   { id: 'linear', label: 'LINEAR' },
   { id: 'curve', label: 'CURVE' },
   { id: 'step', label: 'STEP' },
 ]
+
+/** 吸着の1歩（拍）。0 は吸着なし。吸着なしのときのボタンの1歩は 1/4 拍 */
+const snapStep = (snap: Snap, bpb: number): number => (snap === 'bar' ? bpb : snap)
+const buttonStep = (snap: Snap, bpb: number): number => snapStep(snap, bpb) || 0.25
+const roundBeats = (v: number): number => Math.round(v * 1000) / 1000
 
 /** 編集する曲の組の候補：再生中（なければ最初）のプレイリストの、となりあう曲 */
 function usePairs(): { fromId: string; toId: string }[] {
@@ -76,12 +94,12 @@ export function TransitionScreen() {
     if (first) openTransition(first.fromId, first.toId, false)
   }, [s.fromId, s.toId, tracks, pairs])
 
-  // 試聴が他の再生で終わった（LIVE で別の曲を鳴らした等）
+  // 試聴が他の再生で終わった（STOP・LIVE で別の曲を鳴らした等）
   useEffect(() => {
     if (s.previewing && (status === 'stopped' || playlistId !== PREVIEW_PLAYLIST)) stopPreview()
   }, [s.previewing, status, playlistId])
 
-  // 元に戻す・やり直し・点の削除
+  // 元に戻す・やり直し・保存・点の削除
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement | null
@@ -107,6 +125,7 @@ export function TransitionScreen() {
   if (!from || !to || !s.draft) {
     return (
       <div className="transition-screen">
+        <TransportBar />
         <Panel label="TRANSITION">
           <div className="empty">プレイリストに曲が2曲以上あると、曲と曲のつなぎを編集できます</div>
         </Panel>
@@ -142,21 +161,24 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
         ? 'SAME BPM'
         : `${bm.tempo >= 1 ? '+' : ''}${((bm.tempo - 1) * 100).toFixed(1)}% で入る`
 
-  const setChoice = (next: EditDraft): void => commitDraft(next)
   const loopBars = draft.spec.overlapBars > 0 ? (choice.loopBars ?? draft.spec.loopBars) : 0
-  const shiftBy = (n: number): void => commitDraft({ ...draft, choice: { ...choice, shiftBars: (choice.shiftBars ?? 0) + n } })
+  const outShift = outShiftBeats(choice, bpb)
+  const inOffset = choice.inOffsetBeats ?? 0
+  const step = buttonStep(s.snap, bpb)
   const sel = s.selected
   const selPoint = sel && draft.spec[sel.side][sel.lane]?.[sel.index]
+  const isCustom = !!choice.custom
 
   return (
     <div className="transition-screen">
+      <TransportBar />
       <Panel
         label="TRANSITION"
         right={<span className={`tag ${dirty ? '' : 'tag--off'}`}>{dirty ? 'UNSAVED' : 'SAVED'}</span>}
       >
         <div className="tr-head">
           <div className="tr-pair">
-            <button className="btn btn--small" disabled={pairIndex <= 0} onClick={() => openTransition(pairs[pairIndex - 1].fromId, pairs[pairIndex - 1].toId)}>
+            <button className="btn btn--small" disabled={pairIndex <= 0} onClick={() => openTransition(pairs[pairIndex - 1].fromId, pairs[pairIndex - 1].toId)} title="前の組">
               ◀
             </button>
             <span className="tr-deck tr-deck--a">A</span>
@@ -170,6 +192,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
               className="btn btn--small"
               disabled={pairIndex < 0 || pairIndex >= pairs.length - 1}
               onClick={() => openTransition(pairs[pairIndex + 1].fromId, pairs[pairIndex + 1].toId)}
+              title="次の組"
             >
               ▶
             </button>
@@ -183,7 +206,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
             </button>
             {s.previewing ? (
               <button className="btn is-on" onClick={stopPreview}>
-                ■ STOP
+                ■ STOP PREVIEW
               </button>
             ) : (
               <button
@@ -210,13 +233,20 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
               {PRESETS.map((p) => (
                 <button
                   key={p.id}
-                  className={`btn btn--small ${choice.preset === p.id ? 'is-on' : ''}`}
-                  title={p.note}
-                  onClick={() => setChoice(applyPreset(draft, p.id, bpb))}
+                  className={`btn btn--small ${!isCustom && choice.preset === p.id ? 'is-on' : ''} ${isCustom && choice.preset === p.id ? 'is-base' : ''}`}
+                  title={isCustom ? `${p.note}（選ぶと編集した線を捨ててこのプリセットに戻す）` : p.note}
+                  onClick={() => commitDraft(applyPreset(draft, p.id, bpb))}
                 >
                   {p.label}
                 </button>
               ))}
+              <button
+                className={`btn btn--small ${isCustom ? 'is-on' : ''}`}
+                disabled={!isCustom}
+                title={isCustom ? `${presetLabel(choice.preset)} をもとに線を編集したつなぎ` : '下の線を編集すると CUSTOM になる'}
+              >
+                CUSTOM
+              </button>
             </div>
           </div>
           <div className="tr-group">
@@ -227,22 +257,12 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
                   key={n}
                   className={`btn btn--small ${choice.preset !== 'none' && choice.lengthBars === n ? 'is-on' : ''}`}
                   disabled={choice.preset === 'none'}
-                  onClick={() => setChoice(setLength(draft, n, bpb))}
+                  onClick={() => commitDraft(setLength(draft, n, bpb))}
                 >
                   {n}
                 </button>
               ))}
             </div>
-          </div>
-          <div className="tr-group">
-            <span className="label">POS</span>
-            <button className="btn btn--small" disabled={choice.preset === 'none'} onClick={() => shiftBy(-1)} title="1 小節早く始める">
-              −1
-            </button>
-            <span className="mono tr-num">{`${(choice.shiftBars ?? 0) > 0 ? '+' : ''}${choice.shiftBars ?? 0} BAR`}</span>
-            <button className="btn btn--small" disabled={choice.preset === 'none'} onClick={() => shiftBy(1)} title="1 小節遅く始める">
-              +1
-            </button>
           </div>
           <div className="tr-group">
             <span className="label">LOOP</span>
@@ -275,20 +295,6 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
 
         <div className="tr-controls">
           <div className="tr-group">
-            <span className="label">LANE</span>
-            <div className="seg">
-              {LANE_ORDER.map((l) => (
-                <button
-                  key={l}
-                  className={`btn btn--small ${s.lane === l ? 'is-on' : ''}`}
-                  onClick={() => useTransitionEdit.setState({ lane: l, selected: null })}
-                >
-                  {LANES[l].label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="tr-group">
             <span className="label">SNAP</span>
             <div className="seg">
               {SNAPS.map((sn) => (
@@ -296,13 +302,30 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
                   key={String(sn.id)}
                   className={`btn btn--small ${s.snap === sn.id ? 'is-on' : ''}`}
                   onClick={() => useTransitionEdit.setState({ snap: sn.id })}
-                  title="点を拍に吸い付ける細かさ（Alt を押している間は吸着なし）"
+                  title="位置と点を拍に吸い付ける細かさ。OFF は吸着なし（Alt を押している間も吸着なし）"
                 >
                   {sn.label}
                 </button>
               ))}
             </div>
           </div>
+          <PosControl
+            deck="a"
+            label="OUT"
+            title="A（抜ける曲）のどこからつなぎ始めるか。既定（曲の終わり − 長さ）からのずれ"
+            value={outShift}
+            disabled={choice.preset === 'none'}
+            step={step}
+            onChange={(v) => commitDraft(withOutShift(draft, v))}
+          />
+          <PosControl
+            deck="b"
+            label="IN"
+            title="B（入る曲）をどこから鳴らすか。最初の1拍目からのずれ（＋で曲の先から）"
+            value={inOffset}
+            step={step}
+            onChange={(v) => commitDraft(withInOffset(draft, v))}
+          />
           <div className="tr-group">
             <span className="label">CURVE</span>
             <div className="seg">
@@ -323,27 +346,54 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
       </Panel>
 
       <Frame className="tr-canvas-frame">
-        <LaneCanvas
-          from={from}
-          to={to}
-          outGrid={outGrid}
-          inGrid={inGrid}
-          outWave={outWave}
-          inWave={inWave}
-          layout={layout}
-          draft={draft}
-          bpb={bpb}
-        />
+        <EditCanvas from={from} to={to} outGrid={outGrid} inGrid={inGrid} outWave={outWave} inWave={inWave} layout={layout} draft={draft} bpb={bpb} />
       </Frame>
 
       <div className="tr-foot mono small">
         <span>
           {sel && selPoint
-            ? `${sel.side === 'out' ? 'A (OUT)' : 'B (IN)'} · ${LANES[sel.lane].label} · BEAT ${fmt(selPoint.beat)}（${Math.floor(selPoint.beat / bpb) + 1} 小節 ${fmt((selPoint.beat % bpb) + 1)} 拍）· ${fmt(selPoint.value)}`
-            : `${presetLabel(layout.preset)} ${layout.preset === 'none' ? '' : `${layout.lengthBars} BAR`} · 開始 ${formatTime(layout.startSec)}（A の終わりの ${fmt(from.durationMs / 1000 - layout.startSec)} 秒前）`}
+            ? `${sel.side === 'out' ? 'A' : 'B'} · ${LANE_TITLE[sel.lane].name} · ${Math.floor(selPoint.beat / bpb) + 1} 小節 ${fmt((selPoint.beat % bpb) + 1)} 拍 · ${fmt(selPoint.value)}`
+            : `${choiceLabel(choice)}${isCustom ? `（${presetLabel(choice.preset)} ベース）` : ''} ${layout.preset === 'none' ? '' : `${layout.lengthBars} BAR`} · A ${formatTime(layout.startSec)} から（終わりの ${fmt(from.durationMs / 1000 - layout.startSec)} 秒前）· B ${formatTime(layout.inStartSec)} から`}
         </span>
-        <span className="dim">線にマウスを乗せてクリックで点を追加 · ドラッグで移動 · 右クリックで削除 · 同じ拍に2点で縦に跳ぶ · 目盛りの ■ をドラッグで位置・長さ</span>
+        {layout.preset !== 'none' && layout.startSec + draft.spec.overlapBars * layout.beatsPerBar * layout.secPerBeat > from.durationMs / 1000 + 0.05 && (
+          <span className="tr-warn">A がつなぎの終わりより先に終わります（A OUT を − に）</span>
+        )}
+        <span className="dim">波形を左右にドラッグで位置 · 線の上をクリックで点を追加 · ドラッグで移動 · 右クリックで削除 · Alt で吸着なし · 目盛りの ■ で長さ</span>
       </div>
+    </div>
+  )
+}
+
+/** A の抜け始めのずれ（合計の拍）を書く。古い shiftBars は拍に直して shiftBeats にまとめる */
+function withOutShift(d: EditDraft, beats: number): EditDraft {
+  const { shiftBars: _b, shiftBeats: _s, ...rest } = d.choice
+  const v = roundBeats(beats)
+  return { ...d, choice: v ? { ...rest, shiftBeats: v } : rest }
+}
+/** B の入りのずれ（拍）を書く */
+function withInOffset(d: EditDraft, beats: number): EditDraft {
+  const { inOffsetBeats: _i, ...rest } = d.choice
+  const v = roundBeats(Math.max(-64, Math.min(2048, beats)))
+  return { ...d, choice: v ? { ...rest, inOffsetBeats: v } : rest }
+}
+
+/** 位置のずれ（拍）：− / + ボタンと値、0 に戻す */
+function PosControl(props: { deck: 'a' | 'b'; label: string; title: string; value: number; step: number; disabled?: boolean; onChange: (v: number) => void }) {
+  const { value, step, disabled, onChange } = props
+  return (
+    <div className="tr-group" title={props.title}>
+      <span className={`tr-deck tr-deck--${props.deck}`}>{props.deck.toUpperCase()}</span>
+      <span className="label">{props.label}</span>
+      <button className="btn btn--small" disabled={disabled} onClick={() => onChange(value - step)} title={`${fmt(step)} 拍 前へ`}>
+        −
+      </button>
+      <span className="mono tr-num">{`${value > 0 ? '+' : ''}${fmt(value)} BEAT`}</span>
+      <button className="btn btn--small" disabled={disabled} onClick={() => onChange(value + step)} title={`${fmt(step)} 拍 後ろへ`}>
+        +
+      </button>
+      <button className="btn btn--small" disabled={disabled || value === 0} onClick={() => onChange(0)} title="既定の位置に戻す">
+        0
+      </button>
     </div>
   )
 }
@@ -356,15 +406,27 @@ function formatTime(sec: number): string {
 
 // ---- 編集エリア（キャンバス） ----
 
+/** 左の見出しの幅 */
+const LABEL_W = 112
 const RULER = 24
-const PANEL = 160
-const GAP = 12
-const PAD = 14
-const HEIGHT = RULER + PANEL * 2 + GAP
+const WAVE_H = 96
+const WAVE_GAP = 4
+/** 波形と線の行のあいだ */
+const SECTION_GAP = 14
+/** 線の行：A と B の2段 */
+const SUB_H = 40
+const ROW_GAP = 6
+const SUB_PAD = 5
+const WAVES_BOTTOM = RULER + WAVE_H * 2 + WAVE_GAP
+const LANES_TOP = WAVES_BOTTOM + SECTION_GAP
+const HEIGHT = LANES_TOP + LANE_ORDER.length * (SUB_H * 2 + ROW_GAP)
 
 const sideColor = (side: Side): string => (side === 'out' ? DECK_COLORS.A.mid : DECK_COLORS.B.mid)
+const SIDES: Side[] = ['out', 'in']
 
-function LaneCanvas(props: {
+type Zone = { kind: 'ruler' } | { kind: 'wave'; side: Side } | { kind: 'lane'; side: Side; lane: LaneName } | null
+
+interface CanvasProps {
   from: Track
   to: Track
   outGrid: BeatGrid | null
@@ -374,23 +436,31 @@ function LaneCanvas(props: {
   layout: MixLayout
   draft: EditDraft
   bpb: number
-}) {
+}
+
+function EditCanvas(props: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const p = useRef(props)
   p.current = props
   /** ドラッグ中のもの */
   const drag = useRef<
     | { kind: 'point'; side: Side; lane: LaneName; index: number; before: EditDraft; moved: boolean }
-    | { kind: 'start' | 'end'; x0: number; before: EditDraft; bars: number }
+    | { kind: 'end'; x0: number; before: EditDraft; bars: number }
+    | { kind: 'slide'; side: Side; x0: number; before: EditDraft; beats: number }
     | null
   >(null)
   const hover = useRef<{ x: number; y: number; alt: boolean } | null>(null)
 
-  // 表示する拍の範囲：つなぎの 2 小節前から 2 小節後まで（重ねないつなぎは前後 4 小節）
+  // 表示する拍の範囲：つなぎの 2 小節前から 2 小節後まで（重ねないつなぎは前後 4 小節）。
+  // 長さのつまみをドラッグしている間は範囲を止めておく（つまみがマウスについてくるように）
+  const viewRef = useRef<{ b0: number; b1: number } | null>(null)
   const view = (): { b0: number; b1: number; overlapBeats: number } => {
     const { draft, bpb } = p.current
     const overlapBeats = draft.spec.overlapBars * bpb
-    return overlapBeats > 0 ? { b0: -2 * bpb, b1: overlapBeats + 2 * bpb, overlapBeats } : { b0: -4 * bpb, b1: 4 * bpb, overlapBeats: 0 }
+    if (drag.current?.kind === 'end' && viewRef.current) return { ...viewRef.current, overlapBeats }
+    const v = overlapBeats > 0 ? { b0: -2 * bpb, b1: overlapBeats + 2 * bpb } : { b0: -4 * bpb, b1: 4 * bpb }
+    viewRef.current = v
+    return { ...v, overlapBeats }
   }
 
   useEffect(() => {
@@ -408,21 +478,35 @@ function LaneCanvas(props: {
   /** 画面座標（CSS px）の変換 */
   const geo = (canvas: HTMLCanvasElement) => {
     const w = canvas.clientWidth
+    const plotW = Math.max(1, w - LABEL_W)
     const { b0, b1, overlapBeats } = view()
-    const xOf = (beat: number): number => ((beat - b0) / (b1 - b0)) * w
-    const beatOf = (x: number): number => b0 + (x / w) * (b1 - b0)
-    const top = (side: Side): number => (side === 'out' ? RULER : RULER + PANEL + GAP)
+    const xOf = (beat: number): number => LABEL_W + ((beat - b0) / (b1 - b0)) * plotW
+    const beatOf = (x: number): number => b0 + ((x - LABEL_W) / plotW) * (b1 - b0)
+    const waveTop = (side: Side): number => (side === 'out' ? RULER : RULER + WAVE_H + WAVE_GAP)
+    const subTop = (lane: LaneName, side: Side): number =>
+      LANES_TOP + LANE_ORDER.indexOf(lane) * (SUB_H * 2 + ROW_GAP) + (side === 'out' ? 0 : SUB_H)
     const yOf = (side: Side, lane: LaneName, v: number): number => {
       const L = LANES[lane]
-      return top(side) + PAD + (1 - (v - L.min) / (L.max - L.min)) * (PANEL - 2 * PAD)
+      return subTop(lane, side) + SUB_PAD + (1 - (v - L.min) / (L.max - L.min)) * (SUB_H - 2 * SUB_PAD)
     }
     const valueOf = (side: Side, lane: LaneName, y: number): number => {
       const L = LANES[lane]
-      return L.min + (1 - (y - top(side) - PAD) / (PANEL - 2 * PAD)) * (L.max - L.min)
+      return L.min + (1 - (y - subTop(lane, side) - SUB_PAD) / (SUB_H - 2 * SUB_PAD)) * (L.max - L.min)
     }
-    const sideAt = (y: number): Side | null => (y >= RULER && y < RULER + PANEL ? 'out' : y >= RULER + PANEL + GAP && y < HEIGHT ? 'in' : null)
-    return { w, b0, b1, overlapBeats, xOf, beatOf, top, yOf, valueOf, sideAt }
+    const zoneAt = (x: number, y: number): Zone => {
+      if (y < RULER) return { kind: 'ruler' }
+      if (x < LABEL_W) return null
+      if (y < RULER + WAVE_H) return { kind: 'wave', side: 'out' }
+      if (y >= RULER + WAVE_H + WAVE_GAP && y < WAVES_BOTTOM) return { kind: 'wave', side: 'in' }
+      if (y < LANES_TOP) return null
+      const i = Math.floor((y - LANES_TOP) / (SUB_H * 2 + ROW_GAP))
+      const inRow = y - LANES_TOP - i * (SUB_H * 2 + ROW_GAP)
+      if (i < 0 || i >= LANE_ORDER.length || inRow >= SUB_H * 2) return null
+      return { kind: 'lane', lane: LANE_ORDER[i], side: inRow < SUB_H ? 'out' : 'in' }
+    }
+    return { w, plotW, b0, b1, overlapBeats, xOf, beatOf, waveTop, subTop, yOf, valueOf, zoneAt }
   }
+  type Geo = ReturnType<typeof geo>
 
   function draw(canvas: HTMLCanvasElement, g: CanvasRenderingContext2D): void {
     const dpr = window.devicePixelRatio || 1
@@ -436,9 +520,11 @@ function LaneCanvas(props: {
     const P = p.current
     const st = useTransitionEdit.getState()
     const G = geo(canvas)
-    const { w, xOf, beatOf, top, yOf } = G
+    const { w, xOf, waveTop, subTop } = G
     const bpb = P.bpb
     g.clearRect(0, 0, w, HEIGHT)
+    g.font = '11px "IBM Plex Mono", monospace'
+    g.textBaseline = 'middle'
 
     // 目盛りの帯
     g.fillStyle = '#f5f5f2'
@@ -446,25 +532,27 @@ function LaneCanvas(props: {
     g.fillStyle = '#111111'
     g.fillRect(0, RULER - 1, w, 1)
 
-    for (const side of ['out', 'in'] as Side[]) {
-      const y0 = top(side)
+    // 行の背景（波形2本と、線の行）
+    const rows: { y: number; h: number; side: Side }[] = [
+      { y: waveTop('out'), h: WAVE_H, side: 'out' },
+      { y: waveTop('in'), h: WAVE_H, side: 'in' },
+    ]
+    for (const lane of LANE_ORDER) for (const side of SIDES) rows.push({ y: subTop(lane, side), h: SUB_H, side })
+    for (const r of rows) {
       g.fillStyle = '#ffffff'
-      g.fillRect(0, y0, w, PANEL)
-      // つなぎの区間を薄く色づける
+      g.fillRect(LABEL_W, r.y, w - LABEL_W, r.h)
       if (G.overlapBeats > 0) {
-        g.fillStyle = side === 'out' ? 'rgba(61,107,224,0.05)' : 'rgba(229,96,47,0.05)'
-        g.fillRect(xOf(0), y0, xOf(G.overlapBeats) - xOf(0), PANEL)
+        g.fillStyle = r.side === 'out' ? 'rgba(61,107,224,0.05)' : 'rgba(229,96,47,0.05)'
+        g.fillRect(xOf(0), r.y, xOf(G.overlapBeats) - xOf(0), r.h)
       }
     }
 
     // 拍・小節の線と小節番号
-    g.font = '11px "IBM Plex Mono", monospace'
-    g.textBaseline = 'middle'
     for (let b = Math.ceil(G.b0); b <= G.b1; b++) {
       const x = Math.round(xOf(b)) + 0.5
       const isBar = ((b % bpb) + bpb) % bpb === 0
       g.fillStyle = isBar ? 'rgba(17,17,17,0.35)' : 'rgba(17,17,17,0.09)'
-      for (const side of ['out', 'in'] as Side[]) g.fillRect(x - 0.5, top(side), 1, PANEL)
+      for (const r of rows) g.fillRect(x - 0.5, r.y, 1, r.h)
       if (isBar) {
         const bar = Math.floor(b / bpb)
         g.fillStyle = '#111111'
@@ -473,102 +561,159 @@ function LaneCanvas(props: {
       }
     }
 
-    // 波形（拍でそろえる）
+    // 波形（拍でそろえる。音量の線で振れ幅を変える）
     const loopBeats = (P.draft.spec.overlapBars > 0 ? (P.draft.choice.loopBars ?? P.draft.spec.loopBars) : 0) * bpb
-    drawWave(g, G, 'out', P.outWave, P.from.durationMs / 1000, (b) =>
+    const vol = (side: Side) => (b: number): number =>
+      G.overlapBeats > 0 && b >= 0 && b <= G.overlapBeats ? laneValueAt(P.draft.spec[side].volume, b, 1) : 1
+    drawWave(g, G, 'out', P.outWave, P.from.durationMs / 1000, vol('out'), (b) =>
       secAtMixBeat(P.outGrid, P.layout.outBeat0, P.layout.startSec, P.layout.secPerBeat, loopBeats > 0 && b >= loopBeats ? b % loopBeats : b),
     )
-    // ループの区間の印（くり返す区間の頭ごとに点線）
+    drawWave(g, G, 'in', P.inWave, P.to.durationMs / 1000, vol('in'), (b) =>
+      secAtMixBeat(P.inGrid, P.layout.inBeat0, P.layout.inStartSec, P.layout.secPerBeat, b),
+    )
     if (loopBeats > 0) {
       g.strokeStyle = DECK_COLORS.A.mid
       g.setLineDash([3, 3])
       for (let b = 0; b <= G.overlapBeats; b += loopBeats) {
         const x = Math.round(xOf(b)) + 0.5
         g.beginPath()
-        g.moveTo(x, top('out'))
-        g.lineTo(x, top('out') + PANEL)
+        g.moveTo(x, waveTop('out'))
+        g.lineTo(x, waveTop('out') + WAVE_H)
         g.stroke()
       }
       g.setLineDash([])
       g.fillStyle = DECK_COLORS.A.mid
-      g.fillText(`LOOP ${loopBeats / bpb} BAR`, xOf(0) + 6, top('out') + PANEL - 10)
+      g.fillText(`LOOP ${loopBeats / bpb} BAR`, xOf(0) + 6, waveTop('out') + WAVE_H - 10)
     }
-    drawWave(g, G, 'in', P.inWave, P.to.durationMs / 1000, (b) =>
-      b < 0 ? -1 : secAtMixBeat(P.inGrid, P.layout.inBeat0, P.layout.inStartSec, P.layout.secPerBeat, b),
-    )
 
-    // 開始・終わりの線と目盛りのつまみ
+    // 見出しの列
+    g.fillStyle = '#f5f5f2'
+    g.fillRect(0, RULER, LABEL_W, HEIGHT - RULER)
+    g.fillStyle = '#111111'
+    g.fillRect(LABEL_W - 1, RULER, 1, HEIGHT - RULER)
+    for (const side of SIDES) {
+      const y = waveTop(side) + 14
+      g.fillStyle = sideColor(side)
+      g.fillRect(8, y - 7, 14, 14)
+      g.fillStyle = '#ffffff'
+      g.fillText(side === 'out' ? 'A' : 'B', 11, y)
+      g.fillStyle = '#111111'
+      g.fillText(side === 'out' ? 'OUT' : 'IN', 28, y)
+      g.fillStyle = '#9a9a96'
+      g.fillText('⇆ DRAG', 28, y + 16)
+    }
+    g.fillStyle = '#111111'
+    g.fillRect(0, LANES_TOP - SECTION_GAP / 2, w, 1)
+    for (const lane of LANE_ORDER) {
+      const t = LANE_TITLE[lane]
+      const yA = subTop(lane, 'out')
+      const yB = subTop(lane, 'in')
+      g.fillStyle = '#111111'
+      g.font = '600 11px "IBM Plex Mono", monospace'
+      g.fillText(t.name, 8, yA + 12)
+      g.font = '11px "IBM Plex Mono", monospace'
+      g.fillStyle = '#9a9a96'
+      g.fillText(`${t.hi} / ${t.lo}`, 8, yB + SUB_H - 12)
+      for (const side of SIDES) {
+        const y = subTop(lane, side)
+        g.fillStyle = sideColor(side)
+        g.fillRect(LABEL_W - 16, y + 4, 10, SUB_H - 8)
+      }
+      // A と B のあいだの細線、行の下の線
+      g.fillStyle = 'rgba(17,17,17,0.12)'
+      g.fillRect(LABEL_W, yB, w - LABEL_W, 1)
+      g.fillStyle = 'rgba(17,17,17,0.35)'
+      g.fillRect(0, yB + SUB_H, w, 1)
+    }
+
+    // 開始・終わりの線と目盛りの印（終わりのつまみで長さ）
     const marks = G.overlapBeats > 0 ? [0, G.overlapBeats] : [0]
     for (const b of marks) {
       const x = Math.round(xOf(b))
       g.fillStyle = '#111111'
       g.fillRect(x - 1, RULER, 2, HEIGHT - RULER)
-      g.fillRect(x - 5, 2, 10, 10)
+      if (b > 0) g.fillRect(x - 5, 2, 10, 10)
+      else {
+        // 開始は ▼ の印だけ（位置は波形のドラッグで動かす）
+        g.beginPath()
+        g.moveTo(x - 5, 3)
+        g.lineTo(x + 5, 3)
+        g.lineTo(x, 12)
+        g.closePath()
+        g.fill()
+      }
     }
 
-    // 線（編集中の線を強調、ほかの線は薄く）
-    for (const side of ['out', 'in'] as Side[]) {
-      const lanes = P.draft.spec[side]
+    // 線
+    if (G.overlapBeats > 0) {
       for (const lane of LANE_ORDER) {
-        const active = side === st.side && lane === st.lane
-        const pts = lanes[lane]
-        if (!active && !pts?.length) continue
-        const neutral = LANES[lane].neutral
-        g.beginPath()
-        const xa = Math.max(0, xOf(0))
-        const xb = Math.min(w, xOf(Math.max(G.overlapBeats, 0)))
-        if (G.overlapBeats > 0) {
+        for (const side of SIDES) {
+          const pts = P.draft.spec[side][lane]
+          const neutral = LANES[lane].neutral
+          // 何もかからない値の目安
+          const ny = Math.round(G.yOf(side, lane, neutral)) + 0.5
+          g.strokeStyle = 'rgba(17,17,17,0.15)'
+          g.setLineDash([2, 3])
+          g.beginPath()
+          g.moveTo(LABEL_W, ny)
+          g.lineTo(w, ny)
+          g.stroke()
+          g.setLineDash([])
+          g.beginPath()
+          const xa = Math.max(LABEL_W, xOf(0))
+          const xb = Math.min(w, xOf(G.overlapBeats))
           for (let x = xa; x <= xb; x += 1) {
-            const v = laneValueAt(pts, beatOf(x), neutral)
-            const y = yOf(side, lane, v)
+            const y = G.yOf(side, lane, laneValueAt(pts, G.beatOf(x), neutral))
             if (x === xa) g.moveTo(x, y)
             else g.lineTo(x, y)
           }
-        } else {
-          const y = yOf(side, lane, neutral)
-          g.moveTo(xa, y)
-          g.lineTo(xa + 1, y)
-        }
-        g.strokeStyle = active ? sideColor(side) : 'rgba(85,85,85,0.45)'
-        g.lineWidth = active ? 2 : 1
-        g.stroke()
-        if (active) {
+          g.strokeStyle = sideColor(side)
+          g.lineWidth = pts?.length ? 2 : 1
+          g.globalAlpha = pts?.length ? 1 : 0.5
+          g.stroke()
+          g.globalAlpha = 1
+          g.lineWidth = 1
           ;(pts ?? []).forEach((pt, i) => {
             const x = xOf(pt.beat)
-            const y = yOf(side, lane, pt.value)
+            const y = G.yOf(side, lane, pt.value)
             const sel = st.selected && st.selected.side === side && st.selected.lane === lane && st.selected.index === i
             g.fillStyle = sel ? sideColor(side) : '#ffffff'
             g.strokeStyle = '#111111'
-            g.lineWidth = 1
             g.fillRect(x - 4, y - 4, 8, 8)
             g.strokeRect(x - 3.5, y - 3.5, 7, 7)
           })
-          // 線の名前
-          g.fillStyle = sideColor(side)
-          g.fillText(`${side === 'out' ? 'A' : 'B'} · ${LANES[lane].label}`, 6, top(side) + 10)
         }
       }
+    } else {
+      g.fillStyle = '#9a9a96'
+      g.fillText('重ねないつなぎ（CUT・NONE）には線がありません。TYPE で重ねるつなぎを選ぶと編集できます', LABEL_W + 12, LANES_TOP + 16)
     }
 
     // 追加の案内（線の上にマウスがあるとき）
     const hv = hover.current
     if (hv && !drag.current && G.overlapBeats > 0) {
-      const side = G.sideAt(hv.y)
-      if (side && side === st.side) {
-        const add = addCandidate(G, side, hv.x, hv.y, hv.alt)
+      const z = G.zoneAt(hv.x, hv.y)
+      if (z?.kind === 'lane') {
+        const add = addCandidate(G, z.side, z.lane, hv.x, hv.y, hv.alt)
         if (add) {
           const x = xOf(add.beat)
-          const y = yOf(side, st.lane, add.value)
-          g.strokeStyle = sideColor(side)
-          g.lineWidth = 1
+          const y = G.yOf(z.side, z.lane, add.value)
+          g.strokeStyle = sideColor(z.side)
           g.strokeRect(x - 3.5, y - 3.5, 7, 7)
           g.fillStyle = '#111111'
-          g.fillText('+ 追加', x + 8, y - 10)
+          g.fillText('+', x + 7, y - 7)
         }
       }
     }
 
-    // 試聴中の再生位置
+    // ドラッグ中の位置のずれ
+    const d = drag.current
+    if (d?.kind === 'slide') {
+      g.fillStyle = '#111111'
+      g.fillText(`${d.beats > 0 ? '+' : ''}${fmt(d.beats)} BEAT`, LABEL_W + 8, waveTop(d.side) + WAVE_H - 12)
+    }
+
+    // 再生位置（試聴中、またはこの2曲のどちらかを鳴らしているとき）
     const ph = playhead(P)
     if (ph !== null && ph >= G.b0 && ph <= G.b1) {
       const x = Math.round(xOf(ph))
@@ -578,17 +723,17 @@ function LaneCanvas(props: {
   }
 
   /** マウスの位置に点を足すなら、どこに足すか（線の近くにいるときだけ） */
-  function addCandidate(G: ReturnType<typeof geo>, side: Side, x: number, y: number, alt: boolean): { beat: number; value: number } | null {
+  function addCandidate(G: Geo, side: Side, lane: LaneName, x: number, y: number, alt: boolean): { beat: number; value: number } | null {
     const st = useTransitionEdit.getState()
     const P = p.current
-    const pts = P.draft.spec[side][st.lane]
+    const pts = P.draft.spec[side][lane]
     const raw = G.beatOf(x)
     if (raw < -0.01 || raw > G.overlapBeats + 0.01) return null
-    const lineY = G.yOf(side, st.lane, laneValueAt(pts, raw, LANES[st.lane].neutral))
+    const lineY = G.yOf(side, lane, laneValueAt(pts, raw, LANES[lane].neutral))
     if (Math.abs(lineY - y) > 8) return null
-    if (pts && hitPoint(pts, x, y, (b, v) => [G.xOf(b), G.yOf(side, st.lane, v)], 8) >= 0) return null
+    if (pts && hitPoint(pts, x, y, (b, v) => [G.xOf(b), G.yOf(side, lane, v)], 8) >= 0) return null
     const beat = Math.max(0, Math.min(G.overlapBeats, alt ? raw : snapBeat(raw, st.snap, P.bpb)))
-    return { beat, value: laneValueAt(pts, beat, LANES[st.lane].neutral) }
+    return { beat, value: laneValueAt(pts, beat, LANES[lane].neutral) }
   }
 
   const local = (e: React.PointerEvent | React.MouseEvent): { x: number; y: number } => {
@@ -601,19 +746,26 @@ function LaneCanvas(props: {
     const G = geo(canvas)
     const { x, y } = local(e)
     const P = p.current
-    // 目盛りのつまみ：開始（位置）・終わり（長さ）
-    if (y < RULER) {
-      const near = (b: number): boolean => Math.abs(G.xOf(b) - x) <= 8
-      if (G.overlapBeats > 0 && near(G.overlapBeats)) drag.current = { kind: 'end', x0: x, before: P.draft, bars: 0 }
-      else if (P.draft.choice.preset !== 'none' && near(0)) drag.current = { kind: 'start', x0: x, before: P.draft, bars: 0 }
-      if (drag.current) canvas.setPointerCapture(e.pointerId)
+    const z = G.zoneAt(x, y)
+    if (!z) return
+    // 目盛りの終わりのつまみ：長さ
+    if (z.kind === 'ruler') {
+      if (G.overlapBeats > 0 && Math.abs(G.xOf(G.overlapBeats) - x) <= 8) {
+        drag.current = { kind: 'end', x0: x, before: P.draft, bars: 0 }
+        canvas.setPointerCapture(e.pointerId)
+      }
       return
     }
-    const side = G.sideAt(y)
-    if (!side || G.overlapBeats <= 0) return
-    const st = useTransitionEdit.getState()
-    if (side !== st.side) useTransitionEdit.setState({ side, selected: null })
-    const lane = st.lane
+    // 波形：左右にドラッグして位置を動かす
+    if (z.kind === 'wave') {
+      if (e.button !== 0) return
+      if (z.side === 'out' && P.draft.choice.preset === 'none') return
+      drag.current = { kind: 'slide', side: z.side, x0: x, before: P.draft, beats: 0 }
+      canvas.setPointerCapture(e.pointerId)
+      return
+    }
+    if (G.overlapBeats <= 0) return
+    const { side, lane } = z
     const pts = P.draft.spec[side][lane] ?? []
     const hit = hitPoint(pts, x, y, (b, v) => [G.xOf(b), G.yOf(side, lane, v)], 8)
     if (hit >= 0) {
@@ -628,7 +780,7 @@ function LaneCanvas(props: {
       return
     }
     if (e.button !== 0) return
-    const add = addCandidate(G, side, x, y, e.altKey)
+    const add = addCandidate(G, side, lane, x, y, e.altKey)
     if (add) {
       // 足してそのままドラッグできる。足す・動かすを「元に戻す」の1歩にまとめる
       const r = addPoint(P.draft, side, lane, add.beat, add.value, P.bpb)
@@ -642,13 +794,26 @@ function LaneCanvas(props: {
   }
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const canvas = canvasRef.current!
     const { x, y } = local(e)
     hover.current = { x, y, alt: e.altKey }
-    const d = drag.current
-    if (!d) return
-    const G = geo(canvasRef.current!)
+    const G = geo(canvas)
     const P = p.current
+    const d = drag.current
+    if (!d) {
+      const z = G.zoneAt(x, y)
+      canvas.style.cursor =
+        z?.kind === 'wave' && !(z.side === 'out' && P.draft.choice.preset === 'none')
+          ? 'ew-resize'
+          : z?.kind === 'ruler' && G.overlapBeats > 0 && Math.abs(G.xOf(G.overlapBeats) - x) <= 8
+            ? 'ew-resize'
+            : z?.kind === 'lane'
+              ? 'crosshair'
+              : 'default'
+      return
+    }
     const st = useTransitionEdit.getState()
+    const beatsPerPx = (G.b1 - G.b0) / G.plotW
     if (d.kind === 'point') {
       const raw = G.beatOf(x)
       const beat = e.altKey ? raw : snapBeat(raw, st.snap, P.bpb)
@@ -659,21 +824,30 @@ function LaneCanvas(props: {
       useTransitionEdit.setState({ selected: { side: d.side, lane: d.lane, index: r.index } })
       return
     }
-    // つまみ：小節単位で動かす
-    const beatsPerPx = (G.b1 - G.b0) / G.w
+    if (d.kind === 'slide') {
+      // 波形を右へ動かす＝その曲の中身が遅れて聞こえる＝曲の中のもっと前の位置でつなぐ
+      const raw = (x - d.x0) * beatsPerPx
+      const stepB = e.altKey ? 0 : snapStep(st.snap, P.bpb)
+      const beats = roundBeats(stepB ? Math.round(raw / stepB) * stepB : raw)
+      if (beats === d.beats) return
+      d.beats = beats
+      const c = d.before.choice
+      commitDraft(
+        d.side === 'out' ? withOutShift(d.before, outShiftBeats(c, P.bpb) - beats) : withInOffset(d.before, (c.inOffsetBeats ?? 0) - beats),
+        false,
+      )
+      return
+    }
+    // 終わりのつまみ：小節単位で長さを変える（開始はそのまま）
     const bars = Math.round(((x - d.x0) * beatsPerPx) / P.bpb)
     if (bars === d.bars) return
     d.bars = bars
     const before = d.before
-    if (d.kind === 'start') {
-      commitDraft({ ...before, choice: { ...before.choice, shiftBars: (before.choice.shiftBars ?? 0) + bars } }, false)
-    } else {
-      // 終わりを動かす：開始はそのまま、長さを変える（開始が動かないよう、位置のずれも同じだけ足す）
-      const len = Math.max(1, Math.min(64, before.choice.lengthBars + bars))
-      const resized = setLength(before, len, P.bpb)
-      const delta = len - before.choice.lengthBars
-      commitDraft({ ...resized, choice: { ...resized.choice, shiftBars: (before.choice.shiftBars ?? 0) + delta } }, false)
-    }
+    const len = Math.max(1, Math.min(64, before.choice.lengthBars + bars))
+    const resized = setLength(before, len, P.bpb)
+    // 既定の開始は「終わり − 長さ」なので、長さを変えた分だけずらして開始を止めておく
+    const delta = (len - before.choice.lengthBars) * P.bpb
+    commitDraft(withOutShift(resized, outShiftBeats(before.choice, P.bpb) + delta), false)
   }
 
   const onPointerUp = (): void => {
@@ -682,7 +856,8 @@ function LaneCanvas(props: {
     if (!d) return
     const now = useTransitionEdit.getState().draft
     if (!now) return
-    if (d.kind === 'point' ? d.moved : d.bars !== 0) commitDraft(now, true, d.before)
+    const changed = d.kind === 'point' ? d.moved : d.kind === 'slide' ? d.beats !== 0 : d.bars !== 0
+    if (changed) commitDraft(now, true, d.before)
   }
 
   return (
@@ -703,23 +878,24 @@ function LaneCanvas(props: {
 /** 波形：拍 b の位置に、曲の中の secAt(b) 秒のあたりの音を描く（拍で並べるので、テンポが違っても拍がそろう） */
 function drawWave(
   g: CanvasRenderingContext2D,
-  G: { w: number; beatOf: (x: number) => number; top: (s: Side) => number; overlapBeats: number },
+  G: { w: number; beatOf: (x: number) => number; waveTop: (s: Side) => number; overlapBeats: number },
   side: Side,
   wave: WaveformData | null,
   durSec: number,
+  gainAt: (beat: number) => number,
   secAt: (beat: number) => number,
 ): void {
-  const y0 = G.top(side)
-  const mid = y0 + PANEL / 2
-  const amp = PANEL / 2 - 6
+  const y0 = G.waveTop(side)
+  const mid = y0 + WAVE_H / 2
+  const amp = WAVE_H / 2 - 6
   if (!wave) {
     g.fillStyle = '#9a9a96'
-    g.fillText('LOADING…', 8, mid)
+    g.fillText('LOADING…', LABEL_W + 8, mid)
     return
   }
   const colors = side === 'out' ? DECK_COLORS.A : DECK_COLORS.B
   const bins = wave.bins
-  for (let x = 0; x < G.w; x++) {
+  for (let x = LABEL_W; x < G.w; x++) {
     const b = G.beatOf(x)
     const s0 = secAt(b)
     const s1 = secAt(G.beatOf(x + 1))
@@ -738,20 +914,20 @@ function drawWave(
       if (wave.mid[i] > m) m = wave.mid[i]
       if (wave.core[i] > c) c = wave.core[i]
     }
-    g.globalAlpha = live ? 1 : 0.3
+    const k = live ? Math.max(0.04, gainAt(b)) : 1
+    g.globalAlpha = live ? 1 : 0.25
     g.fillStyle = colors.outer
-    g.fillRect(x, mid - o * amp, 1, o * amp * 2)
+    g.fillRect(x, mid - o * amp * k, 1, o * amp * 2 * k)
     g.fillStyle = colors.mid
-    g.fillRect(x, mid - m * amp, 1, m * amp * 2)
+    g.fillRect(x, mid - m * amp * k, 1, m * amp * 2 * k)
     g.fillStyle = colors.core
-    g.fillRect(x, mid - c * amp, 1, c * amp * 2)
+    g.fillRect(x, mid - c * amp * k, 1, c * amp * 2 * k)
   }
   g.globalAlpha = 1
 }
 
-/** 試聴中の再生位置（つなぎの拍位置）。試聴していなければ null */
+/** 再生位置（つなぎの拍位置）。この2曲のどちらも鳴っていなければ null */
 function playhead(P: { from: Track; to: Track; outGrid: BeatGrid | null; inGrid: BeatGrid | null; layout: MixLayout }): number | null {
-  if (!useTransitionEdit.getState().previewing) return null
   for (const id of ['A', 'B'] as const) {
     const d = player.decks[id]
     if (d.trackId === P.from.id && d.isRunning) {

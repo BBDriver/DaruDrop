@@ -23,6 +23,7 @@ import { useLibrary } from '../state/library'
 import { useDetailWaveform } from '../components/useDetailWaveform'
 import { player, playPlaylist, trackGrid, usePlayer } from '../state/player'
 import { formatMs } from '../util/format'
+import { TransportBar } from '../components/TransportBar'
 
 type Filter = 'all' | 'todo' | 'failed'
 
@@ -55,6 +56,7 @@ export function TracksScreen() {
 
   return (
     <div className="tracks">
+      <TransportBar />
       {sel ? <TrackEditor key={sel.id} track={sel} /> : <div className="empty">下の表から曲を選んでください。</div>}
 
       <section className="pl tracks__list">

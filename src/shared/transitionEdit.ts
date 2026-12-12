@@ -1,7 +1,7 @@
 // トランジション編集（F-13）の計算。点の追加・移動・削除、拍への吸着、編集用の下書きの作り方。
 // 画面から切り離した純粋な計算なので単体テストする
 import { barAtMs, beatAtMs, msAtBar, msAtBeat, type BeatGrid } from './beatgrid'
-import { FALLBACK_BPM, LANES, buildPreset, fitLengthBars, type AutomationPoint, type CurveType, type LaneName, type Lanes, type TransitionChoice, type TransitionSpec } from './transition'
+import { FALLBACK_BPM, LANES, buildPreset, fitLengthBars, outShiftBeats, type AutomationPoint, type CurveType, type LaneName, type Lanes, type TransitionChoice, type TransitionSpec } from './transition'
 
 /** 吸着の細かさ（拍）。0 は吸着なし。'bar' は 1 小節 */
 export type Snap = 'bar' | 1 | 0.5 | 0.25 | 0
@@ -175,20 +175,55 @@ export function mixLayout(
   }
   const secPerBar = secPerBeat * beatsPerBar
   const { preset, lengthBars } = fitLengthBars(choice.preset, choice.lengthBars, secPerBar, outDurSec, inDurSec)
-  let startSec = preset === 'none' ? outDurSec : outDurSec - (lengthBars - (choice.shiftBars ?? 0)) * secPerBar
-  if (outGrid && preset !== 'none') startSec = msAtBar(outGrid, barAtMs(outGrid, startSec * 1000).bar) / 1000
-  const inOffset = inGrid && preset !== 'none' ? Math.max(0, msAtBar(inGrid, 0) / 1000) : 0
-  const inStartSec = inOffset < inDurSec - 1 ? inOffset : 0
+  const startSec = outStartSec(outGrid, outDurSec, preset, lengthBars, secPerBeat, beatsPerBar, outShiftBeats(choice, beatsPerBar))
+  // なし（曲の終わりで次の曲）は、ずらしていなければ曲の頭から
+  const inStartSec = preset === 'none' && !choice.inOffsetBeats ? 0 : inStartSecOf(inGrid, inDurSec, choice.inOffsetBeats ?? 0, secPerBeat)
   return {
     startSec,
     secPerBeat,
     beatsPerBar,
     outBeat0: outGrid ? beatAtMs(outGrid, startSec * 1000) : null,
     inStartSec,
-    inBeat0: inGrid ? Math.round(beatAtMs(inGrid, inStartSec * 1000)) : null,
+    inBeat0: inGrid ? beatAtMs(inGrid, inStartSec * 1000) : null,
     preset,
     lengthBars,
   }
+}
+
+/**
+ * 抜ける曲の、つなぎを始める位置（秒）。既定は「曲の終わり − 長さ」を含む小節の頭。
+ * そこから shiftBeats 拍ずらす（端数なら拍の途中から）。なしは曲の終わり
+ */
+export function outStartSec(
+  grid: BeatGrid | null,
+  durSec: number,
+  preset: TransitionChoice['preset'],
+  lengthBars: number,
+  secPerBeat: number,
+  beatsPerBar: number,
+  shiftBeats: number,
+): number {
+  if (preset === 'none') return durSec
+  const anchor = durSec - lengthBars * secPerBeat * beatsPerBar
+  let sec: number
+  if (grid) {
+    const barHead = msAtBar(grid, barAtMs(grid, Math.max(0, anchor) * 1000).bar)
+    sec = msAtBeat(grid, beatAtMs(grid, barHead) + shiftBeats) / 1000
+  } else sec = anchor + shiftBeats * secPerBeat
+  return Math.max(0, Math.min(durSec, sec))
+}
+
+/**
+ * 入る曲を鳴らし始める位置（秒）。最初の1拍目から offsetBeats 拍あと（負なら前）。
+ * 拍グリッドが無ければ曲の頭から、抜ける曲の拍の長さで数える。曲の終わり近くにはしない
+ */
+export function inStartSecOf(grid: BeatGrid | null, durSec: number, offsetBeats: number, secPerBeat: number): number {
+  let sec: number
+  if (grid) {
+    const first = Math.max(0, msAtBar(grid, 0))
+    sec = msAtBeat(grid, beatAtMs(grid, first) + offsetBeats) / 1000
+  } else sec = offsetBeats * secPerBeat
+  return Math.max(0, Math.min(Math.max(0, durSec - 1), sec))
 }
 
 /** つなぎの拍位置 → 曲の中の秒（拍グリッドに沿う。無ければ一定の速さ） */

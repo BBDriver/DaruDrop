@@ -50,6 +50,16 @@ export function presetLabel(id: PresetId): string {
   return PRESETS.find((p) => p.id === id)?.label ?? id
 }
 
+/** 画面に出す種類の名前。線を編集していれば CUSTOM */
+export function choiceLabel(c: Pick<TransitionChoice, 'preset' | 'custom'>): string {
+  return c.custom ? 'CUSTOM' : presetLabel(c.preset)
+}
+
+/** つなぎの開始を既定から何拍ずらすか（小節の分と拍の分の合計） */
+export function outShiftBeats(c: Pick<TransitionChoice, 'shiftBars' | 'shiftBeats'>, beatsPerBar: number): number {
+  return (c.shiftBars ?? 0) * beatsPerBar + (c.shiftBeats ?? 0)
+}
+
 /** つなぎの中身。2曲それぞれの線と、つなぎの長さ */
 export interface TransitionSpec {
   preset: PresetId
@@ -71,8 +81,12 @@ export interface TransitionChoice {
   lengthBars: number
   /** ビートマッチング（F-12）。省略は ON。テンポ差が上限を超える・拍子が違うときは ON でも自動で OFF */
   beatMatch?: boolean
-  /** つなぎの開始位置を、既定（抜ける曲の終わり − 長さ）から何小節ずらすか（負で早める） */
+  /** つなぎの開始位置を、既定（抜ける曲の終わり − 長さ）から何小節ずらすか（負で早める）。オートトランジションが使う */
   shiftBars?: number
+  /** さらに何拍ずらすか（端数あり＝拍に吸着しない位置）。編集画面はこちらに書く。合計は outShiftBeats */
+  shiftBeats?: number
+  /** 入る曲をどこから鳴らすか：最初の1拍目から何拍あと（負で1拍目より前から。端数あり） */
+  inOffsetBeats?: number
   /** ループの小節数（省略はプリセットの値） */
   loopBars?: number
   /** 編集した線（F-13）。あればプリセットの線の代わりに使う */
@@ -95,6 +109,12 @@ export function sanitizeChoice(c: unknown): TransitionChoice | null {
   if (typeof o.beatMatch === 'boolean') out.beatMatch = o.beatMatch
   if (typeof o.loopBars === 'number' && (LOOP_BARS as readonly number[]).includes(o.loopBars)) out.loopBars = o.loopBars
   if (typeof o.shiftBars === 'number' && Number.isFinite(o.shiftBars)) out.shiftBars = Math.max(-64, Math.min(64, Math.round(o.shiftBars)))
+  const beats = (v: unknown, lo: number, hi: number): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) && v !== 0 ? Math.max(lo, Math.min(hi, Math.round(v * 1000) / 1000)) : undefined
+  const sb = beats(o.shiftBeats, -256, 256)
+  if (sb !== undefined) out.shiftBeats = sb
+  const ib = beats(o.inOffsetBeats, -64, 2048)
+  if (ib !== undefined) out.inOffsetBeats = ib
   const cu = o.custom as Record<string, unknown> | undefined
   if (cu && typeof cu === 'object' && typeof cu.overlapBars === 'number') {
     const lanes = (v: unknown): Lanes => {

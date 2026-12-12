@@ -3,7 +3,8 @@ import { EQ_BANDS, FLAT_GAINS, headroomDb, solveFilterGains } from '@shared/eq'
 import { mediaUrl } from '@shared/ipc'
 import { barLoudness, overallRms } from '@shared/autoMix'
 import { beatMatchAllowed, buildTempoPlan, type TempoPlan } from '@shared/tempoPlan'
-import { buildPreset, FALLBACK_BPM, fitLengthBars, type PresetId, type TransitionChoice, type TransitionSpec } from '@shared/transition'
+import { buildPreset, FALLBACK_BPM, fitLengthBars, outShiftBeats, type PresetId, type TransitionChoice, type TransitionSpec } from '@shared/transition'
+import { inStartSecOf, outStartSec } from '@shared/transitionEdit'
 import type { TempoEngine } from '@shared/types'
 import { stretchBuffer } from './stretch/stretcher'
 import { Deck, type DeckId } from './Deck'
@@ -791,17 +792,14 @@ export class Player {
 
     const naturalEnd = cur.naturalEndCtxTime
     const overlaps = preset === 'fade' || preset === 'bassSwap'
-    // 重ねるつなぎは終わりの手前から、カットは「終わり − 長さ」の位置で、なしは曲の終わりで切り替える
-    let start = startAt ?? (preset === 'none' ? naturalEnd : naturalEnd - (lengthBars - (choice.shiftBars ?? 0)) * secPerBar)
-    if (grid && preset !== 'none') {
-      if (startAt !== undefined) {
-        // MIX NOW：次の拍の頭から
-        start = toCtx(nextBeatMs(grid, toPos(start) * 1000) / 1000)
-      } else {
-        // 予定の位置を含む小節の頭から
-        start = toCtx(msAtBar(grid, barAtMs(grid, toPos(start) * 1000).bar) / 1000)
-      }
-    }
+    // 重ねるつなぎは終わりの手前から、カットは「終わり − 長さ」の位置で、なしは曲の終わりで切り替える。
+    // 編集画面でずらした分（拍単位・端数あり）も足す（編集画面と同じ計算：outStartSec）
+    let start: number
+    if (startAt !== undefined) {
+      // MIX NOW：次の拍の頭から
+      start = grid && preset !== 'none' ? toCtx(nextBeatMs(grid, toPos(startAt) * 1000) / 1000) : startAt
+    } else if (preset === 'none') start = naturalEnd
+    else start = toCtx(outStartSec(grid, cur.duration, preset, lengthBars, secPerBeat, beatsPerBar, outShiftBeats(choice, beatsPerBar)))
     if (start < now + 0.05) {
       // 予定の開始を過ぎていた・今すぐ始める：次の拍の頭から、残りに入るよう縮める
       start = grid ? toCtx(nextBeatMs(grid, toPos(now + 0.05) * 1000) / 1000) : now + 0.05
@@ -811,9 +809,10 @@ export class Player {
         if (lengthBars > room) preset = 'cut'
       }
     }
-    // 入る曲は最初の1拍目から鳴らす（なしのときは曲の頭から）
+    // 入る曲は最初の1拍目から鳴らす（編集画面でずらしていればそこから。なしのときは曲の頭から）
     const inGrid = this.getTrackGrid(toId)
-    const inOffsetSec = inGrid && preset !== 'none' ? Math.max(0, msAtBar(inGrid, 0) / 1000) : 0
+    const inOffsetSec =
+      preset === 'none' && !choice.inOffsetBeats ? 0 : inStartSecOf(inGrid, toDurationSec, choice.inOffsetBeats ?? 0, secPerBeat)
     // 編集した線は、種類と長さが保存したときのままのときだけ使う（短い曲で縮めたときはプリセットに戻す）
     const custom = choice.custom && preset === choice.preset && lengthBars === choice.lengthBars ? choice.custom : null
     const base = buildPreset(preset, lengthBars, beatsPerBar)
@@ -840,7 +839,8 @@ export class Player {
       else {
         const matchBeats = spec.overlapBars * beatsPerBar
         const rampBeats = RAMP_BARS * inPos.beatsPerBar
-        const b0 = Math.round(beatAtMs(inGrid, inStart * 1000))
+        // 入る位置が拍の途中でも、そこから1拍ずつ数える（端数の拍）
+        const b0 = beatAtMs(inGrid, inStart * 1000)
         const times: number[] = []
         for (let k = 0; k <= matchBeats + rampBeats; k++) {
           const t = msAtBeat(inGrid, b0 + k) / 1000

@@ -12,7 +12,8 @@ import { useShaders } from '../state/shaders'
 import { REASON_LABEL, toggleAutoVj, useAutoVj } from '../state/autoVj'
 import { DECK_COLORS, Waveform } from '../components/Waveform'
 import { useLibrary } from '../state/library'
-import { player, playOrResume, toggleShuffle, usePlayer } from '../state/player'
+import { player, toggleShuffle, usePlayer } from '../state/player'
+import { TransportButtons } from '../components/TransportBar'
 import { formatMs, formatTime } from '../util/format'
 
 export function LiveScreen({
@@ -277,27 +278,13 @@ function usePosition(deck: DeckId, enabled: boolean): { position: number; durati
 }
 
 function Transport() {
-  const { status, shuffle, repeat, playlistId } = usePlayer()
+  const { shuffle, repeat, playlistId } = usePlayer()
   const volume = useLibrary((s) => s.settings.masterVolume)
   const updateSettings = useLibrary((s) => s.updateSettings)
-  const playing = status === 'playing'
 
   return (
     <div className="transport">
-      <div className="btn-group">
-        <button className="btn" onClick={() => void player.previous()} title="前の曲（3秒以上進んでいれば頭へ）">
-          ◀◀ PREV
-        </button>
-        <button className={`btn btn--play ${playing ? 'is-on' : ''}`} onClick={playOrResume}>
-          {playing ? '❚❚ PAUSE' : '▶ PLAY'}
-        </button>
-        <button className="btn" onClick={() => player.stop()} disabled={status === 'stopped'}>
-          ■ STOP
-        </button>
-        <button className="btn" onClick={() => void player.next()} disabled={!playlistId}>
-          NEXT ▶▶
-        </button>
-      </div>
+      <TransportButtons />
       <div className="btn-group">
         <button className={`btn ${shuffle ? 'is-on' : ''}`} onClick={toggleShuffle} disabled={!playlistId}>
           SHUFFLE
