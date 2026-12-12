@@ -43,7 +43,7 @@ interface LibraryState {
   /**
    * 曲の組のつなぎを一部だけ変える（今の値に重ねる）。種類か長さを変えたら、編集した線は捨ててプリセットの線に戻す
    */
-  updateTransition(fromId: string, toId: string, patch: Partial<TransitionChoice>): void
+  updateTransition(fromId: string, toId: string, patch: Partial<TransitionChoice>, base?: TransitionChoice): void
   clearError(): void
 }
 
@@ -58,13 +58,16 @@ export function resolveTransition(
   fromId: string,
   toId: string,
   state: Pick<LibraryState, 'transitions' | 'settings'> = useLibrary.getState(),
-): TransitionChoice & { saved: boolean } {
+): TransitionChoice & { saved: boolean; auto?: boolean } {
   const rec = state.transitions[transitionKey(fromId, toId)]
   if (rec) {
     const { fromId: _f, toId: _t, updatedAt: _u, ...choice } = rec
     return { ...choice, saved: true }
   }
-  return { preset: state.settings.mixDefaultPreset, lengthBars: state.settings.mixDefaultBars, saved: false }
+  const def = state.settings.mixDefaultPreset
+  // AUTO は再生側（player.ts）で曲を見て決める。ここでは仮の値
+  if (def === 'auto') return { preset: 'fade', lengthBars: state.settings.mixDefaultBars, saved: false, auto: true }
+  return { preset: def, lengthBars: state.settings.mixDefaultBars, saved: false }
 }
 
 const now = (): string => new Date().toISOString()
@@ -222,8 +225,10 @@ export const useLibrary = create<LibraryState>((set, get) => {
       }
     },
 
-    updateTransition(fromId, toId, patch) {
-      const { saved: _s, ...cur } = resolveTransition(fromId, toId, get())
+    updateTransition(fromId, toId, patch, base) {
+      // base：画面に出ている今の値（AUTO で選んだものなど）。無ければ保存した値か既定
+      const { saved: _s, auto: _a, ...fallback } = resolveTransition(fromId, toId, get())
+      const cur: TransitionChoice = base ?? fallback
       const next: TransitionChoice = { ...cur, ...patch }
       if ((patch.preset !== undefined && patch.preset !== cur.preset) || (patch.lengthBars !== undefined && patch.lengthBars !== cur.lengthBars)) {
         if (!('custom' in patch)) delete next.custom

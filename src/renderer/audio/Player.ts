@@ -1,5 +1,6 @@
 import { barAtMs, beatAtMs, msAtBar, msAtBeat, nextBeatMs, type BeatGrid } from '@shared/beatgrid'
 import { mediaUrl } from '@shared/ipc'
+import { barLoudness, overallRms } from '@shared/autoMix'
 import { beatMatchAllowed, buildTempoPlan, type TempoPlan } from '@shared/tempoPlan'
 import { buildPreset, FALLBACK_BPM, fitLengthBars, type PresetId, type TransitionChoice, type TransitionSpec } from '@shared/transition'
 import type { TempoEngine } from '@shared/types'
@@ -49,6 +50,7 @@ export interface MixInfo {
   /** デッキに予約済みか（false はまだ計画だけ） */
   scheduled: boolean
   beatMatch: BeatMatchInfo
+  autoReason: string | null
 }
 
 /** ビートマッチングの状態（画面に出す） */
@@ -80,7 +82,7 @@ export interface BeatInfo {
 }
 
 /** 曲の組ごとに、どのつなぎ方を使うか（保存した設定か既定値） */
-export type TransitionResolver = (fromId: string, toId: string) => TransitionChoice
+export type TransitionResolver = (fromId: string, toId: string) => TransitionChoice & { autoReason?: string }
 
 interface MixPlan {
   fromId: string
@@ -92,6 +94,8 @@ interface MixPlan {
   endCtx: number
   /** 入る曲をどの位置（秒）から鳴らすか。拍グリッドがあれば最初の1拍目 */
   inOffsetSec: number
+  /** オートトランジションで選んだ理由（AUTO でなければ null） */
+  autoReason: string | null
   /** ビートマッチングで入る曲を伸縮する計画（しないなら null） */
   tempoPlan: TempoPlan | null
   /** 伸縮の結果を使い回すための鍵 */
@@ -398,6 +402,33 @@ export class Player {
     osc.start(when)
     osc.stop(when + 0.06)
   }
+
+  /**
+   * オートトランジション用：曲の頭（最初の1拍目から 16 小節）と終わり（最後の 16 小節）の、小節ごとの音の大きさ。
+   * 音を読み込み済みの曲だけ（まだなら null）。曲と拍グリッドごとに覚えておく
+   */
+  loudnessProfile(trackId: string): { head: number[]; tail: number[] } | null {
+    const buf = this.readyBuffer(trackId)
+    const grid = this.getTrackGrid(trackId)
+    if (!buf || !grid) return null
+    const have = this.loudness.get(trackId)
+    if (have && have.grid === grid) return have.value
+    const x = buf.getChannelData(0)
+    const rms = overallRms(x)
+    const bars = (from: number, n: number): number[] => {
+      const t: number[] = []
+      for (let k = 0; k <= n; k++) t.push(msAtBar(grid, from + k) / 1000)
+      return t
+    }
+    const last = barAtMs(grid, buf.duration * 1000).bar
+    const head = barLoudness(x, buf.sampleRate, bars(0, 16), rms)
+    const tail = barLoudness(x, buf.sampleRate, bars(Math.max(0, last - 16), Math.min(16, last)), rms)
+    const value = { head, tail }
+    this.loudness.set(trackId, { grid, value })
+    while (this.loudness.size > 8) this.loudness.delete(this.loudness.keys().next().value!)
+    return value
+  }
+  private loudness = new Map<string, { grid: BeatGrid; value: { head: number[]; tail: number[] } }>()
 
   getWaveform(trackId: string | null): WaveformData | null {
     return trackId ? (this.waveforms.get(trackId) ?? null) : null
@@ -809,6 +840,7 @@ export class Player {
       startCtx: start,
       endCtx: start + spec.overlapBars * secPerBar,
       inOffsetSec: inStart,
+      autoReason: choice.autoReason ?? null,
       tempoPlan,
       stretchKey,
       beatMatch,
@@ -889,6 +921,7 @@ export class Player {
       secPerBar: p.secPerBar,
       scheduled,
       beatMatch: p.beatMatch,
+      autoReason: p.autoReason,
     }
   }
 

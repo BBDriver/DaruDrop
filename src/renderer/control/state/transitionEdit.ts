@@ -3,8 +3,8 @@ import { create } from 'zustand'
 import { barAtMs } from '@shared/beatgrid'
 import type { LaneName } from '@shared/transition'
 import { draftFrom, type EditDraft, type Side, type Snap } from '@shared/transitionEdit'
-import { resolveTransition, useLibrary } from './library'
-import { player, setTransitionOverride, trackGrid } from './player'
+import { useLibrary } from './library'
+import { player, resolvePair, setTransitionOverride, trackGrid } from './player'
 import { useUi } from './ui'
 
 interface EditState {
@@ -50,7 +50,7 @@ export function outBeatsPerBar(fromId: string | null): number {
 /** 曲の組を開く（保存した設定か既定から下書きを作る） */
 export function openTransition(fromId: string, toId: string, show = true): void {
   stopPreview()
-  const { saved: _s, ...choice } = resolveTransition(fromId, toId)
+  const { saved: _s, autoReason: _a, ...choice } = resolvePair(fromId, toId)
   const draft = draftFrom(choice, outBeatsPerBar(fromId))
   useTransitionEdit.setState({ fromId, toId, draft, saved: draft, past: [], future: [], selected: null })
   if (show) useUi.getState().setScreen('TRANSITION')

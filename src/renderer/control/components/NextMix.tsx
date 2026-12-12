@@ -1,19 +1,29 @@
 import { useEffect, useState } from 'react'
-import { LENGTH_BARS, PRESETS, presetLabel, type PresetId } from '@shared/transition'
+import { LENGTH_BARS, PRESETS, presetLabel, type PresetId, type TransitionChoice } from '@shared/transition'
 import type { MixInfo } from '../../audio/Player'
-import { resolveTransition, useLibrary } from '../state/library'
-import { player, usePlayer } from '../state/player'
+import { useLibrary } from '../state/library'
+import { player, resolvePair, usePlayer } from '../state/player'
 import { openTransition } from '../state/transitionEdit'
 import { Panel } from './Frame'
 
 const CELLS = 16
 
 /** 曲の組のつなぎ方（保存した設定か既定）を読む */
+/** 曲の組のつなぎ方（保存した設定・既定・AUTO で選んだもの）。保存や設定、曲の情報が変わったら読み直す */
 function useMixChoice(fromId: string | null, toId: string | null) {
-  const transitions = useLibrary((s) => s.transitions)
-  const settings = useLibrary((s) => s.settings)
+  useLibrary((s) => s.transitions)
+  useLibrary((s) => s.settings)
+  useLibrary((s) => s.tracks)
+  usePlayer((s) => s.nextTrackId)
   if (!fromId || !toId) return null
-  return resolveTransition(fromId, toId, { transitions, settings })
+  return resolvePair(fromId, toId)
+}
+
+/** 画面の値（saved・autoReason を除いたつなぎ方） */
+function baseOf(c: ReturnType<typeof resolvePair> | null): TransitionChoice | undefined {
+  if (!c) return undefined
+  const { saved: _s, autoReason: _a, ...rest } = c
+  return rest
 }
 
 /** 次のつなぎの予定と今の時刻（10回/秒で読み直す） */
@@ -39,7 +49,7 @@ export function NextMixPanel() {
   const { mix, now } = useNextMix()
 
   const set = (preset: PresetId, lengthBars: number): void => {
-    if (fromId && toId) updateTransition(fromId, toId, { preset, lengthBars })
+    if (fromId && toId) updateTransition(fromId, toId, { preset, lengthBars }, baseOf(choice))
   }
 
   const mixing = !!mix && mix.scheduled && now >= mix.startCtx
@@ -53,8 +63,11 @@ export function NextMixPanel() {
       label="NEXT MIX"
       right={
         choice ? (
-          <span className={`tag ${choice.saved ? '' : 'tag--off'}`} title={choice.saved ? 'この曲の組に保存したつなぎ' : 'SETTINGS の既定のつなぎ'}>
-            {choice.saved ? 'SAVED' : 'DEFAULT'}
+          <span
+            className={`tag ${choice.saved ? '' : 'tag--off'}`}
+            title={choice.saved ? 'この曲の組に保存したつなぎ' : (choice.autoReason ?? 'SETTINGS の既定のつなぎ')}
+          >
+            {choice.saved ? 'SAVED' : choice.autoReason ? 'AUTO' : 'DEFAULT'}
           </span>
         ) : null
       }
@@ -75,7 +88,7 @@ export function NextMixPanel() {
             className={`btn btn--small ${choice?.beatMatch !== false ? 'is-on' : ''}`}
             disabled={!canEdit}
             title="この曲の組でビートマッチングするか"
-            onClick={() => fromId && toId && updateTransition(fromId, toId, { beatMatch: choice?.beatMatch === false })}
+            onClick={() => fromId && toId && updateTransition(fromId, toId, { beatMatch: choice?.beatMatch === false }, baseOf(choice))}
           >
             BEAT MATCH
           </button>
@@ -215,10 +228,12 @@ export function MixSelect({ fromId, toId }: { fromId: string; toId: string }) {
         const v = e.target.value
         if (!v) return setTransition(fromId, toId, null)
         const [preset, bars] = v.split(':')
-        updateTransition(fromId, toId, { preset: preset as PresetId, lengthBars: Number(bars) })
+        updateTransition(fromId, toId, { preset: preset as PresetId, lengthBars: Number(bars) }, baseOf(choice))
       }}
     >
-      <option value="">{`DEF · ${label(defaults.mixDefaultPreset, defaults.mixDefaultBars)}`}</option>
+      <option value="">
+        {defaults.mixDefaultPreset === 'auto' ? `AUTO · ${label(choice.preset, choice.lengthBars)}` : `DEF · ${label(defaults.mixDefaultPreset, defaults.mixDefaultBars)}`}
+      </option>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}

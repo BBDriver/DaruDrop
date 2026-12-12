@@ -143,8 +143,9 @@ function MixSettings() {
         <select
           className="input"
           value={settings.mixDefaultPreset}
-          onChange={(e) => updateSettings({ mixDefaultPreset: e.target.value as PresetId })}
+          onChange={(e) => updateSettings({ mixDefaultPreset: e.target.value as PresetId | 'auto' })}
         >
+          <option value="auto">AUTO：2曲の BPM・キー・曲尾と曲頭の大きさから選ぶ</option>
           {PRESETS.map((p) => (
             <option key={p.id} value={p.id}>
               {`${p.label}：${p.note}`}
@@ -160,7 +161,7 @@ function MixSettings() {
             <button
               key={n}
               className={`btn ${bars === n ? 'is-on' : ''}`}
-              disabled={settings.mixDefaultPreset === 'none'}
+              disabled={settings.mixDefaultPreset === 'none' || settings.mixDefaultPreset === 'auto'}
               onClick={() => updateSettings({ mixDefaultBars: n })}
             >
               {n}

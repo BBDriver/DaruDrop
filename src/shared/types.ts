@@ -77,7 +77,8 @@ export interface Settings {
   showFps: boolean
   lastShaderId: string | null
   /** 曲の組ごとに設定していないつなぎで使うプリセット */
-  mixDefaultPreset: PresetId
+  /** 編集していないつなぎの種類。auto は曲に合わせて選ぶ（F-11） */
+  mixDefaultPreset: PresetId | 'auto'
   /** つなぎの既定の長さ（小節） */
   mixDefaultBars: number
   /** 音と映像のズレ補正（ms）。出力デバイスの遅延に足す。＋で映像を遅らせる */
@@ -102,7 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   renderScale: 1,
   showFps: true,
   lastShaderId: null,
-  mixDefaultPreset: 'fade',
+  mixDefaultPreset: 'auto',
   mixDefaultBars: 8,
   avOffsetMs: 0,
   beatLock: false,

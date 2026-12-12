@@ -4,6 +4,7 @@ import { wallMs, type BeatClock } from '@shared/beatClock'
 import type { TransitionChoice } from '@shared/transition'
 import type { Track } from '@shared/types'
 import { Player, type PlayerState } from '../../audio/Player'
+import { chooseAutoMix } from '@shared/autoMix'
 import { resolveTransition, useLibrary } from './library'
 
 /** アプリ全体で1つの再生エンジン */
@@ -24,7 +25,41 @@ let transitionOverride: { fromId: string; toId: string; choice: TransitionChoice
 player.resolveTransition = (fromId, toId) =>
   transitionOverride && transitionOverride.fromId === fromId && transitionOverride.toId === toId
     ? transitionOverride.choice
-    : resolveTransition(fromId, toId)
+    : resolvePair(fromId, toId)
+
+/**
+ * 曲の組のつなぎ方（保存した設定、SETTINGS の既定、AUTO なら曲を見て選ぶ）。
+ * AUTO の結果は、曲・設定・音の大きさが分かったかどうかで覚えておく（毎フレーム計算しない）
+ */
+const autoCache = new Map<string, TransitionChoice & { autoReason: string }>()
+export function resolvePair(fromId: string, toId: string): TransitionChoice & { saved: boolean; autoReason?: string } {
+  const r = resolveTransition(fromId, toId)
+  if (!r.auto) return r
+  const L = useLibrary.getState()
+  const a = L.tracks[fromId]
+  const b = L.tracks[toId]
+  const outP = player.loudnessProfile(fromId)
+  const inP = player.loudnessProfile(toId)
+  const maxPct = L.settings.beatMatchMaxPct
+  const key = [fromId, toId, a?.bpm, b?.bpm, a?.key ?? a?.detectedKey, b?.key ?? b?.detectedKey, !!outP, !!inP, maxPct].join('|')
+  let c = autoCache.get(key)
+  if (!c) {
+    const pick = chooseAutoMix({
+      outBpm: a?.bpm ?? null,
+      inBpm: b?.bpm ?? null,
+      outKey: a?.key ?? a?.detectedKey ?? null,
+      inKey: b?.key ?? b?.detectedKey ?? null,
+      outTail: outP?.tail ?? null,
+      inHead: inP?.head ?? null,
+      maxPct,
+    })
+    const { reason, ...choice } = pick
+    c = { ...choice, autoReason: reason }
+    autoCache.set(key, c)
+    while (autoCache.size > 64) autoCache.delete(autoCache.keys().next().value!)
+  }
+  return { ...c, saved: false }
+}
 
 /** 試聴用に、この曲の組のつなぎを下書きで置き換える（null で戻す）。まだ始まっていないつなぎは立て直す */
 export function setTransitionOverride(o: typeof transitionOverride): void {
