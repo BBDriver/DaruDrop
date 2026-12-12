@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { sanitizeGains } from '@shared/eq'
 import { resolveGrid, type BeatGrid } from '@shared/beatgrid'
 import { wallMs, type BeatClock } from '@shared/beatClock'
 import type { TransitionChoice } from '@shared/transition'
@@ -106,6 +107,16 @@ export function msUntilNextBar(): number | null {
   const ms = (beats * 60000) / b.bpm - DISPLAY_LEAD_SEC * 1000 + useLibrary.getState().settings.avOffsetMs
   return ms < 5 ? ms + (b.beatsPerBar * 60000) / b.bpm : ms
 }
+
+// イコライザ（起動時と、設定が変わったとき）
+const applyEq = (): void => {
+  const st = useLibrary.getState().settings
+  player.setEq(st.eqEnabled, sanitizeGains(st.eqGains))
+}
+applyEq()
+useLibrary.subscribe((s, prev) => {
+  if (s.settings.eqEnabled !== prev.settings.eqEnabled || s.settings.eqGains !== prev.settings.eqGains) applyEq()
+})
 
 // つなぎの設定や既定が変わったら、まだ始まっていないつなぎを立て直す
 useLibrary.subscribe((s, prev) => {

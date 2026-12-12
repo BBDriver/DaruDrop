@@ -1,4 +1,5 @@
 import { barAtMs, beatAtMs, msAtBar, msAtBeat, nextBeatMs, type BeatGrid } from '@shared/beatgrid'
+import { EQ_BANDS, FLAT_GAINS, headroomDb } from '@shared/eq'
 import { mediaUrl } from '@shared/ipc'
 import { barLoudness, overallRms } from '@shared/autoMix'
 import { beatMatchAllowed, buildTempoPlan, type TempoPlan } from '@shared/tempoPlan'
@@ -130,6 +131,9 @@ export class Player {
   readonly master: GainNode
   /** 2台のデッキを足し合わせた音（解析の入力） */
   readonly mixBus: GainNode
+  private readonly eqFilters: BiquadFilterNode[]
+  /** EQ で持ち上げた分だけ全体を下げる（音割れ防止） */
+  private readonly eqTrim: GainNode
   readonly decks: Record<DeckId, Deck>
   readonly analyzer: Analyzer
 
@@ -186,9 +190,25 @@ export class Player {
     this.ctx = new AudioContext({ latencyHint: 'playback' })
     // デッキ → ミックス → マスター音量 → 出力。解析はマスター音量の手前から取り、
     // 音量つまみを下げても映像の反応が変わらないようにする
+    // イコライザはミックスとマスター音量のあいだ（解析には入れない：EQ で映像の反応が変わらないように）
     this.mixBus = this.ctx.createGain()
     this.master = this.ctx.createGain()
-    this.mixBus.connect(this.master)
+    this.eqFilters = EQ_BANDS.map((b) => {
+      const f = this.ctx.createBiquadFilter()
+      f.type = b.type
+      f.frequency.value = b.freq
+      f.Q.value = b.q
+      f.gain.value = 0
+      return f
+    })
+    this.eqTrim = this.ctx.createGain()
+    let node: AudioNode = this.mixBus
+    for (const f of this.eqFilters) {
+      node.connect(f)
+      node = f
+    }
+    node.connect(this.eqTrim)
+    this.eqTrim.connect(this.master)
     this.master.connect(this.ctx.destination)
     this.decks = {
       A: new Deck('A', this.ctx, this.mixBus),
@@ -619,6 +639,14 @@ export class Player {
   /** 今つなぎの途中か（予約だけで始まっていなければ false） */
   get isMixing(): boolean {
     return !!this.mix && this.ctx.currentTime >= this.mix.startCtx
+  }
+
+  /** イコライザ（enabled が false なら全部 0dB）。値は 50ms ほどかけて動かし、プツッと鳴らないようにする */
+  setEq(enabled: boolean, gains: number[]): void {
+    const g = enabled ? gains : FLAT_GAINS
+    const t = this.ctx.currentTime
+    this.eqFilters.forEach((f, i) => f.gain.setTargetAtTime(g[i] ?? 0, t, 0.015))
+    this.eqTrim.gain.setTargetAtTime(Math.pow(10, headroomDb(g, this.ctx.sampleRate) / 20), t, 0.015)
   }
 
   setVolume(v: number): void {

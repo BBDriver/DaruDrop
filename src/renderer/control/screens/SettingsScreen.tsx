@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from 'react'
 import { Panel } from '../components/Frame'
 import { SyncSettings } from '../components/SyncTest'
+import { EqPanel } from '../components/EqPanel'
 import type { DisplayInfo } from '@shared/output'
 import { useLibrary } from '../state/library'
 import { useShaders } from '../state/shaders'
@@ -81,6 +82,8 @@ export function SettingsScreen() {
         </div>
         <SyncSettings />
       </Panel>
+
+      <EqPanel />
 
       <Panel label="LIBRARY">
         <div className="form-row form-row--top">

@@ -1366,3 +1366,80 @@ input[type='range'] {
   gap: 8px;
   line-height: 20px;
 }
+
+/* SETTINGS：イコライザ */
+.eq {
+  display: grid;
+  gap: 10px;
+}
+.eq__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eq__bar .input {
+  min-width: 160px;
+}
+.eq__bar .small {
+  flex: 1;
+  line-height: 16px;
+}
+.eq__name {
+  display: flex;
+  gap: 6px;
+}
+.eq__graph {
+  border: var(--line-soft);
+  background: var(--panel);
+  user-select: none;
+  touch-action: none;
+}
+.eq__graph svg {
+  display: block;
+}
+.eq__graph.is-off {
+  opacity: 0.45;
+}
+.eq__grid {
+  stroke: #e4e4df;
+  stroke-width: 1;
+}
+.eq__zero {
+  stroke: var(--ink-3);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.eq__curve {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.eq__pt {
+  fill: var(--panel);
+  stroke: var(--ink);
+  stroke-width: 2;
+  cursor: ns-resize;
+}
+.eq__pt:hover,
+.eq__pt.is-drag {
+  fill: var(--a-mid);
+}
+.eq__db,
+.eq__freq,
+.eq__val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  fill: var(--ink-2);
+}
+.eq__db {
+  text-anchor: end;
+}
+.eq__freq,
+.eq__val {
+  text-anchor: middle;
+}
+.eq__val {
+  fill: var(--ink);
+  font-weight: 600;
+}
