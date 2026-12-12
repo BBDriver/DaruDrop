@@ -13,7 +13,7 @@ export interface AutomationPoint {
 }
 
 /** 動かせる線 */
-export type LaneName = 'volume' | 'eqLow' | 'eqMid' | 'eqHigh' | 'filter'
+export type LaneName = 'volume' | 'eqLow' | 'eqMid' | 'eqHigh' | 'filter' | 'echo' | 'reverb'
 
 export const LANES: Record<LaneName, { label: string; min: number; max: number; neutral: number }> = {
   /** 音量 0〜1 */
@@ -24,17 +24,23 @@ export const LANES: Record<LaneName, { label: string; min: number; max: number; 
   eqHigh: { label: 'HIGH', min: 0, max: 1, neutral: 1 },
   /** フィルター -1〜1（0 でかからない、負でローパス、正でハイパス） */
   filter: { label: 'FILTER', min: -1, max: 1, neutral: 0 },
+  /** エコー・リバーブ（F-14）の送りの量 0〜1。音量の手前から送るので、音量を下げても響きは残る */
+  echo: { label: 'ECHO', min: 0, max: 1, neutral: 0 },
+  reverb: { label: 'REVERB', min: 0, max: 1, neutral: 0 },
 }
 
 export type Lanes = Partial<Record<LaneName, AutomationPoint[]>>
 
 /** プリセット。MVP はフェード・ベース入れ替え・カット（なし＝曲間を空けずにつなぐ） */
-export type PresetId = 'fade' | 'bassSwap' | 'cut' | 'none'
+export type PresetId = 'fade' | 'bassSwap' | 'filterRise' | 'echoOut' | 'cut' | 'loopOut' | 'none'
 
 export const PRESETS: { id: PresetId; label: string; note: string }[] = [
   { id: 'fade', label: 'FADE', note: '2曲の音量を入れ替える' },
   { id: 'bassSwap', label: 'BASS SWAP', note: '中間で低音を入れ替える' },
+  { id: 'filterRise', label: 'FILTER RISE', note: '抜ける曲の低い方を削りながら上げ、入る曲はこもった音から開く' },
+  { id: 'echoOut', label: 'ECHO OUT', note: '最後の小節でエコーをかけて抜ける曲を切り、響きだけ残す' },
   { id: 'cut', label: 'CUT', note: 'つなぎの位置で一瞬で切り替える' },
+  { id: 'loopOut', label: 'LOOP OUT', note: '抜ける曲の頭の小節をくり返しながらフェードする' },
   { id: 'none', label: 'NONE', note: '曲の終わりで次の曲を始める（重ねない）' },
 ]
 
@@ -53,7 +59,11 @@ export interface TransitionSpec {
   overlapBars: number
   out: Lanes
   in: Lanes
+  /** 抜ける曲を、つなぎの開始から何小節ぶんくり返すか（F-14、0 はしない） */
+  loopBars: number
 }
+
+export const LOOP_BARS = [0, 1, 2, 4] as const
 
 /** transitions.json の1件（曲の組ごとの設定）。保存していない組は既定のつなぎ方を使う */
 export interface TransitionChoice {
@@ -63,6 +73,8 @@ export interface TransitionChoice {
   beatMatch?: boolean
   /** つなぎの開始位置を、既定（抜ける曲の終わり − 長さ）から何小節ずらすか（負で早める） */
   shiftBars?: number
+  /** ループの小節数（省略はプリセットの値） */
+  loopBars?: number
   /** 編集した線（F-13）。あればプリセットの線の代わりに使う */
   custom?: { overlapBars: number; out: Lanes; in: Lanes }
 }
@@ -81,6 +93,7 @@ export function sanitizeChoice(c: unknown): TransitionChoice | null {
   if (!preset) return null
   const out: TransitionChoice = { preset, lengthBars: Math.max(0, Math.min(64, Math.round(Number(o.lengthBars) || 0))) }
   if (typeof o.beatMatch === 'boolean') out.beatMatch = o.beatMatch
+  if (typeof o.loopBars === 'number' && (LOOP_BARS as readonly number[]).includes(o.loopBars)) out.loopBars = o.loopBars
   if (typeof o.shiftBars === 'number' && Number.isFinite(o.shiftBars)) out.shiftBars = Math.max(-64, Math.min(64, Math.round(o.shiftBars)))
   const cu = o.custom as Record<string, unknown> | undefined
   if (cu && typeof cu === 'object' && typeof cu.overlapBars === 'number') {
@@ -123,6 +136,7 @@ export function buildPreset(preset: PresetId, lengthBars: number, beatsPerBar = 
         overlapBars: lengthBars,
         out: { volume: [p(0, 1, 'curve'), p(B, 0)] },
         in: { volume: [p(0, 0, 'curve'), p(B, 1)] },
+        loopBars: 0,
       }
     case 'bassSwap': {
       // 入ってくる曲は低音を消して上げていき、真ん中の小節頭で低音だけ入れ替える
@@ -141,12 +155,57 @@ export function buildPreset(preset: PresetId, lengthBars: number, beatsPerBar = 
           volume: [p(0, 0, 'curve'), p(rise, 1)],
           eqLow: [p(0, 0, 'step'), p(half, 1)],
         },
+        loopBars: 0,
       }
     }
+    case 'filterRise': {
+      // 抜ける曲はハイパスを上げて軽くしていき、最後の 1/4 で消える。入る曲はローパスで籠った音から半分までに開く
+      const half = Math.max(beatsPerBar, bar(B / 2))
+      const fall = Math.min(B, Math.max(half, bar((B * 3) / 4)))
+      return {
+        preset,
+        lengthBars,
+        overlapBars: lengthBars,
+        out: {
+          volume: [p(0, 1, 'linear'), p(fall, 1, 'curve'), p(B, 0)],
+          filter: [p(0, 0, 'curve'), p(B, 0.85)],
+        },
+        in: {
+          volume: [p(0, 0, 'curve'), p(half, 1)],
+          filter: [p(0, -0.75, 'curve'), p(fall, 0)],
+        },
+        loopBars: 0,
+      }
+    }
+    case 'echoOut': {
+      // 最後の 1 小節でエコーを送り始め、抜ける曲の音量を落とす（響きだけ残る）。入る曲は最後の小節までに上がる
+      const last = Math.max(0, B - beatsPerBar)
+      return {
+        preset,
+        lengthBars,
+        overlapBars: lengthBars,
+        out: {
+          volume: [p(0, 1, 'linear'), p(last, 1, 'linear'), p(B, 0)],
+          echo: [p(0, 0, 'step'), p(last, 0.9)],
+        },
+        in: { volume: [p(0, 0, 'curve'), p(last || B, 1)] },
+        loopBars: 0,
+      }
+    }
+    case 'loopOut':
+      // 抜ける曲はつなぎの頭の 1 小節をくり返しながらフェードする（曲の終わりに入っていかない）
+      return {
+        preset,
+        lengthBars,
+        overlapBars: lengthBars,
+        out: { volume: [p(0, 1, 'curve'), p(B, 0)] },
+        in: { volume: [p(0, 0, 'curve'), p(B, 1)] },
+        loopBars: 1,
+      }
     case 'cut':
-      return { preset, lengthBars, overlapBars: 0, out: {}, in: {} }
+      return { preset, lengthBars, overlapBars: 0, out: {}, in: {}, loopBars: 0 }
     case 'none':
-      return { preset, lengthBars: 0, overlapBars: 0, out: {}, in: {} }
+      return { preset, lengthBars: 0, overlapBars: 0, out: {}, in: {}, loopBars: 0 }
   }
 }
 

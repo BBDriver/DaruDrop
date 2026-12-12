@@ -90,3 +90,28 @@ describe('fitLengthBars', () => {
     expect(fitLengthBars('fade', 8, 2, 3, 300)).toEqual({ preset: 'none', lengthBars: 0 })
   })
 })
+
+describe('ステップ5で足したプリセット', () => {
+  it('フィルターライズ・エコーアウト・ループアウトの線は、つなぎの範囲に収まる', async () => {
+    const { buildPreset, LANES } = await import('../src/shared/transition')
+    for (const id of ['filterRise', 'echoOut', 'loopOut'] as const) {
+      for (const bars of [1, 4, 8, 16]) {
+        const s = buildPreset(id, bars, 4)
+        expect(s.overlapBars).toBe(bars)
+        for (const side of [s.out, s.in]) {
+          for (const [name, pts] of Object.entries(side)) {
+            const L = LANES[name as keyof typeof LANES]
+            for (const p of pts!) {
+              expect(p.beat).toBeGreaterThanOrEqual(0)
+              expect(p.beat).toBeLessThanOrEqual(bars * 4)
+              expect(p.value).toBeGreaterThanOrEqual(L.min)
+              expect(p.value).toBeLessThanOrEqual(L.max)
+            }
+          }
+        }
+      }
+    }
+    expect(buildPreset('loopOut', 8).loopBars).toBe(1)
+    expect(buildPreset('echoOut', 8).out.echo?.at(-1)).toEqual({ beat: 28, value: 0.9, curve: 'linear' })
+  })
+})

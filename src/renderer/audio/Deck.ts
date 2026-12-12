@@ -32,6 +32,12 @@ export class Deck {
   private readonly lp: BiquadFilterNode
   private readonly input: AudioNode
   private readonly targets: Record<LaneName, LaneTarget[]>
+  /** エコー（F-14）：送り → ディレイ（拍に合わせた長さ）→ 帯域を絞って戻す */
+  private readonly echoSend: GainNode
+  private readonly echoDelay: DelayNode
+  private readonly reverbSend: GainNode
+  /** ループ（F-14）：曲の中の秒で [from, to) をくり返す */
+  private loop: { from: number; to: number } | null = null
 
   trackId: string | null = null
   buffer: AudioBuffer | null = null
@@ -80,6 +86,31 @@ export class Deck {
     this.volume.connect(destination)
     this.input = this.eqLow
 
+    // エコー・リバーブは音量の手前から送り、音量とは別に出す（抜ける曲の音量を下げても響きが残る）
+    this.echoSend = ctx.createGain()
+    this.echoSend.gain.value = 0
+    this.echoDelay = ctx.createDelay(4)
+    this.echoDelay.delayTime.value = 0.375
+    const echoFb = ctx.createGain()
+    echoFb.gain.value = 0.55
+    const echoLp = ctx.createBiquadFilter()
+    echoLp.type = 'lowpass'
+    echoLp.frequency.value = 5000
+    const echoHp = ctx.createBiquadFilter()
+    echoHp.type = 'highpass'
+    echoHp.frequency.value = 250
+    this.lp.connect(this.echoSend).connect(this.echoDelay).connect(echoLp).connect(echoHp)
+    echoHp.connect(echoFb).connect(this.echoDelay)
+    echoHp.connect(destination)
+
+    this.reverbSend = ctx.createGain()
+    this.reverbSend.gain.value = 0
+    const conv = ctx.createConvolver()
+    conv.buffer = reverbImpulse(ctx)
+    const reverbOut = ctx.createGain()
+    reverbOut.gain.value = 0.8
+    this.lp.connect(this.reverbSend).connect(conv).connect(reverbOut).connect(destination)
+
     this.targets = {
       volume: [{ param: this.volume.gain, map: (v) => Math.max(0, v) }],
       eqLow: [{ param: this.eqLow.gain, map: eqDb }],
@@ -89,6 +120,8 @@ export class Deck {
         { param: this.hp.frequency, map: highpassHz },
         { param: this.lp.frequency, map: lowpassHz },
       ],
+      echo: [{ param: this.echoSend.gain, map: (v) => clamp(v, 0, 1) }],
+      reverb: [{ param: this.reverbSend.gain, map: (v) => clamp(v, 0, 1) }],
     }
   }
 
@@ -108,9 +141,39 @@ export class Deck {
 
   /** 曲の最後まで流したときに終わる時刻 */
   get naturalEndCtxTime(): number {
-    if (!this.source || !this.buffer) return Infinity
+    if (!this.source || !this.buffer || this.loop) return Infinity
     if (this.stretch) return this.startCtxTime + this.stretch.plan.outDuration + (this.buffer.duration - this.stretch.plan.inEnd)
     return this.startCtxTime + (this.buffer.duration - this.startOffset)
+  }
+
+  /**
+   * 曲の中の [from, to) をくり返す（F-14 のループアウト）。再生がまだ from より前なら、to に来たところからくり返す。
+   * ビートマッチングで伸縮した頭を鳴らしている間は、続きの元の音にかける
+   */
+  setLoop(from: number, to: number): boolean {
+    const src = this.stretch ? this.stretch.tail : this.source
+    if (!src || !this.buffer || to <= from || to > this.buffer.duration) return false
+    if (this.stretch && from < this.stretch.plan.inEnd) return false
+    src.loopStart = from
+    src.loopEnd = to
+    src.loop = true
+    this.loop = { from, to }
+    return true
+  }
+
+  /** ループをやめる（その位置から続きを鳴らす） */
+  clearLoop(): void {
+    if (!this.loop) return
+    const src = this.stretch ? this.stretch.tail : this.source
+    if (src) src.loop = false
+    // くり返しに入っていたら、今の位置から続くように数え直す
+    if (!this.stretch && this.source) {
+      const now = this.ctx.currentTime
+      const pos = this.position(now)
+      this.startOffset = pos
+      this.startCtxTime = now
+    }
+    this.loop = null
   }
 
   /** 今の再生の速さ（ビートマッチングで伸縮している間だけ 1 以外） */
@@ -137,6 +200,7 @@ export class Deck {
     tail.start(at + stretched.length / stretched.sampleRate, plan.inEnd)
     this.source = head
     this.stretch = { plan, tail }
+    this.loop = null
     this.startCtxTime = at
     this.startOffset = plan.segments[0]?.inStart ?? 0
     this.plannedStop = Infinity
@@ -175,6 +239,7 @@ export class Deck {
     src.start(at, off)
     this.source = src
     this.stretch = null
+    this.loop = null
     this.startCtxTime = at
     this.startOffset = off
     this.plannedStop = Infinity
@@ -216,9 +281,15 @@ export class Deck {
   position(now = this.ctx.currentTime): number {
     if (!this.source || !this.buffer) return this.heldPosition
     const elapsed = Math.max(0, Math.min(now, this.plannedStop) - this.startCtxTime)
-    if (this.stretch) return Math.min(inAtOut(this.stretch.plan, elapsed), this.buffer.duration)
-    const p = this.startOffset + elapsed
-    return Math.min(p, this.buffer.duration)
+    const p = this.stretch ? inAtOut(this.stretch.plan, elapsed) : this.startOffset + elapsed
+    return Math.min(this.wrapLoop(p), this.buffer.duration)
+  }
+
+  /** ループ中なら、くり返している位置に直す */
+  private wrapLoop(p: number): number {
+    const l = this.loop
+    if (!l || p < l.to) return p
+    return l.from + ((p - l.from) % (l.to - l.from))
   }
 
   /**
@@ -227,6 +298,8 @@ export class Deck {
    */
   scheduleLanes(lanes: Lanes, startTime: number, secPerBeat: number): void {
     const now = this.ctx.currentTime
+    // エコーの間隔は付点8分（3/4拍）
+    this.echoDelay.delayTime.setValueAtTime(Math.min(4, secPerBeat * 0.75), now)
     for (const name of Object.keys(LANES) as LaneName[]) {
       const points = lanes[name]
       if (!points || points.length === 0) continue
@@ -257,6 +330,7 @@ export class Deck {
   private stopSource(): void {
     const tail = this.stretch?.tail
     this.stretch = null
+    this.loop = null
     if (tail) {
       try {
         tail.stop()
@@ -281,4 +355,22 @@ export class Deck {
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v))
+}
+
+/** リバーブの響き（約 2.8 秒で減っていく雑音）。AudioContext ごとに1つ作って使い回す */
+const impulses = new WeakMap<BaseAudioContext, AudioBuffer>()
+function reverbImpulse(ctx: BaseAudioContext): AudioBuffer {
+  const have = impulses.get(ctx)
+  if (have) return have
+  const sec = 2.8
+  const n = Math.round(ctx.sampleRate * sec)
+  const buf = ctx.createBuffer(2, n, ctx.sampleRate)
+  let seed = 7
+  const rnd = (): number => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2 - 1
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c)
+    for (let i = 0; i < n; i++) d[i] = rnd() * Math.pow(1 - i / n, 3) * 0.5
+  }
+  impulses.set(ctx, buf)
+  return buf
 }

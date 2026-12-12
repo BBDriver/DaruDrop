@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { barAtMs, beatAtMs, type BeatGrid } from '@shared/beatgrid'
 import { beatMatchAllowed } from '@shared/tempoPlan'
-import { LANES, LENGTH_BARS, PRESETS, laneValueAt, presetLabel, type CurveType, type LaneName } from '@shared/transition'
+import { LANES, LENGTH_BARS, LOOP_BARS, PRESETS, laneValueAt, presetLabel, type CurveType, type LaneName } from '@shared/transition'
 import {
   SNAPS,
   addPoint,
@@ -42,7 +42,7 @@ import {
   useTransitionEdit,
 } from '../state/transitionEdit'
 
-const LANE_ORDER: LaneName[] = ['volume', 'eqLow', 'eqMid', 'eqHigh', 'filter']
+const LANE_ORDER: LaneName[] = ['volume', 'eqLow', 'eqMid', 'eqHigh', 'filter', 'echo', 'reverb']
 const CURVES: { id: CurveType; label: string }[] = [
   { id: 'linear', label: 'LINEAR' },
   { id: 'curve', label: 'CURVE' },
@@ -143,6 +143,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
         : `${bm.tempo >= 1 ? '+' : ''}${((bm.tempo - 1) * 100).toFixed(1)}% で入る`
 
   const setChoice = (next: EditDraft): void => commitDraft(next)
+  const loopBars = draft.spec.overlapBars > 0 ? (choice.loopBars ?? draft.spec.loopBars) : 0
   const shiftBy = (n: number): void => commitDraft({ ...draft, choice: { ...choice, shiftBars: (choice.shiftBars ?? 0) + n } })
   const sel = s.selected
   const selPoint = sel && draft.spec[sel.side][sel.lane]?.[sel.index]
@@ -242,6 +243,22 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
             <button className="btn btn--small" disabled={choice.preset === 'none'} onClick={() => shiftBy(1)} title="1 小節遅く始める">
               +1
             </button>
+          </div>
+          <div className="tr-group">
+            <span className="label">LOOP</span>
+            <div className="seg">
+              {LOOP_BARS.map((n) => (
+                <button
+                  key={n}
+                  className={`btn btn--small ${loopBars === n ? 'is-on' : ''}`}
+                  disabled={draft.spec.overlapBars === 0}
+                  title="抜ける曲を、つなぎの頭から何小節ぶんくり返すか（0 はしない）"
+                  onClick={() => commitDraft({ ...draft, choice: { ...choice, loopBars: n } })}
+                >
+                  {n === 0 ? 'OFF' : n}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="tr-group">
             <span className="label">SYNC</span>
@@ -457,9 +474,25 @@ function LaneCanvas(props: {
     }
 
     // 波形（拍でそろえる）
+    const loopBeats = (P.draft.spec.overlapBars > 0 ? (P.draft.choice.loopBars ?? P.draft.spec.loopBars) : 0) * bpb
     drawWave(g, G, 'out', P.outWave, P.from.durationMs / 1000, (b) =>
-      secAtMixBeat(P.outGrid, P.layout.outBeat0, P.layout.startSec, P.layout.secPerBeat, b),
+      secAtMixBeat(P.outGrid, P.layout.outBeat0, P.layout.startSec, P.layout.secPerBeat, loopBeats > 0 && b >= loopBeats ? b % loopBeats : b),
     )
+    // ループの区間の印（くり返す区間の頭ごとに点線）
+    if (loopBeats > 0) {
+      g.strokeStyle = DECK_COLORS.A.mid
+      g.setLineDash([3, 3])
+      for (let b = 0; b <= G.overlapBeats; b += loopBeats) {
+        const x = Math.round(xOf(b)) + 0.5
+        g.beginPath()
+        g.moveTo(x, top('out'))
+        g.lineTo(x, top('out') + PANEL)
+        g.stroke()
+      }
+      g.setLineDash([])
+      g.fillStyle = DECK_COLORS.A.mid
+      g.fillText(`LOOP ${loopBeats / bpb} BAR`, xOf(0) + 6, top('out') + PANEL - 10)
+    }
     drawWave(g, G, 'in', P.inWave, P.to.durationMs / 1000, (b) =>
       b < 0 ? -1 : secAtMixBeat(P.inGrid, P.layout.inBeat0, P.layout.inStartSec, P.layout.secPerBeat, b),
     )

@@ -756,9 +756,10 @@ export class Player {
     const inOffsetSec = inGrid && preset !== 'none' ? Math.max(0, msAtBar(inGrid, 0) / 1000) : 0
     // 編集した線は、種類と長さが保存したときのままのときだけ使う（短い曲で縮めたときはプリセットに戻す）
     const custom = choice.custom && preset === choice.preset && lengthBars === choice.lengthBars ? choice.custom : null
-    const spec: TransitionSpec = custom
-      ? { preset, lengthBars, overlapBars: custom.overlapBars, out: custom.out, in: custom.in }
-      : buildPreset(preset, lengthBars, beatsPerBar)
+    const base = buildPreset(preset, lengthBars, beatsPerBar)
+    const spec: TransitionSpec = custom ? { ...base, overlapBars: custom.overlapBars, out: custom.out, in: custom.in } : { ...base }
+    // ループ（F-14）：曲の組で決めた小節数があればそれ（重ねるつなぎのときだけ）
+    if (choice.loopBars !== undefined && spec.overlapBars > 0) spec.loopBars = choice.loopBars
 
     // ビートマッチング（F-12）：重ねるつなぎで、拍グリッドが両方あり、テンポ差が上限以内・拍子が同じとき
     const { maxPct, engine } = this.getBeatMatchSettings()
@@ -834,6 +835,11 @@ export class Player {
       }
     }
     out.scheduleLanes(plan.spec.out, plan.startCtx, plan.secPerBeat)
+    if (plan.spec.loopBars > 0) {
+      // つなぎの開始位置から loopBars 小節をくり返す（曲の終わりに入っていかないように）
+      const from = out.position(this.ctx.currentTime) + (plan.startCtx - this.ctx.currentTime) * out.tempoAt()
+      out.setLoop(from, from + plan.spec.loopBars * plan.secPerBar)
+    }
     out.stopAt(plan.endCtx)
     this.mix = { ...plan, outDeck, inDeck }
     this.emit()
@@ -866,6 +872,7 @@ export class Player {
     this.decks[m.inDeck].unload()
     const out = this.decks[m.outDeck]
     out.resetLanes()
+    out.clearLoop()
     out.clearStop()
     this.emit()
   }
