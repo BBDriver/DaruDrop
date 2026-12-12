@@ -25,6 +25,7 @@ import {
 } from '@shared/transitionEdit'
 import type { Track } from '@shared/types'
 import type { WaveformData } from '../../audio/waveform'
+import { askConfirm } from '../components/ConfirmDialog'
 import { Frame, Panel } from '../components/Frame'
 import { DECK_COLORS } from '../components/Waveform'
 import { useDetailWaveform } from '../components/useDetailWaveform'
@@ -84,10 +85,19 @@ function usePairs(): { fromId: string; toId: string }[] {
 }
 
 /** 戻る：保存していない編集があれば確かめる */
-function backToPlaylist(): void {
-  const s = useTransitionEdit.getState()
-  if (isDirty(s) && !confirm('保存していない編集があります。保存せずに戻りますか？')) return
+async function backToPlaylist(): Promise<void> {
+  if (isDirty(useTransitionEdit.getState()) && !(await askDiscard('戻り'))) return
   closeTransition()
+}
+
+/** 保存していない編集を捨ててよいか */
+function askDiscard(action: string): Promise<boolean> {
+  return askConfirm({
+    title: 'UNSAVED CHANGES',
+    message: `保存していない編集があります。保存せずに${action}ますか？`,
+    okLabel: 'DISCARD',
+    danger: true,
+  })
 }
 
 export function TransitionScreen() {
@@ -119,7 +129,7 @@ export function TransitionScreen() {
       if (e.ctrlKey && k === 'z' && !e.shiftKey) undo()
       else if (e.ctrlKey && (k === 'y' || (k === 'z' && e.shiftKey))) redo()
       else if (e.ctrlKey && k === 's') saveDraft()
-      else if (e.key === 'Escape' && !useTransitionEdit.getState().selected) backToPlaylist()
+      else if (e.key === 'Escape' && !useTransitionEdit.getState().selected) void backToPlaylist()
       else if (e.key === 'Escape') useTransitionEdit.setState({ selected: null })
       else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey) {
         const st = useTransitionEdit.getState()
@@ -163,8 +173,8 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
   const pairIndex = exact >= 0 ? exact : pairs.findIndex((p) => p.fromId === from.id)
   const playlistName = useLibrary((st) => st.playlists.find((p) => p.id === s.playlistId)?.name ?? null)
   const returnTo = s.returnTo
-  const goPair = (p: { fromId: string; toId: string }): void => {
-    if (dirty && !confirm('保存していない編集があります。保存せずにとなりの組へ移りますか？')) return
+  const goPair = async (p: { fromId: string; toId: string }): Promise<void> => {
+    if (dirty && !(await askDiscard('となりの組へ移り'))) return
     openTransition(p.fromId, p.toId, false, s.playlistId)
   }
 

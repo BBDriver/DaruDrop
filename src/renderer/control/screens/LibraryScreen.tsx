@@ -1,4 +1,5 @@
 import { MixChip } from '../components/NextMix'
+import { askConfirm } from '../components/ConfirmDialog'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import {
   closestCenter,
@@ -254,10 +255,14 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
           </button>
           <button
             className="btn"
-            onClick={() => {
-              if (confirm(`プレイリスト「${playlist.name}」を削除しますか？（曲データは残ります）`)) {
-                deletePlaylist(playlist.id)
-              }
+            onClick={async () => {
+              const ok = await askConfirm({
+                title: 'DELETE PLAYLIST',
+                message: `プレイリスト「${playlist.name}」を削除しますか？\n曲データ（BPM・1拍目など）と、つなぎの設定は残ります。`,
+                okLabel: 'DELETE',
+                danger: true,
+              })
+              if (ok) deletePlaylist(playlist.id)
             }}
           >
             DELETE

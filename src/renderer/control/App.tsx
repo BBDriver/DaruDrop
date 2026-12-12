@@ -1,5 +1,6 @@
 import { player } from './state/player'
 import { useEffect } from 'react'
+import { ConfirmHost } from './components/ConfirmDialog'
 import { Header } from './components/Header'
 import { LibraryScreen } from './screens/LibraryScreen'
 import { LiveScreen } from './screens/LiveScreen'
@@ -107,6 +108,7 @@ export function App() {
           <PlaceholderScreen screen={screen} />
         )}
       </main>
+      <ConfirmHost />
     </div>
   )
 }

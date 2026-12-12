@@ -1520,3 +1520,55 @@ input[type='range'] {
   max-width: 200px;
   height: 24px;
 }
+
+/* ---------- 確認のモーダル ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(245, 245, 242, 0.72);
+}
+.modal {
+  width: 440px;
+  max-width: calc(100vw - 48px);
+  background: var(--panel);
+  border: var(--line);
+  box-shadow: 6px 6px 0 var(--ink);
+}
+.modal__head {
+  height: 36px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  border-bottom: var(--line);
+  line-height: 20px;
+}
+.modal__msg {
+  margin: 0;
+  padding: 20px 16px;
+  line-height: 22px;
+  white-space: pre-wrap;
+}
+.modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+.btn--ink {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.btn--danger {
+  background: var(--b-mid);
+  border-color: var(--b-mid);
+  color: #fff;
+}
+.modal .btn:focus-visible {
+  outline: 2px solid var(--a-mid);
+  outline-offset: 2px;
+}
