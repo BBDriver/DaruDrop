@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<title>DaruDrop — タイトルバーの案</title>
+<!-- アプリに同梱しているフォントをそのまま使う（ネットにつながなくても表示が同じ） -->
+<link rel="stylesheet" href="../../node_modules/@fontsource/space-grotesk/400.css" />
+<link rel="stylesheet" href="../../node_modules/@fontsource/space-grotesk/700.css" />
+<link rel="stylesheet" href="../../node_modules/@fontsource/ibm-plex-mono/400.css" />
+<link rel="stylesheet" href="../../node_modules/@fontsource/ibm-plex-mono/600.css" />
+<link rel="stylesheet" href="../../node_modules/@fontsource/noto-sans-jp/400.css" />
+<style>
+  :root {
+    --bg: #f5f5f2;
+    --panel: #ffffff;
+    --ink: #111111;
+    --ink-2: #555555;
+    --ink-3: #9a9a96;
+    --line: 1px solid var(--ink);
+    --soft: 1px solid #d9d9d4;
+    --a-outer: #bfd0f5;
+    --a-mid: #3d6be0;
+    --a-core: #0b1f66;
+    --b-outer: #fad2bc;
+    --b-mid: #e5602f;
+    --b-core: #5a1e0a;
+    --sans: 'Space Grotesk', 'Noto Sans JP', system-ui, sans-serif;
+    --mono: 'IBM Plex Mono', 'Noto Sans JP', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #e4e4df;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 20px;
+    padding: 40px 48px 80px;
+  }
+  h1 { font-size: 24px; line-height: 32px; margin: 0 0 4px; }
+  .lead { font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--ink-2); margin: 0 0 40px; }
+  .variant { margin-bottom: 64px; }
+  .variant__head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 8px; }
+  .variant__id { font-family: var(--mono); font-weight: 600; font-size: 13px; background: var(--ink); color: #fff; padding: 2px 8px; }
+  .variant__name { font-weight: 700; font-size: 18px; }
+  .variant__note { font-size: 13px; line-height: 20px; color: var(--ink-2); margin: 0 0 14px; max-width: 980px; }
+  .variant__note b { color: var(--ink); }
+
+  /* ウィンドウの外枠（Windows のウィンドウの大きさの見本） */
+  .win {
+    width: 1280px;
+    background: var(--bg);
+    border: var(--line);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
+    overflow: hidden;
+  }
+  .mono { font-family: var(--mono); }
+  .dim { color: var(--ink-3); }
+
+  /* ---- ウィンドウの操作ボタン（共通の形） ---- */
+  .wc { display: flex; align-self: stretch; }
+  .wc button {
+    width: 46px;
+    border: none;
+    background: transparent;
+    color: inherit;
+    display: grid;
+    place-items: center;
+    cursor: default;
+    padding: 0;
+  }
+  .wc svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1; fill: none; shape-rendering: crispEdges; }
+  .wc button:hover { background: rgba(17, 17, 17, 0.08); }
+  .wc button.close:hover { background: var(--b-mid); color: #fff; }
+
+  /* ---- 今のヘッダー（A と B で使う） ---- */
+  .hdr {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 24px;
+    padding: 10px 16px;
+    border-bottom: var(--line);
+  }
+  .logo { border: var(--line); background: var(--panel); padding: 6px 12px; display: flex; align-items: baseline; gap: 8px; }
+  .logo__name { font-weight: 700; font-size: 18px; line-height: 24px; letter-spacing: -0.01em; }
+  .logo__ver { font-family: var(--mono); font-size: 11px; line-height: 16px; }
+  .spec { font-family: var(--mono); font-size: 11px; line-height: 16px; }
+  .nav { display: flex; }
+  .nav span {
+    font-family: var(--mono); font-size: 12px; line-height: 18px; letter-spacing: 0.06em;
+    border: var(--line); padding: 6px 10px; background: transparent;
+  }
+  .nav span + span { border-left: none; }
+  .nav span.on { background: var(--ink); color: #fff; }
+
+  /* ---- 中身の見本（LIVE の上のほう） ---- */
+  .body { padding: 16px; display: grid; grid-template-columns: 1fr 340px; gap: 12px; }
+  .frame { position: relative; border: var(--line); background: var(--panel); }
+  .frame::before, .frame::after { content: ''; position: absolute; width: 10px; height: 10px; }
+  .frame::before { top: -5px; left: -5px; border-top: 2px solid var(--ink); border-left: 2px solid var(--ink); }
+  .frame::after { bottom: -5px; right: -5px; border-bottom: 2px solid var(--ink); border-right: 2px solid var(--ink); }
+  .preview { height: 150px; background: radial-gradient(circle at 35% 50%, #3d6be0 0, #0b1f66 38%, #050a1f 70%); }
+  .panel { border: var(--line); background: var(--panel); }
+  .panel__label { font-family: var(--mono); font-size: 11px; line-height: 16px; letter-spacing: 0.06em; padding: 6px 10px; border-bottom: var(--line); }
+  .cells { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; padding: 12px 10px; }
+  .cells i { height: 14px; border: var(--line); }
+  .cells i.on { background: var(--b-mid); border-color: var(--b-mid); }
+  .deck { grid-column: 1 / -1; display: grid; grid-template-columns: 28px 260px 1fr; align-items: center; gap: 12px; border: var(--line); background: var(--panel); padding: 8px 10px; }
+  .deck__id { width: 28px; height: 28px; display: grid; place-items: center; font-family: var(--mono); color: #fff; background: var(--a-mid); }
+  .wave { height: 36px; background:
+    repeating-linear-gradient(90deg, transparent 0 6px, rgba(255,255,255,.0) 6px 7px),
+    linear-gradient(180deg, transparent 20%, var(--a-outer) 20% 80%, transparent 80%);
+    position: relative; }
+  .wave::after { content: ''; position: absolute; inset: 35% 0; background: var(--a-mid); }
+
+  /* ====== 案 A：ヘッダー一体型 ====== */
+  .a .hdr { padding: 0 0 0 16px; height: 60px; gap: 24px; grid-template-columns: auto 1fr auto auto; }
+  .a .wc { border-left: var(--line); margin-left: 16px; }
+  .a .wc button { width: 48px; }
+  .a .wc button + button { border-left: var(--soft); }
+  .a .drag { font-family: var(--mono); font-size: 10px; line-height: 14px; color: var(--ink-3); }
+
+  /* ====== 案 B：黒い細帯 ====== */
+  .b .strip {
+    height: 32px; display: flex; align-items: center; background: var(--ink); color: #fff;
+    font-family: var(--mono); font-size: 11px; line-height: 16px; letter-spacing: 0.04em;
+  }
+  .b .strip__brand { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 100%; border-right: 1px solid #333; }
+  .b .strip__mark { width: 10px; height: 10px; background: var(--b-mid); }
+  .b .strip__now { flex: 1; display: flex; align-items: center; gap: 14px; padding: 0 14px; min-width: 0; }
+  .b .strip__deck { background: var(--a-mid); color: #fff; padding: 0 6px; }
+  .b .beats { display: flex; gap: 3px; }
+  .b .beats i { width: 8px; height: 8px; border: 1px solid #fff; }
+  .b .beats i.on { background: #fff; }
+  .b .strip__right { display: flex; align-items: center; gap: 14px; padding: 0 14px; color: #bbb; }
+  .b .wc button:hover { background: #2a2a2a; }
+  .b .wc button.close:hover { background: var(--b-mid); }
+
+  /* ====== 案 C：図面の表題欄 ====== */
+  .c .tb {
+    height: 34px; display: grid; grid-template-columns: auto auto 1fr auto auto; align-items: stretch;
+    border-bottom: var(--line); background: var(--bg);
+    font-family: var(--mono); font-size: 10.5px; line-height: 14px; letter-spacing: 0.05em;
+  }
+  .c .tb > div { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-right: var(--line); }
+  .c .tb .k { color: var(--ink-3); }
+  .c .tb .grow { border-right: var(--line); position: relative; justify-content: center; color: var(--ink-3); }
+  /* つかんで動かせる場所を、細い斜線で見せる */
+  .c .tb .grow::before {
+    content: ''; position: absolute; inset: 9px 12px;
+    background: repeating-linear-gradient(135deg, transparent 0 5px, #d9d9d4 5px 6px);
+  }
+  .c .tb .grow span { position: relative; background: var(--bg); padding: 0 8px; }
+  .c .tb .wc { border: none; padding: 0; align-items: stretch; gap: 0; }
+  .c .tb .wc button { width: 40px; }
+  .c .tb .wc button + button { border-left: var(--line); }
+  .c .hdr2 { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 24px; padding: 10px 16px; border-bottom: var(--line); }
+  .c .logo2 { display: flex; align-items: baseline; gap: 10px; }
+  .c .logo2 b { font-size: 22px; line-height: 28px; letter-spacing: -0.02em; }
+  .c .logo2 .mono { font-size: 11px; line-height: 16px; }
+
+  /* ---- 出力画面の見本 ---- */
+  .outs { display: flex; gap: 32px; align-items: flex-start; }
+  .out { width: 520px; border: var(--line); background: #000; box-shadow: 0 18px 40px rgba(0,0,0,.18); }
+  .out__bar { height: 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 10px; background: #111; color: #fff; font-family: var(--mono); font-size: 10.5px; line-height: 14px; letter-spacing: .05em; }
+  .out__bar .wc button { width: 36px; color: #ddd; }
+  .out__bar .wc button:hover { background: #2a2a2a; }
+  .out__bar .wc button.close:hover { background: var(--b-mid); }
+  .out__view { height: 260px; background: radial-gradient(circle at 60% 45%, #e5602f 0, #5a1e0a 30%, #0b0505 65%); }
+  .note-list { font-size: 13px; line-height: 20px; color: var(--ink-2); max-width: 560px; margin: 0; padding-left: 18px; }
+  .note-list li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<h1>タイトルバーの案</h1>
+<p class="lead">DARUDROP · CONTROL WINDOW · 3 VARIANTS · 1280px で表示。どれも OS の白いタイトルバーをなくし、アプリの白地・黒線・等幅フォントで描く。ボタンにマウスを乗せると色が変わる。</p>
+
+<!-- ======================= 案 A ======================= -->
+<section class="variant a">
+  <div class="variant__head"><span class="variant__id">A</span><span class="variant__name">ヘッダー一体型</span></div>
+  <p class="variant__note">今のヘッダーをそのままタイトルバーにする。<b>縦の場所をいちばん取らない</b>（OS のバー 32px ぶん画面が広くなる）。ロゴとタブ以外の空いているところをつかんでウィンドウを動かす。右端に 1px の線で区切った最小化・最大化・閉じる。</p>
+  <div class="win">
+    <div class="hdr">
+      <div class="logo"><span class="logo__name">DaruDrop</span><span class="logo__ver">0.1</span></div>
+      <div class="spec">
+        <div>System: Output fullscreen 1920×1080 @ 60fps</div>
+        <div>Deck: A ▶ 01 rise</div>
+        <div>Library: 128 tracks / 6 playlists</div>
+      </div>
+      <div class="nav"><span class="on">LIVE</span><span>LIBRARY</span><span>TRACKS</span><span>SHADERS</span><span>SETTINGS</span></div>
+      <div class="wc">
+        <button title="最小化"><svg viewBox="0 0 10 10"><path d="M0 5.5h10" /></svg></button>
+        <button title="最大化"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" /></svg></button>
+        <button class="close" title="閉じる"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" /></svg></button>
+      </div>
+    </div>
+    <div class="body">
+      <div class="frame preview"></div>
+      <div class="panel"><div class="panel__label">NEXT MIX</div><div class="cells"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="deck"><span class="deck__id">A</span><span>01 rise <span class="mono dim">128.0 · 8A</span></span><div class="wave"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 案 B ======================= -->
+<section class="variant b">
+  <div class="variant__head"><span class="variant__id">B</span><span class="variant__name">黒い細帯＋いまの曲</span></div>
+  <p class="variant__note">一番上に 32px の黒い帯を置き、その下は今のヘッダーのまま。帯には<b>どの画面にいても、鳴っている曲・BPM・小節・拍</b>を出す（TRACKS や SETTINGS を開いていても今の状態が分かる）。黒地なので白い画面の中で引き締まり、オレンジの印がロゴ代わりになる。</p>
+  <div class="win">
+    <div class="strip">
+      <div class="strip__brand"><span class="strip__mark"></span>DARUDROP 0.1</div>
+      <div class="strip__now">
+        <span class="strip__deck">A</span><span>01 rise</span><span style="color:#888">→ 02 drop · FADE 8 in 6 BAR</span>
+      </div>
+      <div class="strip__right">
+        <span>128.0 BPM</span><span>BAR 33</span>
+        <span class="beats"><i class="on"></i><i class="on"></i><i></i><i></i></span>
+        <span>OUT 60FPS</span>
+      </div>
+      <div class="wc">
+        <button title="最小化"><svg viewBox="0 0 10 10"><path d="M0 5.5h10" /></svg></button>
+        <button title="最大化"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" /></svg></button>
+        <button class="close" title="閉じる"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" /></svg></button>
+      </div>
+    </div>
+    <div class="hdr">
+      <div class="logo"><span class="logo__name">DaruDrop</span><span class="logo__ver">0.1</span></div>
+      <div class="spec">
+        <div>System: Output fullscreen 1920×1080 @ 60fps</div>
+        <div>Deck: A ▶ 01 rise</div>
+        <div>Library: 128 tracks / 6 playlists</div>
+      </div>
+      <div class="nav"><span class="on">LIVE</span><span>LIBRARY</span><span>TRACKS</span><span>SHADERS</span><span>SETTINGS</span></div>
+    </div>
+    <div class="body">
+      <div class="frame preview"></div>
+      <div class="panel"><div class="panel__label">NEXT MIX</div><div class="cells"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="deck"><span class="deck__id">A</span><span>01 rise <span class="mono dim">128.0 · 8A</span></span><div class="wave"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 案 C ======================= -->
+<section class="variant c">
+  <div class="variant__head"><span class="variant__id">C</span><span class="variant__name">図面の表題欄</span></div>
+  <p class="variant__note">設計図の表題欄のように、細い枠で区切った欄を並べる。今の「仕様書風の3行」の雰囲気をタイトルバーまで広げる案。<b>真ん中の斜線の欄がつかんで動かす場所</b>だと見て分かる。ロゴは枠を外して大きくし、下のヘッダーはすっきりさせる。</p>
+  <div class="win">
+    <div class="tb">
+      <div><b>DARUDROP</b><span class="k">REV</span>0.1</div>
+      <div><span class="k">WINDOW</span>CONTROL</div>
+      <div class="grow"><span>DRAG</span></div>
+      <div><span class="k">OUT</span>1920×1080 · 60FPS<span class="k">DECK</span>A ▶</div>
+      <div class="wc" style="padding:0">
+        <button title="最小化"><svg viewBox="0 0 10 10"><path d="M0 5.5h10" /></svg></button>
+        <button title="最大化"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" /></svg></button>
+        <button class="close" title="閉じる"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" /></svg></button>
+      </div>
+    </div>
+    <div class="hdr2">
+      <div class="logo2"><b>DaruDrop</b><span class="mono dim">AUTO MIX + AUTO VJ</span></div>
+      <div class="spec" style="color:var(--ink-2)">Library: 128 tracks / 6 playlists</div>
+      <div class="nav"><span class="on">LIVE</span><span>LIBRARY</span><span>TRACKS</span><span>SHADERS</span><span>SETTINGS</span></div>
+    </div>
+    <div class="body">
+      <div class="frame preview"></div>
+      <div class="panel"><div class="panel__label">NEXT MIX</div><div class="cells"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="deck"><span class="deck__id">A</span><span>01 rise <span class="mono dim">128.0 · 8A</span></span><div class="wave"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 出力画面 ======================= -->
+<section class="variant">
+  <div class="variant__head"><span class="variant__id">+</span><span class="variant__name">出力画面（ウィンドウ表示のとき）</span></div>
+  <p class="variant__note">全画面のときはバーを出さない（今と同じ）。ウィンドウで出しているときだけ、映像のじゃまをしない黒い細帯（28px）。どの案を選んでもこれで合わせる。</p>
+  <div class="outs">
+    <div class="out">
+      <div class="out__bar">
+        <span>DARUDROP · OUTPUT · PULSE RINGS</span>
+        <div class="wc">
+          <button title="全画面（F）"><svg viewBox="0 0 10 10"><path d="M0 3V0h3M7 0h3v3M10 7v3H7M3 10H0V7" /></svg></button>
+          <button title="最小化"><svg viewBox="0 0 10 10"><path d="M0 5.5h10" /></svg></button>
+          <button class="close" title="閉じる"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" /></svg></button>
+        </div>
+      </div>
+      <div class="out__view"></div>
+    </div>
+    <ul class="note-list">
+      <li><b>作り方</b>：ウィンドウの OS のバーを消し（frame をなくす）、アプリの画面の中にバーを描く。つかんで動かせる場所は CSS で指定する。</li>
+      <li><b>気をつける点</b>：最大化ボタンにマウスを乗せたときに出る Windows 11 の「スナップのレイアウト」は、自前のボタンだと出ない。残したいなら、ボタンだけ OS のもの（色はアプリに合わせられる）を使う方法もある。</li>
+      <li>画面の端をつかんでの大きさ変更、ダブルクリックで最大化、Win+矢印 のスナップはどの案でも使える。</li>
+    </ul>
+  </div>
+</section>
+</body>
+</html>
