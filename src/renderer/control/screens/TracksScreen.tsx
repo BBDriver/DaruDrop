@@ -185,11 +185,12 @@ function TrackEditor({ track }: { track: Track }) {
           {analyzing ? 'ANALYZING…' : track.analysisError ? `解析失敗：${track.analysisError}` : track.analyzedAt ? sourceLabel(track) : '未解析'}
         </span>
         <div className="btn-group">
-          <button className={`btn ${playingHere ? 'is-on' : ''}`} onClick={playHere} title="この曲を再生する（プレイリストに入っていればその位置から）">
-            ▶ PLAY
-          </button>
-          <button className="btn" onClick={() => void player.pause()} disabled={status !== 'playing'} title="一時停止（PLAY で続きから）">
-            ❚❚ PAUSE
+          <button
+            className={`btn btn--play ${playingHere ? 'is-on' : ''}`}
+            onClick={() => (playingHere ? void player.pause() : playHere())}
+            title={playingHere ? '一時停止（もう一度押すと続きから）' : 'この曲を再生する（一時停止中なら続きから。プレイリストに入っていればその位置から）'}
+          >
+            {playingHere ? '❚❚ PAUSE' : '▶ PLAY'}
           </button>
           <button className="btn" onClick={() => player.stop()} disabled={status === 'stopped'} title="止める">
             ■ STOP
