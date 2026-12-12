@@ -56,12 +56,57 @@ export interface TransitionSpec {
 }
 
 /** transitions.json の1件（曲の組ごとの設定）。保存していない組は既定のつなぎ方を使う */
-export interface TransitionRecord {
-  fromId: string
-  toId: string
+export interface TransitionChoice {
   preset: PresetId
   lengthBars: number
+  /** ビートマッチング（F-12）。省略は ON。テンポ差が上限を超える・拍子が違うときは ON でも自動で OFF */
+  beatMatch?: boolean
+  /** つなぎの開始位置を、既定（抜ける曲の終わり − 長さ）から何小節ずらすか（負で早める） */
+  shiftBars?: number
+  /** 編集した線（F-13）。あればプリセットの線の代わりに使う */
+  custom?: { overlapBars: number; out: Lanes; in: Lanes }
+}
+
+export interface TransitionRecord extends TransitionChoice {
+  fromId: string
+  toId: string
   updatedAt: string
+}
+
+/** 保存された値を確かめて、使ってよいものだけ残す（壊れた transitions.json や画面からの値に備える） */
+export function sanitizeChoice(c: unknown): TransitionChoice | null {
+  if (!c || typeof c !== 'object') return null
+  const o = c as Record<string, unknown>
+  const preset = PRESETS.find((p) => p.id === o.preset)?.id
+  if (!preset) return null
+  const out: TransitionChoice = { preset, lengthBars: Math.max(0, Math.min(64, Math.round(Number(o.lengthBars) || 0))) }
+  if (typeof o.beatMatch === 'boolean') out.beatMatch = o.beatMatch
+  if (typeof o.shiftBars === 'number' && Number.isFinite(o.shiftBars)) out.shiftBars = Math.max(-64, Math.min(64, Math.round(o.shiftBars)))
+  const cu = o.custom as Record<string, unknown> | undefined
+  if (cu && typeof cu === 'object' && typeof cu.overlapBars === 'number') {
+    const lanes = (v: unknown): Lanes => {
+      const r: Lanes = {}
+      if (!v || typeof v !== 'object') return r
+      for (const name of Object.keys(LANES) as LaneName[]) {
+        const pts = (v as Record<string, unknown>)[name]
+        if (!Array.isArray(pts)) continue
+        const lane = LANES[name]
+        const clean = pts
+          .slice(0, 1024)
+          .filter((p) => p && Number.isFinite(p.beat) && Number.isFinite(p.value))
+          .map((p) => ({
+            beat: Math.max(0, Math.min(4096, Number(p.beat))),
+            value: Math.max(lane.min, Math.min(lane.max, Number(p.value))),
+            curve: (['linear', 'curve', 'step'] as const).includes(p.curve) ? (p.curve as CurveType) : 'linear',
+          }))
+          .sort((a, b) => a.beat - b.beat)
+        if (clean.length) r[name] = clean
+      }
+      return r
+    }
+    out.custom = { overlapBars: Math.max(0, Math.min(64, cu.overlapBars)), out: lanes(cu.out), in: lanes(cu.in) }
+  }
+  return out
 }
 
 export const transitionKey = (fromId: string, toId: string): string => `${fromId}>${toId}`

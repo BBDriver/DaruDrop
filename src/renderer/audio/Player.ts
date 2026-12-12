@@ -1,6 +1,9 @@
 import { barAtMs, beatAtMs, msAtBar, msAtBeat, nextBeatMs, type BeatGrid } from '@shared/beatgrid'
 import { mediaUrl } from '@shared/ipc'
-import { buildPreset, FALLBACK_BPM, fitLengthBars, type PresetId, type TransitionSpec } from '@shared/transition'
+import { beatMatchAllowed, buildTempoPlan, type TempoPlan } from '@shared/tempoPlan'
+import { buildPreset, FALLBACK_BPM, fitLengthBars, type PresetId, type TransitionChoice, type TransitionSpec } from '@shared/transition'
+import type { TempoEngine } from '@shared/types'
+import { stretchBuffer } from './stretch/stretcher'
 import { Deck, type DeckId } from './Deck'
 import { PlaybackQueue } from './PlaybackQueue'
 import { Analyzer } from './analysis'
@@ -45,6 +48,19 @@ export interface MixInfo {
   secPerBar: number
   /** デッキに予約済みか（false はまだ計画だけ） */
   scheduled: boolean
+  beatMatch: BeatMatchInfo
+}
+
+/** ビートマッチングの状態（画面に出す） */
+export interface BeatMatchInfo {
+  /** off：しない（理由は reason）、same：テンポが同じで伸縮しない、pending：伸縮を作っている、ready：作り終えた、late：間に合わず伸縮なしでつないだ */
+  state: 'off' | 'same' | 'pending' | 'ready' | 'late'
+  /** 入る曲の速さの倍率（出る曲の BPM ÷ 入る曲の BPM） */
+  tempo: number
+  reason: string | null
+  engine: TempoEngine
+  /** 伸縮にかかった時間（ms） */
+  renderMs: number | null
 }
 
 /** 今聞こえている位置の拍（LIVE の拍の表示・映像の u_beat 用） */
@@ -64,7 +80,7 @@ export interface BeatInfo {
 }
 
 /** 曲の組ごとに、どのつなぎ方を使うか（保存した設定か既定値） */
-export type TransitionResolver = (fromId: string, toId: string) => { preset: PresetId; lengthBars: number }
+export type TransitionResolver = (fromId: string, toId: string) => TransitionChoice
 
 interface MixPlan {
   fromId: string
@@ -76,6 +92,11 @@ interface MixPlan {
   endCtx: number
   /** 入る曲をどの位置（秒）から鳴らすか。拍グリッドがあれば最初の1拍目 */
   inOffsetSec: number
+  /** ビートマッチングで入る曲を伸縮する計画（しないなら null） */
+  tempoPlan: TempoPlan | null
+  /** 伸縮の結果を使い回すための鍵 */
+  stretchKey: string | null
+  beatMatch: BeatMatchInfo
 }
 
 interface ActiveMix extends MixPlan {
@@ -88,6 +109,8 @@ const SCHEDULE_AHEAD_SEC = 3
 /** 曲の先読みを始めるのは、残りがこの秒数を切ったとき */
 const PRELOAD_AHEAD_SEC = 45
 const TICK_MS = 50
+/** ビートマッチングのあと、元のテンポへ戻すのにかける小節数（つなぎが終わってから） */
+const RAMP_BARS = 8
 
 /**
  * 再生エンジン。AudioContext・マスター音量・デッキA/Bを持つ。
@@ -124,6 +147,27 @@ export class Player {
   onDecoded: ((trackId: string, durationSec: number) => void) | null = null
   /** 曲の組ごとのつなぎ方（画面側の設定から決める） */
   resolveTransition: TransitionResolver = () => ({ preset: 'fade', lengthBars: 8 })
+
+  /** 伸縮の結果（鍵 → 作っている途中・でき上がり）。最近のものだけ残す */
+  private stretches = new Map<string, { state: 'pending' | 'ready' | 'failed'; buffer?: AudioBuffer; ms?: number }>()
+
+  private requestStretch(key: string, buf: AudioBuffer, plan: TempoPlan, engine: TempoEngine): void {
+    if (this.stretches.has(key)) return
+    this.stretches.set(key, { state: 'pending' })
+    while (this.stretches.size > 4) this.stretches.delete(this.stretches.keys().next().value!)
+    stretchBuffer(this.ctx, buf, plan, engine)
+      .then((r) => {
+        if (this.stretches.has(key)) this.stretches.set(key, { state: 'ready', buffer: r.buffer, ms: r.ms })
+        this.emit()
+      })
+      .catch((e) => {
+        console.warn('[beatmatch] 伸縮に失敗', e)
+        if (this.stretches.has(key)) this.stretches.set(key, { state: 'failed' })
+        this.emit()
+      })
+  }
+  /** ビートマッチングの設定（テンポ差の上限 %・伸縮のエンジン） */
+  getBeatMatchSettings: () => { maxPct: number; engine: TempoEngine } = () => ({ maxPct: 8, engine: 'soundtouch' })
   /** 曲の拍グリッド（BPM が分からなければ null） */
   getTrackGrid: (trackId: string) => BeatGrid | null = () => null
 
@@ -216,7 +260,7 @@ export class Player {
       deck: deckId,
       playing: this.status === 'playing' && deck.isRunning,
       positionSec: heard,
-      bpm: p.bpm,
+      bpm: p.bpm * deck.tempoAt(now),
       beat: p.beat,
       bar: p.bar,
       beatInBar: p.beatInBar,
@@ -327,7 +371,7 @@ export class Player {
     let k = Math.max(from, (this.clickedUpTo.get(key) ?? -Infinity) + 1)
     for (; k <= to; k++) {
       const ms = msAtBeat(g, k)
-      const when = now + (ms / 1000 - posNow)
+      const when = now + (ms / 1000 - posNow) / deck.tempoAt(now)
       const down = barAtMs(g, ms + 0.01).beatInBar < 0.01
       this.click(when, down)
       this.clickedUpTo.set(key, k)
@@ -628,6 +672,7 @@ export class Player {
       const buf = this.readyBuffer(nextId)
       if (buf) {
         const plan = this.planMix(nextId, buf.duration)
+        if (plan?.tempoPlan && plan.stretchKey) this.requestStretch(plan.stretchKey, buf, plan.tempoPlan, plan.beatMatch.engine)
         if (plan && plan.startCtx - now < SCHEDULE_AHEAD_SEC) {
           this.scheduleMix(plan, buf)
           return
@@ -671,7 +716,7 @@ export class Player {
     const naturalEnd = cur.naturalEndCtxTime
     const overlaps = preset === 'fade' || preset === 'bassSwap'
     // 重ねるつなぎは終わりの手前から、カットは「終わり − 長さ」の位置で、なしは曲の終わりで切り替える
-    let start = startAt ?? (preset === 'none' ? naturalEnd : naturalEnd - lengthBars * secPerBar)
+    let start = startAt ?? (preset === 'none' ? naturalEnd : naturalEnd - (lengthBars - (choice.shiftBars ?? 0)) * secPerBar)
     if (grid && preset !== 'none') {
       if (startAt !== undefined) {
         // MIX NOW：次の拍の頭から
@@ -693,7 +738,51 @@ export class Player {
     // 入る曲は最初の1拍目から鳴らす（なしのときは曲の頭から）
     const inGrid = this.getTrackGrid(toId)
     const inOffsetSec = inGrid && preset !== 'none' ? Math.max(0, msAtBar(inGrid, 0) / 1000) : 0
-    const spec = buildPreset(preset, lengthBars, beatsPerBar)
+    // 編集した線は、種類と長さが保存したときのままのときだけ使う（短い曲で縮めたときはプリセットに戻す）
+    const custom = choice.custom && preset === choice.preset && lengthBars === choice.lengthBars ? choice.custom : null
+    const spec: TransitionSpec = custom
+      ? { preset, lengthBars, overlapBars: custom.overlapBars, out: custom.out, in: custom.in }
+      : buildPreset(preset, lengthBars, beatsPerBar)
+
+    // ビートマッチング（F-12）：重ねるつなぎで、拍グリッドが両方あり、テンポ差が上限以内・拍子が同じとき
+    const { maxPct, engine } = this.getBeatMatchSettings()
+    const outBpm = 60 / secPerBeat
+    let beatMatch: BeatMatchInfo = { state: 'off', tempo: 1, reason: null, engine, renderMs: null }
+    let tempoPlan: TempoPlan | null = null
+    let stretchKey: string | null = null
+    const inStart = inOffsetSec < toDurationSec - 1 ? inOffsetSec : 0
+    if (spec.overlapBars <= 0) beatMatch.reason = '重ねないつなぎ'
+    else if (choice.beatMatch === false) beatMatch.reason = 'この組は OFF'
+    else if (!grid || !inGrid) beatMatch.reason = 'BPM が分からない'
+    else {
+      const inPos = barAtMs(inGrid, inStart * 1000 + 1)
+      const ok = beatMatchAllowed(outBpm, inPos.bpm, beatsPerBar, inPos.beatsPerBar, maxPct)
+      beatMatch.tempo = ok.tempo
+      if (!ok.ok) beatMatch.reason = ok.reason
+      else if (Math.abs(ok.tempo - 1) < 0.0005) beatMatch = { ...beatMatch, state: 'same' }
+      else {
+        const matchBeats = spec.overlapBars * beatsPerBar
+        const rampBeats = RAMP_BARS * inPos.beatsPerBar
+        const b0 = Math.round(beatAtMs(inGrid, inStart * 1000))
+        const times: number[] = []
+        for (let k = 0; k <= matchBeats + rampBeats; k++) {
+          const t = msAtBeat(inGrid, b0 + k) / 1000
+          if (t > toDurationSec - 0.5) break
+          times.push(t)
+        }
+        if (times.length > matchBeats) {
+          tempoPlan = buildTempoPlan(times, ok.tempo, matchBeats, rampBeats)
+          stretchKey = `${toId}|${engine}|${ok.tempo.toFixed(6)}|${times[0].toFixed(4)}|${matchBeats}|${rampBeats}`
+          const job = this.stretches.get(stretchKey)
+          beatMatch = {
+            ...beatMatch,
+            state: job?.state === 'ready' ? 'ready' : job?.state === 'failed' ? 'late' : 'pending',
+            renderMs: job?.ms ?? null,
+            reason: job?.state === 'failed' ? '伸縮に失敗' : null,
+          }
+        } else beatMatch.reason = '入る曲が短い'
+      }
+    }
     return {
       fromId,
       toId,
@@ -702,7 +791,10 @@ export class Player {
       secPerBar,
       startCtx: start,
       endCtx: start + spec.overlapBars * secPerBar,
-      inOffsetSec: inOffsetSec < toDurationSec - 1 ? inOffsetSec : 0,
+      inOffsetSec: inStart,
+      tempoPlan,
+      stretchKey,
+      beatMatch,
     }
   }
 
@@ -714,7 +806,17 @@ export class Player {
     const inn = this.decks[inDeck]
     inn.load(plan.toId, buf)
     inn.scheduleLanes(plan.spec.in, plan.startCtx, plan.secPerBeat)
-    inn.start(plan.startCtx, plan.inOffsetSec)
+    const job = plan.stretchKey ? this.stretches.get(plan.stretchKey) : undefined
+    if (plan.tempoPlan && job?.state === 'ready' && job.buffer) {
+      inn.startStretched(plan.startCtx, job.buffer, plan.tempoPlan)
+      plan = { ...plan, beatMatch: { ...plan.beatMatch, state: 'ready', renderMs: job.ms ?? null } }
+    } else {
+      inn.start(plan.startCtx, plan.inOffsetSec)
+      if (plan.tempoPlan) {
+        // 伸縮が間に合わなかった：伸縮なしでつなぐ（音は途切れさせない）
+        plan = { ...plan, tempoPlan: null, beatMatch: { ...plan.beatMatch, state: 'late', reason: '伸縮が間に合わない' } }
+      }
+    }
     out.scheduleLanes(plan.spec.out, plan.startCtx, plan.secPerBeat)
     out.stopAt(plan.endCtx)
     this.mix = { ...plan, outDeck, inDeck }
@@ -763,6 +865,7 @@ export class Player {
       endCtx: p.endCtx,
       secPerBar: p.secPerBar,
       scheduled,
+      beatMatch: p.beatMatch,
     }
   }
 

@@ -1,3 +1,4 @@
+import { inAtOut, tempoAtOut, type TempoPlan } from '@shared/tempoPlan'
 import { LANES, sampleLane, type LaneName, type Lanes } from '@shared/transition'
 
 export type DeckId = 'A' | 'B'
@@ -44,6 +45,11 @@ export class Deck {
   private heldPosition = 0
   /** 予約した停止時刻（つなぎで抜けていくとき） */
   private plannedStop = Infinity
+  /**
+   * ビートマッチング中：伸縮した音（stretched）を鳴らし、その後ろに元の音を続ける。
+   * 位置は計画（plan）で伸縮後の時刻から曲内の位置へ直す
+   */
+  private stretch: { plan: TempoPlan; tail: AudioBufferSourceNode } | null = null
 
   constructor(
     readonly id: DeckId,
@@ -103,7 +109,37 @@ export class Deck {
   /** 曲の最後まで流したときに終わる時刻 */
   get naturalEndCtxTime(): number {
     if (!this.source || !this.buffer) return Infinity
+    if (this.stretch) return this.startCtxTime + this.stretch.plan.outDuration + (this.buffer.duration - this.stretch.plan.inEnd)
     return this.startCtxTime + (this.buffer.duration - this.startOffset)
+  }
+
+  /** 今の再生の速さ（ビートマッチングで伸縮している間だけ 1 以外） */
+  tempoAt(now = this.ctx.currentTime): number {
+    if (!this.stretch || !this.source) return 1
+    return tempoAtOut(this.stretch.plan, now - this.startCtxTime)
+  }
+
+  /**
+   * ビートマッチングして鳴らす：when に伸縮した音（計画の最初の位置から）を鳴らし始め、
+   * 伸縮の範囲が終わったら、元の音を続きの位置から鳴らす（サンプル単位でつながる）
+   */
+  startStretched(when: number, stretched: AudioBuffer, plan: TempoPlan): void {
+    if (!this.buffer) return
+    this.stopSource()
+    const at = Math.max(when, this.ctx.currentTime)
+    const head = this.ctx.createBufferSource()
+    head.buffer = stretched
+    head.connect(this.input)
+    head.start(at)
+    const tail = this.ctx.createBufferSource()
+    tail.buffer = this.buffer
+    tail.connect(this.input)
+    tail.start(at + stretched.length / stretched.sampleRate, plan.inEnd)
+    this.source = head
+    this.stretch = { plan, tail }
+    this.startCtxTime = at
+    this.startOffset = plan.segments[0]?.inStart ?? 0
+    this.plannedStop = Infinity
   }
 
   /** 鳴り始める AudioContext 時刻（予約中なら未来） */
@@ -138,6 +174,7 @@ export class Deck {
     const at = Math.max(when, this.ctx.currentTime)
     src.start(at, off)
     this.source = src
+    this.stretch = null
     this.startCtxTime = at
     this.startOffset = off
     this.plannedStop = Infinity
@@ -147,10 +184,12 @@ export class Deck {
   stopAt(when: number): void {
     if (!this.source) return
     this.plannedStop = when
-    try {
-      this.source.stop(Math.max(when, this.ctx.currentTime))
-    } catch {
-      // すでに止まっている
+    for (const src of [this.source, this.stretch?.tail]) {
+      try {
+        src?.stop(Math.max(when, this.ctx.currentTime))
+      } catch {
+        // すでに止まっている
+      }
     }
   }
 
@@ -158,10 +197,12 @@ export class Deck {
   clearStop(): void {
     if (!this.source || !this.buffer) return
     this.plannedStop = Infinity
-    try {
-      this.source.stop(this.naturalEndCtxTime + 1)
-    } catch {
-      // すでに止まっている
+    for (const src of [this.source, this.stretch?.tail]) {
+      try {
+        src?.stop(this.naturalEndCtxTime + 1)
+      } catch {
+        // すでに止まっている
+      }
     }
   }
 
@@ -174,7 +215,9 @@ export class Deck {
   /** 曲内の現在位置（秒） */
   position(now = this.ctx.currentTime): number {
     if (!this.source || !this.buffer) return this.heldPosition
-    const p = this.startOffset + Math.max(0, Math.min(now, this.plannedStop) - this.startCtxTime)
+    const elapsed = Math.max(0, Math.min(now, this.plannedStop) - this.startCtxTime)
+    if (this.stretch) return Math.min(inAtOut(this.stretch.plan, elapsed), this.buffer.duration)
+    const p = this.startOffset + elapsed
     return Math.min(p, this.buffer.duration)
   }
 
@@ -212,6 +255,16 @@ export class Deck {
   }
 
   private stopSource(): void {
+    const tail = this.stretch?.tail
+    this.stretch = null
+    if (tail) {
+      try {
+        tail.stop()
+      } catch {
+        // まだ start 前などは無視してよい
+      }
+      tail.disconnect()
+    }
     if (!this.source) return
     const src = this.source
     this.source = null

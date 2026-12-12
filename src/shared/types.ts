@@ -1,5 +1,8 @@
 import type { PresetId, TransitionRecord } from './transition'
 
+/** テンポ伸縮のエンジン（未決事項：聞き比べて決める） */
+export type TempoEngine = 'soundtouch' | 'rubberband'
+
 // 要件定義「データ設計」に対応する型。ステップ1で使わない項目も先に枠だけ持っておく。
 
 export type BpmSource = 'manual' | 'tap' | 'detected'
@@ -81,6 +84,10 @@ export interface Settings {
   avOffsetMs: number
   /** ビートロック（F-08） */
   beatLock: boolean
+  /** ビートマッチングするテンポ差の上限（%） */
+  beatMatchMaxPct: number
+  /** テンポ伸縮のエンジン */
+  tempoEngine: TempoEngine
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -99,6 +106,8 @@ export const DEFAULT_SETTINGS: Settings = {
   mixDefaultBars: 8,
   avOffsetMs: 0,
   beatLock: false,
+  beatMatchMaxPct: 8,
+  tempoEngine: 'soundtouch',
 }
 
 export interface LibrarySnapshot {

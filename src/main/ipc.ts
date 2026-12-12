@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { ImportProgress, ImportResult, Playlist, Settings, Track, TrackPatch } from '@shared/types'
+import type { TransitionChoice } from '@shared/transition'
 import { collectAudioFiles, readTracks } from './library/scanner'
 import type { LibraryStore } from './store/libraryStore'
 
@@ -61,7 +62,7 @@ export function registerIpc(
 
   ipcMain.handle(
     IPC.saveTransition,
-    (_e, fromId: string, toId: string, choice: { preset: string; lengthBars: number } | null) => {
+    (_e, fromId: string, toId: string, choice: TransitionChoice | null) => {
       if (typeof fromId !== 'string' || typeof toId !== 'string') throw new Error('saveTransition: 曲IDが必要です')
       return store.saveTransition(fromId, toId, choice)
     },

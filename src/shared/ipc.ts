@@ -1,6 +1,6 @@
 import type { DisplayInfo, OutputState } from './output'
 import type { ShaderInfo, ShaderMeta } from './shader'
-import type { PresetId, TransitionRecord } from './transition'
+import type { TransitionChoice, TransitionRecord } from './transition'
 import type {
   ImportProgress,
   ImportResult,
@@ -66,7 +66,7 @@ export interface DaruApi {
   saveTransition(
     fromId: string,
     toId: string,
-    choice: { preset: PresetId; lengthBars: number } | null,
+    choice: TransitionChoice | null,
   ): Promise<TransitionRecord[]>
   /** ドロップされた File の実パス */
   getPathForFile(file: File): string

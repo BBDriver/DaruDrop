@@ -7,7 +7,7 @@ import {
   type Settings,
   type Track,
 } from '@shared/types'
-import { transitionKey, type PresetId, type TransitionRecord } from '@shared/transition'
+import { transitionKey, type TransitionChoice, type TransitionRecord } from '@shared/transition'
 
 export type LibraryView = { kind: 'playlist'; id: string } | { kind: 'all' }
 
@@ -39,7 +39,11 @@ interface LibraryState {
   rescan(): Promise<void>
   updateSettings(patch: Partial<Settings>): void
   /** 曲の組のつなぎを保存する。null で既定のつなぎ方に戻す */
-  setTransition(fromId: string, toId: string, choice: { preset: PresetId; lengthBars: number } | null): void
+  setTransition(fromId: string, toId: string, choice: TransitionChoice | null): void
+  /**
+   * 曲の組のつなぎを一部だけ変える（今の値に重ねる）。種類か長さを変えたら、編集した線は捨ててプリセットの線に戻す
+   */
+  updateTransition(fromId: string, toId: string, patch: Partial<TransitionChoice>): void
   clearError(): void
 }
 
@@ -54,9 +58,12 @@ export function resolveTransition(
   fromId: string,
   toId: string,
   state: Pick<LibraryState, 'transitions' | 'settings'> = useLibrary.getState(),
-): { preset: PresetId; lengthBars: number; saved: boolean } {
+): TransitionChoice & { saved: boolean } {
   const rec = state.transitions[transitionKey(fromId, toId)]
-  if (rec) return { preset: rec.preset, lengthBars: rec.lengthBars, saved: true }
+  if (rec) {
+    const { fromId: _f, toId: _t, updatedAt: _u, ...choice } = rec
+    return { ...choice, saved: true }
+  }
   return { preset: state.settings.mixDefaultPreset, lengthBars: state.settings.mixDefaultBars, saved: false }
 }
 
@@ -215,11 +222,20 @@ export const useLibrary = create<LibraryState>((set, get) => {
       }
     },
 
+    updateTransition(fromId, toId, patch) {
+      const { saved: _s, ...cur } = resolveTransition(fromId, toId, get())
+      const next: TransitionChoice = { ...cur, ...patch }
+      if ((patch.preset !== undefined && patch.preset !== cur.preset) || (patch.lengthBars !== undefined && patch.lengthBars !== cur.lengthBars)) {
+        if (!('custom' in patch)) delete next.custom
+      }
+      get().setTransition(fromId, toId, next)
+    },
+
     setTransition(fromId, toId, choice) {
       const key = transitionKey(fromId, toId)
       const next = { ...get().transitions }
       if (choice) {
-        next[key] = { fromId, toId, preset: choice.preset, lengthBars: choice.lengthBars, updatedAt: now() }
+        next[key] = { ...choice, fromId, toId, updatedAt: now() }
       } else {
         delete next[key]
       }

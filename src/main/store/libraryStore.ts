@@ -7,7 +7,7 @@ import {
   type Track,
   type TrackPatch,
 } from '@shared/types'
-import { PRESETS, transitionKey, type TransitionRecord } from '@shared/transition'
+import { sanitizeChoice, transitionKey, type TransitionChoice, type TransitionRecord } from '@shared/transition'
 import { DebouncedJsonWriter, readJson } from './jsonFile'
 
 interface TracksFile {
@@ -119,16 +119,15 @@ export class LibraryStore {
   saveTransition(
     fromId: string,
     toId: string,
-    choice: { preset: string; lengthBars: number } | null,
+    choice: TransitionChoice | null,
   ): TransitionRecord[] {
     const key = transitionKey(fromId, toId)
     if (!choice) {
       this.transitions.delete(key)
     } else {
-      const preset = PRESETS.find((p) => p.id === choice.preset)?.id
-      if (!preset) throw new Error(`saveTransition: 不明なプリセット ${choice.preset}`)
-      const lengthBars = Math.max(0, Math.min(64, Math.round(Number(choice.lengthBars) || 0)))
-      this.transitions.set(key, { fromId, toId, preset, lengthBars, updatedAt: new Date().toISOString() })
+      const c = sanitizeChoice(choice)
+      if (!c) throw new Error('saveTransition: つなぎの値が読めません')
+      this.transitions.set(key, { ...c, fromId, toId, updatedAt: new Date().toISOString() })
     }
     const all = [...this.transitions.values()]
     this.transitionsWriter.schedule({ version: 1, transitions: all })

@@ -33,6 +33,10 @@ export function trackGrid(t: Track | undefined): BeatGrid | null {
   return g
 }
 player.getTrackGrid = (trackId) => trackGrid(useLibrary.getState().tracks[trackId])
+player.getBeatMatchSettings = () => {
+  const st = useLibrary.getState().settings
+  return { maxPct: st.beatMatchMaxPct, engine: st.tempoEngine }
+}
 
 /** 今聞こえている拍を、出力画面・プレビューに渡す時計にする */
 export function currentBeatClock(): BeatClock | null {
@@ -63,7 +67,9 @@ useLibrary.subscribe((s, prev) => {
     s.transitions !== prev.transitions ||
     s.tracks !== prev.tracks ||
     s.settings.mixDefaultPreset !== prev.settings.mixDefaultPreset ||
-    s.settings.mixDefaultBars !== prev.settings.mixDefaultBars
+    s.settings.mixDefaultBars !== prev.settings.mixDefaultBars ||
+    s.settings.beatMatchMaxPct !== prev.settings.beatMatchMaxPct ||
+    s.settings.tempoEngine !== prev.settings.tempoEngine
   ) {
     player.replanMix()
   }

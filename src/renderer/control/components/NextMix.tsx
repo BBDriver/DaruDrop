@@ -33,11 +33,12 @@ export function NextMixPanel() {
   const toId = usePlayer((s) => s.nextTrackId)
   const status = usePlayer((s) => s.status)
   const choice = useMixChoice(fromId, toId)
+  const updateTransition = useLibrary((s) => s.updateTransition)
   const setTransition = useLibrary((s) => s.setTransition)
   const { mix, now } = useNextMix()
 
   const set = (preset: PresetId, lengthBars: number): void => {
-    if (fromId && toId) setTransition(fromId, toId, { preset, lengthBars })
+    if (fromId && toId) updateTransition(fromId, toId, { preset, lengthBars })
   }
 
   const mixing = !!mix && mix.scheduled && now >= mix.startCtx
@@ -152,6 +153,7 @@ function cellsView(mix: MixInfo | null, now: number): { filled: number; text: st
 export function MixSelect({ fromId, toId }: { fromId: string; toId: string }) {
   const choice = useMixChoice(fromId, toId)
   const setTransition = useLibrary((s) => s.setTransition)
+  const updateTransition = useLibrary((s) => s.updateTransition)
   const defaults = useLibrary((s) => s.settings)
   if (!choice) return null
   const value = choice.saved ? `${choice.preset}:${choice.preset === 'none' ? 0 : choice.lengthBars}` : ''
@@ -174,7 +176,7 @@ export function MixSelect({ fromId, toId }: { fromId: string; toId: string }) {
         const v = e.target.value
         if (!v) return setTransition(fromId, toId, null)
         const [preset, bars] = v.split(':')
-        setTransition(fromId, toId, { preset: preset as PresetId, lengthBars: Number(bars) })
+        updateTransition(fromId, toId, { preset: preset as PresetId, lengthBars: Number(bars) })
       }}
     >
       <option value="">{`DEF · ${label(defaults.mixDefaultPreset, defaults.mixDefaultBars)}`}</option>
