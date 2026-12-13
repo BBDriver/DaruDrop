@@ -12,6 +12,11 @@ export interface StretchInput {
   channels: Float32Array[]
   sampleRate: number
   plan: TempoPlan
+  /**
+   * できた分から少しずつ受け取る（曲全体を伸縮するとき、頭ができたらすぐ鳴らすため）。
+   * chunk は出力の at フレーム目からの続き。最後の chunk のあとに戻り値（全体）も返る
+   */
+  onChunk?: (chunk: Float32Array[], at: number) => void
 }
 
 /** 計画の範囲を、計画どおりの長さで返す（チャンネルごと） */
@@ -21,14 +26,79 @@ function frames(sec: number, sr: number): number {
   return Math.round(sec * sr)
 }
 
-/** 出力を計画の長さにそろえる（頭の遅れを切り、足りなければ0で埋める） */
-function fit(out: Float32Array[], skip: number, length: number): Float32Array[] {
-  return out.map((ch) => {
-    const r = new Float32Array(length)
-    if (skip >= 0) r.set(ch.subarray(skip, skip + length))
-    else r.set(ch.subarray(0, length + skip), -skip)
-    return r
-  })
+
+/**
+ * エンジンの出力をためて、頭の遅れ（skip）を除いた「計画どおりの出力」として少しずつ渡す。
+ * skip が負なら、頭に無音を足す（fit と同じ並び）
+ */
+export class OutCollector {
+  private raw: Float32Array[]
+  private len = 0
+  private emitted = 0
+  skip = 0
+  constructor(
+    nch: number,
+    private readonly want: number,
+    private readonly onChunk?: (chunk: Float32Array[], at: number) => void,
+    /** これだけたまったら渡す（フレーム） */
+    private readonly every = 44100 * 2,
+  ) {
+    this.raw = Array.from({ length: nch }, () => new Float32Array(want + 44100))
+  }
+
+  /** エンジンから出てきた音を足す */
+  push(chs: ArrayLike<number>[], n: number): void {
+    if (this.len + n > this.raw[0].length) {
+      const cap = Math.max(this.len + n, Math.ceil(this.raw[0].length * 1.5))
+      this.raw = this.raw.map((r) => {
+        const x = new Float32Array(cap)
+        x.set(r.subarray(0, this.len))
+        return x
+      })
+    }
+    for (let c = 0; c < this.raw.length; c++) {
+      const src = chs[c] ?? chs[0]
+      const dst = this.raw[c]
+      if (src instanceof Float32Array) dst.set(src.subarray(0, n), this.len)
+      else for (let i = 0; i < n; i++) dst[this.len + i] = src[i]
+    }
+    this.len += n
+    if (this.onChunk && this.ready() - this.emitted >= this.every) this.emit(this.ready())
+  }
+
+  /** 計画どおりの出力として、今そろっているフレーム数 */
+  private ready(): number {
+    return Math.max(0, Math.min(this.want, this.len - this.skip))
+  }
+
+  /** 出力の [emitted, upto) を渡す */
+  private emit(upto: number): void {
+    if (!this.onChunk || upto <= this.emitted) return
+    const at = this.emitted
+    this.onChunk(this.slice(at, upto), at)
+    this.emitted = upto
+  }
+
+  private slice(from: number, to: number): Float32Array[] {
+    return this.raw.map((r) => {
+      const out = new Float32Array(to - from)
+      // 出力 i ← raw[i + skip]（範囲外は無音）
+      const a = Math.max(from, -this.skip)
+      const b = Math.min(to, this.len - this.skip)
+      if (b > a) out.set(r.subarray(a + this.skip, b + this.skip), a - from)
+      return out
+    })
+  }
+
+  /** 終わり：残りを渡して、計画の長さの全体を返す */
+  finish(): Float32Array[] {
+    if (this.onChunk) {
+      this.emit(this.want)
+      // 少しずつ受け取る側は全体を自分で組み立てるので、二重に持たない
+      return []
+    }
+    return this.slice(0, this.want)
+  }
 }
 
 // ---- SoundTouch（LGPL-2.1、JS） ----
@@ -44,24 +114,28 @@ export const stretchSoundTouch: StretchFn = (input) => stretchSoundTouchWith(inp
 export const SOUNDTOUCH_PARAMS = { sequenceMs: 30, seekWindowMs: 10, overlapMs: 6, delayMs: -6 }
 
 export function stretchSoundTouchWith(
-  { channels, sampleRate, plan }: StretchInput,
+  { channels, sampleRate, plan, onChunk }: StretchInput,
   p: { sequenceMs: number; seekWindowMs: number; overlapMs: number; delayMs: number },
 ): Float32Array[] {
   const st = new SoundTouch()
   st.stretch.setParameters(sampleRate, p.sequenceMs, p.seekWindowMs, p.overlapMs)
   const L = channels[0]
   const R = channels[1] ?? channels[0]
-  const outL: number[] = []
-  const outR: number[] = []
+  const want = frames(plan.outDuration, sampleRate)
+  const out = new OutCollector(2, want, onChunk, sampleRate * 2)
+  out.skip = Math.round((p.delayMs / 1000) * sampleRate)
   const pull = (): void => {
     const n = st.outputBuffer.frameCount
     if (n <= 0) return
     const tmp = new Float32Array(n * 2)
     st.outputBuffer.receiveSamples(tmp, n)
+    const l = new Float32Array(n)
+    const r = new Float32Array(n)
     for (let i = 0; i < n; i++) {
-      outL.push(tmp[i * 2])
-      outR.push(tmp[i * 2 + 1])
+      l[i] = tmp[i * 2]
+      r[i] = tmp[i * 2 + 1]
     }
+    out.push([l, r], n)
   }
   const feed = (from: number, to: number, tempo: number): void => {
     st.tempo = tempo
@@ -83,8 +157,7 @@ export function stretchSoundTouchWith(
   // 遅れて出てくる分を押し出すため、続きの音を元の速さで少し流す
   const tailFrom = frames(plan.inEnd, sampleRate)
   feed(tailFrom, tailFrom + frames(1, sampleRate), 1)
-  const want = frames(plan.outDuration, sampleRate)
-  return fit([Float32Array.from(outL), Float32Array.from(outR)], Math.round((p.delayMs / 1000) * sampleRate), want)
+  return out.finish()
 }
 
 // ---- Rubber Band（GPLv2、WASM） ----
@@ -94,8 +167,9 @@ export function stretchSoundTouchWith(
  * 頭に preferred start pad の無音を入れ、start delay の分だけ出力の頭を捨てると、入力と出力の時刻がそろう。
  */
 export function makeRubberBandStretch(api: RubberBandInterface): StretchFn {
-  return ({ channels, sampleRate, plan }) => {
+  return ({ channels, sampleRate, plan, onChunk }) => {
     const nch = channels.length
+    const out = new OutCollector(nch, frames(plan.outDuration, sampleRate), onChunk, sampleRate * 2)
     // RealTime(1) | EngineFiner(536870912) | PitchHighConsistency(67108864)
     const options = 1 | 536870912 | 67108864
     const state = api.rubberband_new(sampleRate, nch, options, 1, 1)
@@ -108,48 +182,56 @@ export function makeRubberBandStretch(api: RubberBandInterface): StretchFn {
       bufs.push(p)
       api.memWritePtr(ptrArr + c * 4, p)
     }
-    const out: number[][] = channels.map(() => [])
     const retrieve = (): void => {
       for (;;) {
         const avail = api.rubberband_available(state)
         if (avail <= 0) break
         const got = api.rubberband_retrieve(state, ptrArr, Math.min(BLOCK, avail))
         if (got <= 0) break
-        for (let c = 0; c < nch; c++) {
-          const d = api.memReadF32(bufs[c], got)
-          for (let i = 0; i < got; i++) out[c].push(d[i])
-        }
+        const chs: Float32Array[] = []
+        for (let c = 0; c < nch; c++) chs.push(api.memReadF32(bufs[c], got))
+        out.push(chs, got)
       }
     }
-    const process = (get: (c: number, i: number) => number, n: number, final: boolean): void => {
+    /** get(c, from, n)：チャンネル c の from から n フレーム */
+    const process = (get: (c: number, from: number, n: number) => Float32Array, n: number, final: boolean): void => {
       for (let a = 0; a < n; a += BLOCK) {
         const m = Math.min(BLOCK, n - a)
-        for (let c = 0; c < nch; c++) {
-          const blk = new Float32Array(m)
-          for (let i = 0; i < m; i++) blk[i] = get(c, a + i)
-          api.memWrite(bufs[c], blk)
-        }
+        for (let c = 0; c < nch; c++) api.memWrite(bufs[c], get(c, a, m))
         api.rubberband_process(state, ptrArr, m, final && a + m >= n ? 1 : 0)
         retrieve()
       }
     }
     const pad = api.rubberband_get_preferred_start_pad(state)
-    process(() => 0, pad, false)
-    const delay = api.rubberband_get_start_delay(state)
+    const silence = new Float32Array(BLOCK)
+    process((_c, _a, m) => silence.subarray(0, m), pad, false)
+    // 頭の遅れ：その分だけ出力の頭を捨てる（pad 中に出てきた分もここに含まれる）
+    out.skip = api.rubberband_get_start_delay(state)
     for (const s of plan.segments) {
       api.rubberband_set_time_ratio(state, 1 / s.tempo)
       const from = frames(s.inStart, sampleRate)
       const to = frames(s.inEnd, sampleRate)
-      process((c, i) => channels[c][from + i] ?? 0, to - from, false)
+      process((c, a, m) => slicePadded(channels[c], from + a, m), to - from, false)
     }
     // 遅れて出てくる分を押し出す（続きの音を元の速さで）
     api.rubberband_set_time_ratio(state, 1)
     const tailFrom = frames(plan.inEnd, sampleRate)
-    process((c, i) => channels[c][tailFrom + i] ?? 0, frames(1, sampleRate), true)
+    process((c, a, m) => slicePadded(channels[c], tailFrom + a, m), frames(1, sampleRate), true)
     retrieve()
+    const result = out.finish()
     for (const p of bufs) api.free(p)
     api.free(ptrArr)
     api.rubberband_delete(state)
-    return fit(out.map((x) => Float32Array.from(x)), delay, frames(plan.outDuration, sampleRate))
+    return result
   }
+}
+
+/** x の from から n フレーム（範囲外は無音） */
+function slicePadded(x: Float32Array, from: number, n: number): Float32Array {
+  if (from >= 0 && from + n <= x.length) return x.subarray(from, from + n)
+  const r = new Float32Array(n)
+  const a = Math.max(0, from)
+  const b = Math.min(x.length, from + n)
+  if (b > a) r.set(x.subarray(a, b), a - from)
+  return r
 }

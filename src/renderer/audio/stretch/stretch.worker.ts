@@ -14,11 +14,17 @@ async function loadRubberBand(): Promise<StretchFn> {
 }
 
 self.onmessage = async (ev: MessageEvent<StretchRequest>) => {
-  const { jobId, engine, channels, sampleRate, plan } = ev.data
+  const { jobId, engine, channels, sampleRate, plan, progressive } = ev.data
   try {
     const t0 = performance.now()
     const fn = engine === 'rubberband' ? await (rubberband ??= loadRubberBand()) : stretchSoundTouch
-    const out = fn({ channels, sampleRate, plan })
+    const onChunk = progressive
+      ? (chunk: Float32Array[], at: number): void => {
+          const msg: StretchResponse = { jobId, chunk: true, channels: chunk, at }
+          self.postMessage(msg, { transfer: chunk.map((c) => c.buffer) })
+        }
+      : undefined
+    const out = fn({ channels, sampleRate, plan, onChunk })
     const res: StretchResponse = { jobId, ok: true, channels: out, ms: performance.now() - t0 }
     self.postMessage(res, { transfer: out.map((c) => c.buffer) })
   } catch (err) {

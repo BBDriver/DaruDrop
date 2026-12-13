@@ -8,8 +8,12 @@ export interface StretchRequest {
   channels: Float32Array[]
   sampleRate: number
   plan: TempoPlan
+  /** できた分から少しずつ返す（chunk のメッセージ）。最後の ok には channels を付けない */
+  progressive?: boolean
 }
 
 export type StretchResponse =
   | { jobId: number; ok: true; channels: Float32Array[]; ms: number }
   | { jobId: number; ok: false; error: string }
+  /** 少しずつ返すとき：出力の at フレーム目からの続き */
+  | { jobId: number; chunk: true; channels: Float32Array[]; at: number }

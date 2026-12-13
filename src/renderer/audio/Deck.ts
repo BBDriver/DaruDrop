@@ -41,6 +41,11 @@ export class Deck {
 
   trackId: string | null = null
   buffer: AudioBuffer | null = null
+  /**
+   * 伸縮しながら鳴らしている曲：載せている音（buffer）は頭の部分だけで、でき上がりはこの長さ（秒）。
+   * 続きができたら grow で差し替える
+   */
+  private fullDuration: number | null = null
 
   private source: AudioBufferSourceNode | null = null
   /** ソースが鳴り始める（鳴り始めた）AudioContext 時刻 */
@@ -129,8 +134,19 @@ export class Deck {
     return this.source !== null
   }
 
+  /** 曲の長さ（伸縮しながら鳴らしている曲は、でき上がりの長さ） */
   get duration(): number {
+    return this.fullDuration ?? this.buffer?.duration ?? 0
+  }
+
+  /** 今鳴らせる長さ（載せている音の長さ） */
+  get available(): number {
     return this.buffer?.duration ?? 0
+  }
+
+  /** 伸縮しながら鳴らしていて、まだ続きを待っている */
+  get growing(): boolean {
+    return this.fullDuration !== null
   }
 
   /** 鳴り終わる AudioContext 時刻（鳴っていなければ Infinity）。停止を予約していればその時刻 */
@@ -142,8 +158,8 @@ export class Deck {
   /** 曲の最後まで流したときに終わる時刻 */
   get naturalEndCtxTime(): number {
     if (!this.source || !this.buffer || this.loop) return Infinity
-    if (this.stretch) return this.startCtxTime + this.stretch.plan.outDuration + (this.buffer.duration - this.stretch.plan.inEnd)
-    return this.startCtxTime + (this.buffer.duration - this.startOffset)
+    if (this.stretch) return this.startCtxTime + this.stretch.plan.outDuration + (this.duration - this.stretch.plan.inEnd)
+    return this.startCtxTime + (this.duration - this.startOffset)
   }
 
   /**
@@ -189,7 +205,7 @@ export class Deck {
   startStretched(when: number, stretched: AudioBuffer, plan: TempoPlan): void {
     if (!this.buffer) return
     this.stopSource()
-    const at = Math.max(when, this.ctx.currentTime)
+    const at = this.frameTime(Math.max(when, this.ctx.currentTime))
     const head = this.ctx.createBufferSource()
     head.buffer = stretched
     head.connect(this.input)
@@ -206,15 +222,31 @@ export class Deck {
     this.plannedStop = Infinity
   }
 
+  /**
+   * 時刻をサンプルの境目に合わせる（切り上げ）。サンプルの途中から鳴らすと、あとで音を差し替えたときに
+   * 新しい音の位置が半端になって継ぎ目が出るので、鳴らし始めはいつもサンプルちょうどにする
+   */
+  private frameTime(t: number): number {
+    const sr = this.ctx.sampleRate
+    return Math.ceil(t * sr - 1e-6) / sr
+  }
+
+  /** 曲の中の位置をサンプルちょうどに丸める */
+  private frameOffset(sec: number): number {
+    const sr = this.buffer?.sampleRate ?? this.ctx.sampleRate
+    return Math.round(sec * sr) / sr
+  }
+
   /** 鳴り始める AudioContext 時刻（予約中なら未来） */
   get startTime(): number {
     return this.startCtxTime
   }
 
-  load(trackId: string, buffer: AudioBuffer): void {
+  load(trackId: string, buffer: AudioBuffer, fullDuration?: number): void {
     this.stop()
     this.trackId = trackId
     this.buffer = buffer
+    this.fullDuration = fullDuration !== undefined && fullDuration > buffer.duration + 1e-3 ? fullDuration : null
     this.heldPosition = 0
     this.resetLanes()
   }
@@ -223,6 +255,7 @@ export class Deck {
     this.stop()
     this.trackId = null
     this.buffer = null
+    this.fullDuration = null
     this.heldPosition = 0
     this.resetLanes()
   }
@@ -234,8 +267,8 @@ export class Deck {
     const src = this.ctx.createBufferSource()
     src.buffer = this.buffer
     src.connect(this.input)
-    const off = clamp(offset, 0, Math.max(0, this.buffer.duration - 0.001))
-    const at = Math.max(when, this.ctx.currentTime)
+    const off = this.frameOffset(clamp(offset, 0, Math.max(0, this.buffer.duration - 0.001)))
+    const at = this.frameTime(Math.max(when, this.ctx.currentTime))
     src.start(at, off)
     this.source = src
     this.stretch = null
@@ -282,7 +315,43 @@ export class Deck {
     if (!this.source || !this.buffer) return this.heldPosition
     const elapsed = Math.max(0, Math.min(now, this.plannedStop) - this.startCtxTime)
     const p = this.stretch ? inAtOut(this.stretch.plan, elapsed) : this.startOffset + elapsed
-    return Math.min(this.wrapLoop(p), this.buffer.duration)
+    return Math.min(this.wrapLoop(p), this.duration)
+  }
+
+  /**
+   * 伸縮しながら鳴らしている曲の、続きのできた音に差し替える（頭は同じ音なので、同じ時刻に切り替えれば継ぎ目は出ない）。
+   * 鳴っていれば少し先の時刻で、新しい音をその位置から鳴らし、古い音を止める
+   */
+  grow(next: AudioBuffer, finished: boolean): void {
+    if (!this.buffer) return
+    this.buffer = next
+    if (finished) this.fullDuration = null
+    const old = this.source
+    if (!old || this.stretch) return
+    const at = this.frameTime(Math.max(this.ctx.currentTime + 0.1, this.startCtxTime))
+    if (at >= this.plannedStop) return
+    // 鳴らし始めも位置もサンプルちょうどなので、差し替えの位置もサンプルちょうどになる（丸めの誤差だけ消す）
+    const pos = this.frameOffset(this.position(at))
+    if (pos >= next.duration) return
+    const src = this.ctx.createBufferSource()
+    src.buffer = next
+    if (this.loop) {
+      src.loopStart = this.loop.from
+      src.loopEnd = this.loop.to
+      src.loop = true
+    }
+    src.connect(this.input)
+    src.start(at, pos)
+    if (Number.isFinite(this.plannedStop)) src.stop(this.plannedStop)
+    old.onended = () => old.disconnect()
+    try {
+      old.stop(at)
+    } catch {
+      // すでに止まっている
+    }
+    this.source = src
+    this.startCtxTime = at
+    this.startOffset = pos
   }
 
   /** ループ中なら、くり返している位置に直す */
