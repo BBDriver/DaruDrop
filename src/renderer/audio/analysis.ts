@@ -173,6 +173,10 @@ export class Analyzer {
     } else {
       this.node.getFloatFrequencyData(this.freq)
       this.node.getFloatTimeDomainData(this.time)
+      if (!this.time.every(Number.isFinite)) {
+        this.time.fill(0)
+        this.freq.fill(-Infinity)
+      }
       const binHz = this.ctx.sampleRate / this.node.fftSize
       const db = rmsDb(this.time)
       // パワーで 0.2 秒ほどならす

@@ -1,7 +1,7 @@
 // テンポ伸縮のワーカー。音声スレッドとも画面とも別のスレッドで、つなぎの部分を前もって作る
 import { RubberBandInterface } from 'rubberband-wasm'
 import wasmBase64 from 'virtual:wasm-base64/rubberband-wasm/dist/rubberband.wasm'
-import { makeRubberBandStretch, stretchSoundTouch, type StretchFn } from './engines'
+import { makeRubberBandStretch, sanitize, stretchSoundTouch, type StretchFn } from './engines'
 import type { StretchRequest, StretchResponse } from './protocol'
 
 let rubberband: Promise<StretchFn> | null = null
@@ -20,11 +20,13 @@ self.onmessage = async (ev: MessageEvent<StretchRequest>) => {
     const fn = engine === 'rubberband' ? await (rubberband ??= loadRubberBand()) : stretchSoundTouch
     const onChunk = progressive
       ? (chunk: Float32Array[], at: number): void => {
+          sanitize(chunk)
           const msg: StretchResponse = { jobId, chunk: true, channels: chunk, at }
           self.postMessage(msg, { transfer: chunk.map((c) => c.buffer) })
         }
       : undefined
     const out = fn({ channels, sampleRate, plan, onChunk })
+    sanitize(out)
     const res: StretchResponse = { jobId, ok: true, channels: out, ms: performance.now() - t0 }
     self.postMessage(res, { transfer: out.map((c) => c.buffer) })
   } catch (err) {

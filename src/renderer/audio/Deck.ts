@@ -34,18 +34,23 @@ const highpassHz = (v: number): number => (v <= 0 ? HP_OPEN : HP_OPEN * Math.pow
  * つなぎの間は、EQ・フィルター・音量を AudioParam の予約で動かす（音声スレッドで正確に動く）。
  */
 export class Deck {
-  readonly volume: GainNode
-  private readonly eqLow: BiquadFilterNode
-  private readonly eqMid: BiquadFilterNode
-  private readonly eqHigh: BiquadFilterNode
-  private readonly hp: BiquadFilterNode
-  private readonly lp: BiquadFilterNode
-  private readonly input: AudioNode
-  private readonly targets: Record<LaneName, LaneTarget[]>
+  // 音の通り道の部品は作り直すことがある（壊れた値 NaN が入って音が出なくなったとき。rebuild）
+  volume!: GainNode
+  private eqLow!: BiquadFilterNode
+  private eqMid!: BiquadFilterNode
+  private eqHigh!: BiquadFilterNode
+  private hp!: BiquadFilterNode
+  private lp!: BiquadFilterNode
+  private input!: AudioNode
+  private targets!: Record<LaneName, LaneTarget[]>
   /** エコー（F-14）：送り → ディレイ（拍に合わせた長さ）→ 帯域を絞って戻す */
-  private readonly echoSend: GainNode
-  private readonly echoDelay: DelayNode
-  private readonly reverbSend: GainNode
+  private echoSend!: GainNode
+  private echoDelay!: DelayNode
+  private reverbSend!: GainNode
+  /** 作り直すときに外す部品 */
+  private chain: AudioNode[] = []
+  /** 最後に予約した線（作り直したあとに予約し直す） */
+  private lastLanes: { lanes: Lanes; startTime: number; secPerBeat: number } | null = null
   /** ループ（F-14）：曲の中の秒で [from, to) をくり返す */
   private loop: { from: number; to: number } | null = null
 
@@ -79,8 +84,15 @@ export class Deck {
   constructor(
     readonly id: DeckId,
     private readonly ctx: AudioContext,
-    destination: AudioNode,
+    private readonly destination: AudioNode,
   ) {
+    this.build()
+  }
+
+  /** 音の通り道（EQ・フィルター・音量・エコー・リバーブ）を作る */
+  private build(): void {
+    const ctx = this.ctx
+    const destination = this.destination
     this.eqLow = ctx.createBiquadFilter()
     this.eqLow.type = 'lowshelf'
     this.eqLow.frequency.value = 220
@@ -129,6 +141,7 @@ export class Deck {
     const reverbOut = ctx.createGain()
     reverbOut.gain.value = 0.8
     this.lp.connect(this.reverbSend).connect(conv).connect(reverbOut).connect(destination)
+    this.chain = [this.eqLow, this.eqMid, this.eqHigh, this.hp, this.lp, this.volume, this.echoSend, this.echoDelay, echoFb, echoLp, echoHp, this.reverbSend, conv, reverbOut]
 
     this.targets = {
       volume: [{ param: this.volume.gain, map: (v) => Math.max(0, v) }],
@@ -142,6 +155,29 @@ export class Deck {
       echo: [{ param: this.echoSend.gain, map: (v) => clamp(v, 0, 1) }],
       reverb: [{ param: this.reverbSend.gain, map: (v) => clamp(v, 0, 1) }],
     }
+  }
+
+  /**
+   * 音の通り道を作り直す。フィルターやエコーの戻りに壊れた値（NaN）が入ると、その後ずっと NaN を出し続けて
+   * 音が出なくなるため。鳴らしている音はそのまま新しい通り道につなぎ替え、線は予約し直す
+   */
+  rebuild(): void {
+    const old = this.chain
+    const oldInput = this.input
+    this.build()
+    for (const v of [this.source, this.stretch?.tail]) {
+      if (!v) continue
+      try {
+        v.gain.disconnect(oldInput)
+      } catch {
+        // つながっていない
+      }
+      v.gain.connect(this.input)
+    }
+    for (const n of old) n.disconnect()
+    this.taps = null
+    const l = this.lastLanes
+    if (l) this.scheduleLanes(l.lanes, l.startTime, l.secPerBeat)
   }
 
   /** 音が消えた場所を探すための測定：鳴らした音そのもの（pre）と、線・フィルターを通った後（post）の音量（dB） */
@@ -559,6 +595,7 @@ export class Deck {
    * 予約より前の今の時点で、線の最初の値にしておく（入ってくる曲が音量0で待つなど）。
    */
   scheduleLanes(lanes: Lanes, startTime: number, secPerBeat: number): void {
+    this.lastLanes = { lanes, startTime, secPerBeat }
     const now = this.ctx.currentTime
     // エコーの間隔は付点8分（3/4拍）
     this.echoDelay.delayTime.setValueAtTime(Math.min(4, secPerBeat * 0.75), now)
@@ -580,6 +617,7 @@ export class Deck {
 
   /** すべての線を、予約を消して元の値（何もかからない状態）に戻す */
   resetLanes(): void {
+    this.lastLanes = null
     const now = this.ctx.currentTime
     for (const name of Object.keys(LANES) as LaneName[]) {
       for (const { param, map } of this.targets[name]) {

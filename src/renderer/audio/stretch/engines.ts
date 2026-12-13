@@ -235,3 +235,20 @@ function slicePadded(x: Float32Array, from: number, n: number): Float32Array {
   if (b > a) r.set(x.subarray(a, b), a - from)
   return r
 }
+
+/**
+ * 壊れた値（NaN・Infinity）を 0 にする。SoundTouch は区間の切り替わりなどで、まれに NaN を1サンプル出す。
+ * NaN がフィルターやエコーの戻りに入ると、その後ずっと音が出なくなるため、ワーカーから返す前に必ず通す
+ */
+export function sanitize(channels: Float32Array[]): number {
+  let bad = 0
+  for (const x of channels) {
+    for (let i = 0; i < x.length; i++) {
+      if (!Number.isFinite(x[i])) {
+        x[i] = 0
+        bad++
+      }
+    }
+  }
+  return bad
+}

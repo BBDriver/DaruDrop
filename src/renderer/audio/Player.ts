@@ -177,9 +177,11 @@ export class Player {
   readonly master: GainNode
   /** 2台のデッキを足し合わせた音（解析の入力） */
   readonly mixBus: GainNode
-  private readonly eqFilters: BiquadFilterNode[]
+  private eqFilters!: BiquadFilterNode[]
   /** EQ で持ち上げた分だけ全体を下げる（音割れ防止） */
-  private readonly eqTrim: GainNode
+  private eqTrim!: GainNode
+  /** 最後に設定したイコライザ（作り直したあとにかけ直す） */
+  private lastEq: { enabled: boolean; gains: number[] } | null = null
   readonly decks: Record<DeckId, Deck>
   readonly analyzer: Analyzer
 
@@ -385,22 +387,7 @@ export class Player {
     // イコライザはミックスとマスター音量のあいだ（解析には入れない：EQ で映像の反応が変わらないように）
     this.mixBus = this.ctx.createGain()
     this.master = this.ctx.createGain()
-    this.eqFilters = EQ_BANDS.map((b) => {
-      const f = this.ctx.createBiquadFilter()
-      f.type = b.type
-      f.frequency.value = b.corner ?? b.freq
-      f.Q.value = b.q
-      f.gain.value = 0
-      return f
-    })
-    this.eqTrim = this.ctx.createGain()
-    let node: AudioNode = this.mixBus
-    for (const f of this.eqFilters) {
-      node.connect(f)
-      node = f
-    }
-    node.connect(this.eqTrim)
-    this.eqTrim.connect(this.master)
+    this.buildEq()
     this.master.connect(this.ctx.destination)
     this.decks = {
       A: new Deck('A', this.ctx, this.mixBus),
@@ -529,6 +516,7 @@ export class Player {
     const dtCtx = this.ctx.currentTime - this.silence.lastCtx
     this.silence.lastCheck = wall
     this.silence.lastCtx = this.ctx.currentTime
+    this.checkNaN()
     if (this.status !== 'playing') {
       this.silence.count = 0
       return
@@ -1082,8 +1070,61 @@ export class Player {
     return !!this.mix && this.ctx.currentTime >= this.mix.startCtx
   }
 
+  /** 出力のイコライザ（ミックス → フィルターの列 → 下げた分の補正 → マスター音量）を作る */
+  private buildEq(): void {
+    this.eqFilters = EQ_BANDS.map((b) => {
+      const f = this.ctx.createBiquadFilter()
+      f.type = b.type
+      f.frequency.value = b.corner ?? b.freq
+      f.Q.value = b.q
+      f.gain.value = 0
+      return f
+    })
+    this.eqTrim = this.ctx.createGain()
+    let node: AudioNode = this.mixBus
+    for (const f of this.eqFilters) {
+      node.connect(f)
+      node = f
+    }
+    node.connect(this.eqTrim)
+    this.eqTrim.connect(this.master)
+  }
+
+  /** 出力のイコライザを作り直す（壊れた値 NaN が入ったとき） */
+  private rebuildEq(): void {
+    const old = [...this.eqFilters, this.eqTrim]
+    this.mixBus.disconnect(this.eqFilters[0])
+    for (const n of old) n.disconnect()
+    this.buildEq()
+    if (this.lastEq) this.setEq(this.lastEq.enabled, this.lastEq.gains)
+  }
+
+  /**
+   * 音の通り道に壊れた値（NaN）が入っていないかを見る。入っていたら、デッキと出力のイコライザを作り直す。
+   * フィルターやエコーの戻りは、一度 NaN が入るとずっと NaN を出し続ける（再起動するまで音が出なくなる）
+   */
+  private checkNaN(): void {
+    const at = {
+      master: rmsDb(this.mon().master),
+      mixBus: rmsDb(this.mon().bus),
+      A: this.decks.A.levels(),
+      B: this.decks.B.levels(),
+    }
+    const bad = [at.master, at.mixBus, at.A.pre, at.A.post, at.B.pre, at.B.post].some(Number.isNaN)
+    if (!bad) return
+    this.report('[player] 音に壊れた値（NaN）が入りました。音の通り道を作り直します')
+    this.decks.A.rebuild()
+    this.decks.B.rebuild()
+    this.rebuildEq()
+    this.nanHeals++
+  }
+
+  /** NaN から立て直した回数（確認用） */
+  nanHeals = 0
+
   /** イコライザ（enabled が false なら全部 0dB）。値は 50ms ほどかけて動かし、プツッと鳴らないようにする */
   setEq(enabled: boolean, gains: number[]): void {
+    this.lastEq = { enabled, gains }
     // 画面の点の値 → 曲線が点を通るようにしたフィルターの値
     const g = enabled ? solveFilterGains(gains, this.ctx.sampleRate) : FLAT_GAINS
     const t = this.ctx.currentTime
