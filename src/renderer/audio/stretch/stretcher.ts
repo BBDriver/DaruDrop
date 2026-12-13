@@ -7,24 +7,44 @@ let worker: Worker | null = null
 let seq = 0
 type FinalResponse = Exclude<StretchResponse, { chunk: true }>
 const waiting = new Map<number, (r: FinalResponse) => void>()
+/** 頼みを待っている間に、ワーカーからこれだけ何も返ってこなければ詰まったとみなす（ms。頼みは順に処理されるので、最後に返ってきた時刻から数える） */
+const REQUEST_TIMEOUT_MS = 30000
+let lastActivity = 0
+let watchdog: number | null = null
+function watchWorker(): void {
+  if (watchdog !== null) return
+  watchdog = window.setInterval(() => {
+    if (waiting.size === 0) {
+      window.clearInterval(watchdog!)
+      watchdog = null
+      return
+    }
+    if (performance.now() - lastActivity > REQUEST_TIMEOUT_MS) resetWorker(`伸縮が ${REQUEST_TIMEOUT_MS / 1000} 秒たっても返ってこない`)
+  }, 2000)
+}
+
+/** 共有ワーカーを捨てる（待っている頼みはすべて失敗にする） */
+function resetWorker(reason: string): void {
+  console.warn('[stretch] 伸縮のワーカーを作り直します：' + reason)
+  for (const [id, cb] of waiting) cb({ jobId: id, ok: false, error: reason })
+  waiting.clear()
+  worker?.terminate()
+  worker = null
+}
 
 function getWorker(): Worker {
   if (!worker) {
     worker = new Worker(new URL('./stretch.worker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = (ev: MessageEvent<StretchResponse>) => {
+      lastActivity = performance.now()
       const d = ev.data
       if ('chunk' in d) return
       const cb = waiting.get(d.jobId)
       waiting.delete(d.jobId)
       cb?.(d)
     }
-    worker.onerror = (ev) => {
-      console.warn('[stretch] ワーカーのエラー', ev.message)
-      for (const [id, cb] of waiting) cb({ jobId: id, ok: false, error: ev.message || 'worker error' })
-      waiting.clear()
-      worker?.terminate()
-      worker = null
-    }
+    worker.onerror = (ev) => resetWorker('ワーカーのエラー ' + (ev.message || ''))
+    worker.onmessageerror = () => resetWorker('ワーカーからの受け取りに失敗')
   }
   return worker
 }
@@ -60,11 +80,17 @@ export function stretchBuffer(ctx: BaseAudioContext, buffer: AudioBuffer, plan: 
   const { channels, local } = cutOut(buffer, plan)
   const jobId = ++seq
   return new Promise((resolve, reject) => {
+    if (waiting.size === 0) lastActivity = performance.now()
+    watchWorker()
     waiting.set(jobId, (r) => {
       if (!r.ok) return reject(new Error(r.error))
-      const out = ctx.createBuffer(r.channels.length, r.channels[0].length, sr)
-      r.channels.forEach((ch, i) => out.copyToChannel(ch as Float32Array<ArrayBuffer>, i))
-      resolve({ buffer: out, ms: r.ms })
+      try {
+        const out = ctx.createBuffer(r.channels.length, r.channels[0].length, sr)
+        r.channels.forEach((ch, i) => out.copyToChannel(ch as Float32Array<ArrayBuffer>, i))
+        resolve({ buffer: out, ms: r.ms })
+      } catch (e) {
+        reject(e instanceof Error ? e : new Error(String(e)))
+      }
     })
     const req: StretchRequest = { jobId, engine, channels, sampleRate: sr, plan: local }
     getWorker().postMessage(req, channels.map((c) => c.buffer))
@@ -73,6 +99,8 @@ export function stretchBuffer(ctx: BaseAudioContext, buffer: AudioBuffer, plan: 
 
 /** 曲の途中から伸縮を始めるとき、頼まれた位置のこれだけ手前から作る（秒。作り始めの音を鳴らさないため） */
 const PRE_SEC = 1
+/** 伸縮しながらのジョブ：これだけ続きが届かなければ詰まったとみなす（ms） */
+const STALL_MS = 20000
 /** 途中から作った音と、あとで頭から作った音をつなぐところ：PRE_SEC の手前側のこの範囲で重ねて切り替える（秒） */
 const JOIN_FROM_SEC = 0.1
 const JOIN_TO_SEC = 0.3
@@ -142,6 +170,11 @@ export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, tempo
   })
   done.catch(() => {})
   const t0 = performance.now()
+  /** 最後に続きが届いた時刻。STALL_MS 進まなければ詰まったとみなして失敗にする（作り直せるように） */
+  let lastProgress = t0
+  const stallTimer = window.setInterval(() => {
+    if (!full && !error && performance.now() - lastProgress > STALL_MS) fail(new Error(`伸縮が ${STALL_MS / 1000} 秒進まない（${engine}）`))
+  }, 2000)
   const w = new Worker(new URL('./stretch.worker.ts', import.meta.url), { type: 'module' })
 
   const rangeAt = (frame: number): [number, number] | null => {
@@ -164,6 +197,8 @@ export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, tempo
   }
   const fail = (e: Error): void => {
     if (full || error) return
+    window.clearInterval(stallTimer)
+    if (e.message !== '取りやめ') console.warn('[stretch] 曲全体の伸縮に失敗：' + e.message)
     error = e
     w.terminate()
     master = null
@@ -173,9 +208,15 @@ export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, tempo
     listeners.clear()
   }
   const finish = (): void => {
+    let out: AudioBuffer
+    try {
+      out = ctx.createBuffer(nch, length, sr)
+      master!.forEach((c, i) => out.copyToChannel(c as Float32Array<ArrayBuffer>, i))
+    } catch (e) {
+      return fail(new Error('でき上がりの音を作れない：' + (e instanceof Error ? e.message : String(e))))
+    }
+    window.clearInterval(stallTimer)
     w.terminate()
-    const out = ctx.createBuffer(nch, length, sr)
-    master!.forEach((c, i) => out.copyToChannel(c as Float32Array<ArrayBuffer>, i))
     master = null
     full = out
     head = length
@@ -201,6 +242,7 @@ export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, tempo
   w.onmessage = (ev: MessageEvent<StretchResponse>) => {
     const d = ev.data
     if (error || full || !master) return
+    lastProgress = performance.now()
     if ('chunk' in d) {
       const n = d.channels[0].length
       if (phase === 'mid') {
@@ -228,7 +270,8 @@ export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, tempo
     }
     finish()
   }
-  w.onerror = (ev) => fail(new Error(ev.message || 'worker error'))
+  w.onerror = (ev) => fail(new Error('ワーカーのエラー ' + (ev.message || '')))
+  w.onmessageerror = () => fail(new Error('ワーカーからの受け取りに失敗'))
   if (fa > 0) request((fa / sr) * tempo, length - fa)
   else request(0, length)
 
@@ -245,9 +288,14 @@ export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, tempo
       if (full) return { buffer: full, start: 0 }
       const r = rangeAt(frame)
       if (!r || !master) return null
-      const b = ctx.createBuffer(nch, r[1] - r[0], sr)
-      master.forEach((c, i) => b.copyToChannel(c.subarray(r[0], r[1]) as Float32Array<ArrayBuffer>, i))
-      return { buffer: b, start: r[0] / sr }
+      try {
+        const b = ctx.createBuffer(nch, r[1] - r[0], sr)
+        master.forEach((c, i) => b.copyToChannel(c.subarray(r[0], r[1]) as Float32Array<ArrayBuffer>, i))
+        return { buffer: b, start: r[0] / sr }
+      } catch (e) {
+        console.warn('[stretch] 鳴らす音を作れない', e)
+        return null
+      }
     },
     waitFor(frame, need) {
       if (error) return Promise.reject(error)

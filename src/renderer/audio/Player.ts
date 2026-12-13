@@ -140,6 +140,28 @@ const TICK_MS = 50
 const RAMP_BARS = 4
 /** MIX NOW：これだけ先の拍から始める（秒。入る曲の伸縮がまだなら、そのあいだに作る） */
 const MIX_NOW_LEAD_SEC = 0.6
+/** 速さを変えた曲：鳴らし始めるのにこれだけ待っても伸縮が進まなければ、作り直す（ms） */
+const START_TIMEOUT_MS = 8000
+/** 読み込み中のまま、これだけたったら読み込み直す（秒） */
+const LOADING_TIMEOUT_SEC = 40
+
+/** p がms 以内に終わらなければ reject */
+function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new Error(message)), ms)
+    p.then(
+      (v) => {
+        window.clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        window.clearTimeout(t)
+        reject(e)
+      },
+    )
+  })
+}
+
 /** つなぎに入る曲：頭からこれだけ伸縮できていれば鳴らし始めてよい（秒） */
 const IN_READY_SEC = 30
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -387,7 +409,106 @@ export class Player {
     this.analyzer = new Analyzer(this.ctx, this.mixBus)
     this.analyzer.start()
     this.timer = window.setInterval(() => this.tick(), TICK_MS)
+    // 鳴らしているのに AudioContext が止まった（OS の出力の切り替えなど）：動かし直す
+    this.ctx.onstatechange = () => {
+      if (this.status === 'playing' && this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
+        console.warn('[player] 音の出力が止まった（' + this.ctx.state + '）。動かし直します')
+        void this.ctx.resume().catch((e) => console.warn('[player] 動かし直せない', e))
+      }
+    }
   }
+
+  /** いまの状態のまとめ（止まったときにターミナルへ出す） */
+  diagnose(): string {
+    const deck = (id: DeckId) => {
+      const d = this.decks[id]
+      return {
+        track: d.trackId,
+        running: d.isRunning,
+        pos: +d.position().toFixed(2),
+        window: [+d.availableFrom.toFixed(1), +d.available.toFixed(1)],
+        growing: d.growing,
+        tempo: this.deckTempo[id],
+      }
+    }
+    const jobs = [...this.liveJobs.entries()].map(([k, g]) => {
+      const r = g.rangeAt(0)
+      return `${k} ${g.finished ? '完成' : '作成中 頭から' + (r ? (r[1] / g.sampleRate).toFixed(1) : '0') + '秒'}`
+    })
+    return JSON.stringify({
+      status: this.status,
+      ctx: this.ctx.state,
+      now: +this.ctx.currentTime.toFixed(2),
+      active: this.active,
+      A: deck('A'),
+      B: deck('B'),
+      mix: this.mix ? { from: this.mix.fromId, to: this.mix.toId, start: +this.mix.startCtx.toFixed(2), end: +this.mix.endCtx.toFixed(2), bm: this.mix.beatMatch.state } : null,
+      jobs,
+      waitingJobs: this.growingJobs.size,
+      stretches: [...this.stretches.entries()].map(([k, v]) => k.split('|').slice(-1)[0] + ':' + v.state),
+    })
+  }
+
+  /** 伸縮しながらのジョブを、地図から外して止める（詰まったジョブを作り直すとき） */
+  private dropJob(g: GrowingBuffer): void {
+    for (const [k, v] of [...this.liveJobs]) {
+      if (v !== g) continue
+      this.liveJobs.delete(k)
+      this.growingJobs.delete(k)
+    }
+    g.cancel()
+  }
+
+  /**
+   * 速さを変えた曲を offset から鳴らすための音。少しできるまで待つ。
+   * 待っても進まない・失敗したら、ジョブを作り直してもう一度だけ試す（SoundTouch で）
+   */
+  private async stretchedStart(trackId: string, offset: number): Promise<{ buffer: AudioBuffer; bufStart: number; growing: GrowingBuffer }> {
+    let last: unknown = null
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const g = await this.jobAt(trackId, attempt === 0 ? this.fastEngine() : 'soundtouch', offset)
+      const sr = g.sampleRate
+      // 曲の終わりより後ろは頼まない（終わりの少し手前から）
+      offset = Math.max(0, Math.min(offset, g.duration - 0.5))
+      try {
+        await withTimeout(g.waitFor(Math.round(offset * sr), Math.round(START_READY_SEC * sr)), START_TIMEOUT_MS, '伸縮が始まらない')
+        const w = g.window(Math.round(offset * sr))
+        if (!w) throw new Error('伸縮した音がない')
+        this.bufferTempo.set(w.buffer, this.getTrackTempo(trackId))
+        return { buffer: w.buffer, bufStart: w.start, growing: g }
+      } catch (e) {
+        last = e
+        console.warn(`[player] 伸縮して鳴らせない（${attempt + 1}回目）：${e instanceof Error ? e.message : e}`, this.diagnose())
+        this.dropJob(g)
+      }
+    }
+    throw last instanceof Error ? last : new Error('伸縮できない')
+  }
+
+  /** 鳴らしている曲の音が足りなくなりかけている（続きへの差し替えが止まった）・読み込みが終わらない：立て直す */
+  private checkHealth(now: number): void {
+    if (this.status === 'loading') {
+      if (this.loadingSince === null) this.loadingSince = now
+      else if (now - this.loadingSince > LOADING_TIMEOUT_SEC && this.currentTrackId) {
+        console.warn('[player] 読み込みが終わらない。読み込み直します', this.diagnose())
+        this.loadingSince = null
+        void this.playTrack(this.currentTrackId, this.decks[this.active].position())
+      }
+      return
+    }
+    this.loadingSince = null
+    if (this.status !== 'playing') return
+    const d = this.decks[this.active]
+    if (!d.trackId || !d.isRunning || !d.growing) return
+    const pos = d.position(now)
+    if (pos < d.available - 0.5 || now - this.lastHeal < 3) return
+    this.lastHeal = now
+    console.warn('[player] 鳴らしている音の続きが足りない。続きに差し替えます', this.diagnose())
+    this.seek(pos)
+  }
+
+  private loadingSince: number | null = null
+  private lastHeal = 0
 
   // ---- 購読 ----
 
@@ -773,9 +894,16 @@ export class Player {
       this.status = 'loading'
       this.emit()
       void (async () => {
-        const job = await this.jobAt(trackId, g.engine, positionSec)
+        let job: GrowingBuffer
+        try {
+          job = (await this.stretchedStart(trackId, positionSec)).growing
+        } catch (e) {
+          if (token !== this.playToken) return
+          console.warn('[player] 飛んだ先を鳴らせない。読み込み直します', e)
+          void this.playTrack(trackId, positionSec)
+          return
+        }
         const sr = job.sampleRate
-        await job.waitFor(Math.round(positionSec * sr), Math.round(START_READY_SEC * sr))
         if (token !== this.playToken || d.trackId !== trackId) return
         const w = job.window(Math.round(positionSec * sr))
         if (!w) return
@@ -936,15 +1064,17 @@ export class Player {
       if (ready || Math.abs(this.getTrackTempo(trackId) - 1) < 1e-6) buffer = ready ?? (await this.loadBuffer(trackId))
       else {
         // 速さを変えた曲：曲全体の伸縮を待たず、鳴らす位置から作り始めて、少しできたら鳴らす（続きは鳴らしながら作る）
-        const g = await this.jobAt(trackId, this.fastEngine(), offset)
-        const sr = g.sampleRate
-        await g.waitFor(Math.round(offset * sr), Math.round(START_READY_SEC * sr))
-        const w = g.window(Math.round(offset * sr))
-        if (!w) throw new Error('伸縮した音がない')
-        buffer = w.buffer
-        bufStart = w.start
-        this.bufferTempo.set(buffer, this.getTrackTempo(trackId))
-        growing = g
+        try {
+          const r = await this.stretchedStart(trackId, offset)
+          buffer = r.buffer
+          bufStart = r.bufStart
+          growing = r.growing
+        } catch (e) {
+          if (token !== this.playToken) return
+          // 伸縮できない：止めずに、元の速さで鳴らす
+          console.warn('[player] BPM を変えずに鳴らします', trackId, e)
+          buffer = await this.loadOriginal(trackId)
+        }
       }
     } catch (e) {
       if (token !== this.playToken) return
@@ -981,6 +1111,7 @@ export class Player {
 
   private tick(): void {
     if (this.syncTestStart !== null) this.scheduleSyncClicks(this.ctx.currentTime)
+    this.checkHealth(this.ctx.currentTime)
     if (this.status !== 'playing' || !this.queue) return
     const now = this.ctx.currentTime
     if (this.metronome) this.scheduleClicks(now)
@@ -998,7 +1129,12 @@ export class Player {
 
     // 先読み（長いつなぎでも間に合うよう早めに）
     if (nextId && !this.failed.has(nextId) && remaining < PRELOAD_AHEAD_SEC + 75) {
-      void this.loadBuffer(nextId).catch(() => {
+      void this.loadBuffer(nextId).catch((e) => {
+        // 速さを変えた曲の伸縮の失敗なら、鳴らすときに作り直す・元の速さで鳴らすので飛ばさない
+        if (Math.abs(this.getTrackTempo(nextId) - 1) > 1e-6) {
+          console.warn('[player] 次の曲の伸縮に失敗（鳴らすときに作り直す）', nextId, e)
+          return
+        }
         this.failed.add(nextId)
         this.emit()
       })
@@ -1328,10 +1464,14 @@ export class Player {
           this.bufferJob.set(buf, g)
           this.setReady(trackId, key, tempo, buf, engine)
         })
-        .catch(() => {})
+        .catch((e) => {
+          if (e instanceof Error && e.message !== '取りやめ') console.warn('[player] 曲全体の伸縮に失敗', trackId, engine, e.message)
+        })
         .finally(() => {
-          this.growingJobs.delete(jobKey)
-          this.liveJobs.delete(jobKey)
+          if (this.liveJobs.get(jobKey) === g) {
+            this.growingJobs.delete(jobKey)
+            this.liveJobs.delete(jobKey)
+          }
         })
       return g
     })
