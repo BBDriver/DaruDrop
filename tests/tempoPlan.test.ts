@@ -25,10 +25,11 @@ describe('buildTempoPlan', () => {
 })
 
 describe('beatMatchAllowed', () => {
-  it('8% を超えると OFF、拍子が違っても OFF', () => {
-    expect(beatMatchAllowed(128, 124, 4, 4, 8).ok).toBe(true)
-    expect(beatMatchAllowed(140, 124, 4, 4, 8).ok).toBe(false)
-    expect(beatMatchAllowed(128, 128, 4, 3, 8).ok).toBe(false)
+  it('テンポ差が大きくても合わせる。拍子が違えば OFF', () => {
+    expect(beatMatchAllowed(128, 124, 4, 4).ok).toBe(true)
+    // テンポ差が大きくても合わせる（135 → 150 は約 11%）
+    expect(beatMatchAllowed(135, 150, 4, 4).ok).toBe(true)
+    expect(beatMatchAllowed(128, 128, 4, 3).ok).toBe(false)
   })
 })
 
@@ -66,6 +67,6 @@ describe('buildOutTempoPlan（抜ける曲を入る曲の BPM に合わせる）
   })
 
   it('beatMatchAllowed の tempo は IN ÷ OUT', () => {
-    expect(beatMatchAllowed(125, 128, 4, 4, 8).tempo).toBeCloseTo(128 / 125, 12)
+    expect(beatMatchAllowed(125, 128, 4, 4).tempo).toBeCloseTo(128 / 125, 12)
   })
 })

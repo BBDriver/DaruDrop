@@ -197,7 +197,6 @@ export function TransitionScreen() {
 
 function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: EditDraft; pairs: { fromId: string; toId: string }[] }) {
   const s = useTransitionEdit()
-  const maxPct = useLibrary((st) => st.settings.beatMatchMaxPct)
   const defaultIsAuto = useLibrary((st) => st.settings.mixDefaultPreset === 'auto')
   // プレイリストで BPM を変えた曲は、その速さで鳴らす。拍グリッドと長さも同じ倍率で縮め、
   // 再生エンジンと同じ時刻で計算する（波形は長さに対する割合で描くので、そのままでよい）
@@ -226,7 +225,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
   const outBpm = 60 / layout.secPerBeat
   const inBpm = inGrid ? barAtMs(inGrid, layout.inStartSec * 1000 + 1).bpm : null
   const inMeter = inGrid ? barAtMs(inGrid, layout.inStartSec * 1000 + 1).beatsPerBar : null
-  const bm = inBpm && inMeter && outGrid ? beatMatchAllowed(outBpm, inBpm, layout.beatsPerBar, inMeter, maxPct) : null
+  const bm = inBpm && inMeter && outGrid ? beatMatchAllowed(outBpm, inBpm, layout.beatsPerBar, inMeter) : null
   const bmOn = choice.beatMatch !== false
   const matched = bmOn && bm?.ok && Math.abs(bm.tempo - 1) >= 0.0005
   const bmText = !bm

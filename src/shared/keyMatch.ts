@@ -36,7 +36,7 @@ export function matchOf(
   if (a.bpm && b.bpm) {
     const pct = (a.bpm / b.bpm - 1) * 100
     if (Math.abs(pct) > maxPct + 1e-9) {
-      return { level: 'tempo', text: 'BPM差', note: `テンポの差 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%（ビートマッチングの上限 ${maxPct}% を超える）` }
+      return { level: 'tempo', text: 'BPM差', note: `テンポの差 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%（TEMPO GAP の ${maxPct}% を超える。伸縮が大きく、音が荒れやすい）` }
     }
   }
   const x = parse(a.camelot)

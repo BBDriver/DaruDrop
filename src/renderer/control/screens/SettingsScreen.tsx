@@ -178,7 +178,7 @@ function MixSettings() {
         <span className="small dim">LIBRARY の NEXT MIX 列・LIVE の NEXT MIX で曲の組ごとに変えられる</span>
       </div>
       <div className="form-row form-row--stack">
-        <span className="label">BEAT MATCH</span>
+        <span className="label">TEMPO GAP</span>
         <div className="btn-row">
           {[4, 6, 8, 10, 12].map((n) => (
             <button
@@ -190,7 +190,7 @@ function MixSettings() {
             </button>
           ))}
         </div>
-        <span className="small dim">テンポ差がこれ以内なら、入る曲を伸縮して拍をそろえる（曲の組ごとに OFF にできる）</span>
+        <span className="small dim">テンポ差がこれを超える組は、LIBRARY の MATCH に「BPM差」と出し、AUTO のつなぎはエコーで切る。ビートマッチングはテンポ差に関係なく、つなぎの間は抜ける曲を入る曲の BPM にする（曲の組ごとに OFF にできる）</span>
       </div>
     </Panel>
   )

@@ -1075,7 +1075,6 @@ export class Player {
     // ビートマッチング（F-12）：抜ける曲（OUT）を、入る曲（IN）の BPM に合わせる。
     // つなぎの前の数小節で OUT のテンポを IN の BPM へ拍ごとに近づけ、重なっている間は IN の BPM のまま鳴らす。
     // IN は元のテンポのまま（つなぎが終わったあとも、そのまま）。重ねるつなぎで、拍グリッドが両方あり、テンポ差が上限以内・拍子が同じとき
-    const { maxPct } = this.getBeatMatchSettings()
     const outBpm = 60 / secPerBeat
     let beatMatch: BeatMatchInfo = { state: 'off', tempo: 1, reason: null, engine: null, renderMs: null }
     let outPlan: TempoPlan | null = null
@@ -1092,7 +1091,7 @@ export class Player {
     else if (noBeatMatch) beatMatch.reason = '伸縮が間に合わない'
     else {
       const inPos = barAtMs(inGrid, inStart * 1000 + 1)
-      const ok = beatMatchAllowed(outBpm, inPos.bpm, beatsPerBar, inPos.beatsPerBar, maxPct)
+      const ok = beatMatchAllowed(outBpm, inPos.bpm, beatsPerBar, inPos.beatsPerBar)
       beatMatch.tempo = ok.tempo
       if (!ok.ok) beatMatch.reason = ok.reason
       else if (Math.abs(ok.tempo - 1) < 0.0005) beatMatch = { ...beatMatch, state: 'same' }

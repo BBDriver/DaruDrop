@@ -91,12 +91,11 @@ export function tempoAtOut(plan: TempoPlan, outSec: number): number {
 }
 
 /**
- * ビートマッチングするか。テンポ差が maxPct を超える・拍子が違うときはしない。
+ * ビートマッチングするか。テンポ差に上限は設けない（つなぎの間は抜ける曲をいつも入る曲の BPM にする）。拍子が違うときだけしない。
  * tempo は抜ける曲（OUT）を何倍の速さにすれば入る曲（IN）の BPM になるか（IN ÷ OUT）
  */
-export function beatMatchAllowed(outBpm: number, inBpm: number, outBeatsPerBar: number, inBeatsPerBar: number, maxPct: number): { ok: boolean; tempo: number; reason: string | null } {
+export function beatMatchAllowed(outBpm: number, inBpm: number, outBeatsPerBar: number, inBeatsPerBar: number): { ok: boolean; tempo: number; reason: string | null } {
   const tempo = inBpm / outBpm
   if (outBeatsPerBar !== inBeatsPerBar) return { ok: false, tempo, reason: '拍子が違う' }
-  if (Math.abs(tempo - 1) * 100 > maxPct + 1e-9) return { ok: false, tempo, reason: `テンポ差 ${((tempo - 1) * 100).toFixed(1)}%` }
   return { ok: true, tempo, reason: null }
 }
