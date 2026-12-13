@@ -51,6 +51,8 @@ export interface Playlist {
   name: string
   trackIds: string[]
   shuffle: boolean
+  /** このプレイリストで鳴らす BPM（曲 ID → BPM）。曲そのものの BPM は変えない。無ければ元のまま */
+  bpmOverrides?: Record<string, number>
   updatedAt: string
 }
 

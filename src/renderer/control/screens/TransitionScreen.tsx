@@ -6,7 +6,7 @@
 //   プリセットの帯（オート〜なし ＋ CUSTOM）
 //   カスタマイズメニュー（VOLUME・EQ・FILTER・EFFECT・LOOP・BEATMATCH）。欄を選ぶとその線を編集できる
 import { useEffect, useMemo, useRef } from 'react'
-import { barAtMs, beatAtMs, type BeatGrid } from '@shared/beatgrid'
+import { barAtMs, beatAtMs, scaleGridTime, type BeatGrid } from '@shared/beatgrid'
 import { camelot } from '@shared/beatDetect'
 import { beatMatchAllowed } from '@shared/tempoPlan'
 import { LANES, LOOP_BARS, PRESETS, laneValueAt, outShiftBeats, presetLabel, type CurveType, type LaneName, type PresetId } from '@shared/transition'
@@ -35,7 +35,7 @@ import { Frame, Panel } from '../components/Frame'
 import { DECK_COLORS } from '../components/Waveform'
 import { useDetailWaveform } from '../components/useDetailWaveform'
 import { useLibrary } from '../state/library'
-import { player, trackGrid, usePlayer } from '../state/player'
+import { player, tempoInPlaylist, trackGrid, usePlayer } from '../state/player'
 import {
   PREVIEW_PLAYLIST,
   applyDefaultDraft,
@@ -122,6 +122,16 @@ function askDiscard(action: string): Promise<boolean> {
   })
 }
 
+/** 速さを変えた曲の拍グリッド（時刻を縮める） */
+function scaledGrid(g: BeatGrid | null, tempo: number): BeatGrid | null {
+  return g ? scaleGridTime(g, tempo) : null
+}
+
+/** BPM の表示。プレイリストで変えていれば「136.0→150.0」 */
+function bpmText(bpm: number, tempo: number): string {
+  return Math.abs(tempo - 1) < 1e-6 ? bpm.toFixed(1) : `${bpm.toFixed(1)}→${(bpm * tempo).toFixed(1)}`
+}
+
 /** キーの表示（カメロット表記があればそれ） */
 function keyText(t: Track): string {
   const k = t.key ?? t.detectedKey
@@ -189,12 +199,18 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
   const s = useTransitionEdit()
   const maxPct = useLibrary((st) => st.settings.beatMatchMaxPct)
   const defaultIsAuto = useLibrary((st) => st.settings.mixDefaultPreset === 'auto')
-  const outGrid = trackGrid(from)
-  const inGrid = trackGrid(to)
+  // プレイリストで BPM を変えた曲は、その速さで鳴らす。拍グリッドと長さも同じ倍率で縮め、
+  // 再生エンジンと同じ時刻で計算する（波形は長さに対する割合で描くので、そのままでよい）
+  const outTempo = useLibrary(() => tempoInPlaylist(s.playlistId, from.id))
+  const inTempo = useLibrary(() => tempoInPlaylist(s.playlistId, to.id))
+  const outGrid = useMemo(() => scaledGrid(trackGrid(from), outTempo), [from, outTempo])
+  const inGrid = useMemo(() => scaledGrid(trackGrid(to), inTempo), [to, inTempo])
+  const fromDur = from.durationMs / 1000 / outTempo
+  const toDur = to.durationMs / 1000 / inTempo
   const outWave = useDetailWaveform(from.id)
   const inWave = useDetailWaveform(to.id)
   const bpb = outBeatsPerBar(from.id)
-  const layout = mixLayout(draft.choice, outGrid, from.durationMs / 1000, inGrid, to.durationMs / 1000)
+  const layout = mixLayout(draft.choice, outGrid, fromDur, inGrid, toDur)
   const choice = draft.choice
   const dirty = isDirty(s)
   // 今の組の場所。並べ替えで組がとなりあわなくなっていても、A の曲の場所から前後へ移れる
@@ -260,7 +276,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
             {from.title || from.filePath}
           </span>
           <span className="tr-meta">
-            {from.bpm ? from.bpm.toFixed(1) : '—'} · {keyText(from)}
+            {from.bpm ? bpmText(from.bpm, outTempo) : '—'} · {keyText(from)}
           </span>
           <span className="mono">→</span>
           <span className="tr-deck tr-deck--b">B</span>
@@ -268,7 +284,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
             {to.title || to.filePath}
           </span>
           <span className="tr-meta">
-            {to.bpm ? (matched ? `${to.bpm.toFixed(1)}→${outBpm.toFixed(1)}` : to.bpm.toFixed(1)) : '—'} · {keyText(to)}
+            {to.bpm ? (matched ? `${(to.bpm * inTempo).toFixed(1)}→${outBpm.toFixed(1)}` : bpmText(to.bpm, inTempo)) : '—'} · {keyText(to)}
           </span>
         </div>
         <button
@@ -318,7 +334,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
 
       {/* 2. 大きな枠 */}
       <Frame className="tr-stage">
-        <EditCanvas from={from} to={to} outGrid={outGrid} inGrid={inGrid} outWave={outWave} inWave={inWave} layout={layout} draft={draft} bpb={bpb} />
+        <EditCanvas from={from} to={to} fromDur={fromDur} toDur={toDur} outTempo={outTempo} inTempo={inTempo} outGrid={outGrid} inGrid={inGrid} outWave={outWave} inWave={inWave} layout={layout} draft={draft} bpb={bpb} />
       </Frame>
 
       {/* 3. 枠の下 */}
@@ -367,7 +383,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
           </select>
         </label>
         <div className="grow" />
-        {layout.preset !== 'none' && layout.startSec + draft.spec.overlapBars * layout.beatsPerBar * layout.secPerBeat > from.durationMs / 1000 + 0.05 && (
+        {layout.preset !== 'none' && layout.startSec + draft.spec.overlapBars * layout.beatsPerBar * layout.secPerBeat > fromDur + 0.05 && (
           <span className="tr-warn small">A がつなぎの終わりより先に終わります（A OUT を − に）</span>
         )}
         <PosControl
@@ -587,6 +603,11 @@ interface CanvasProps {
   layout: MixLayout
   draft: EditDraft
   bpb: number
+  /** プレイリストで変えた速さで鳴らすときの長さ（秒）と倍率 */
+  fromDur: number
+  toDur: number
+  outTempo: number
+  inTempo: number
 }
 
 /** 線の値を、選んだ点の説明用の文字にする */
@@ -703,10 +724,10 @@ function EditCanvas(props: CanvasProps) {
 
     // 波形（拍でそろえる。音量の線では縮めない）
     const loopBeats = (P.draft.spec.overlapBars > 0 ? (P.draft.choice.loopBars ?? P.draft.spec.loopBars) : 0) * bpb
-    drawWave(g, G, 'out', P.outWave, P.from.durationMs / 1000, (b) =>
+    drawWave(g, G, 'out', P.outWave, P.fromDur, (b) =>
       secAtMixBeat(P.outGrid, P.layout.outBeat0, P.layout.startSec, P.layout.secPerBeat, loopBeats > 0 && b >= loopBeats ? b % loopBeats : b),
     )
-    drawWave(g, G, 'in', P.inWave, P.to.durationMs / 1000, (b) => secAtMixBeat(P.inGrid, P.layout.inBeat0, P.layout.inStartSec, P.layout.secPerBeat, b))
+    drawWave(g, G, 'in', P.inWave, P.toDur, (b) => secAtMixBeat(P.inGrid, P.layout.inBeat0, P.layout.inStartSec, P.layout.secPerBeat, b))
     if (loopBeats > 0) {
       g.strokeStyle = DECK_COLORS.A.mid
       g.setLineDash([3, 3])
@@ -1086,11 +1107,12 @@ function drawWave(
 }
 
 /** 再生位置（つなぎの拍位置）。この2曲のどちらも鳴っていなければ null */
-function playhead(P: { from: Track; to: Track; outGrid: BeatGrid | null; inGrid: BeatGrid | null; layout: MixLayout }): number | null {
+function playhead(P: { from: Track; to: Track; outGrid: BeatGrid | null; inGrid: BeatGrid | null; layout: MixLayout; outTempo: number; inTempo: number }): number | null {
   for (const id of ['A', 'B'] as const) {
     const d = player.decks[id]
     if (d.trackId === P.from.id && d.isRunning) {
-      const pos = player.getHeardPosition(id)
+      // 鳴っている音の速さが違っても（TRACKS から鳴らした等）、元の曲の位置を経てこの画面の時刻に直す
+      const pos = player.getSourcePosition(id) / P.outTempo
       if (P.outGrid && P.layout.outBeat0 !== null) return beatAtMs(P.outGrid, pos * 1000) - P.layout.outBeat0
       return (pos - P.layout.startSec) / P.layout.secPerBeat
     }
@@ -1098,7 +1120,7 @@ function playhead(P: { from: Track; to: Track; outGrid: BeatGrid | null; inGrid:
   for (const id of ['A', 'B'] as const) {
     const d = player.decks[id]
     if (d.trackId === P.to.id && d.isRunning) {
-      const pos = player.getHeardPosition(id)
+      const pos = player.getSourcePosition(id) / P.inTempo
       if (P.inGrid && P.layout.inBeat0 !== null) return beatAtMs(P.inGrid, pos * 1000) - P.layout.inBeat0
       return (pos - P.layout.inStartSec) / P.layout.secPerBeat
     }

@@ -370,7 +370,7 @@ function MeterMarkButton({ track, deck }: { track: Track; deck: DeckId | null })
         className="btn"
         disabled={!grid || !deck}
         title="再生位置に一番近い拍から、この拍子の区間を始める（再生中の曲だけ）"
-        onClick={() => deck && addMeter(track.id, player.getHeardPosition(deck) * 1000, n)}
+        onClick={() => deck && addMeter(track.id, player.getSourcePosition(deck) * 1000, n)}
       >
         + MARK
       </button>
@@ -434,7 +434,7 @@ function GridEditor({
         canvas.height = h
       }
       const span = spanSec()
-      const heard = p.deck ? player.getHeardPosition(p.deck) : null
+      const heard = p.deck ? player.getSourcePosition(p.deck) : null
       if (heard !== null && p.follow && !drag.current) {
         // 再生位置が左から 30% のところに来るように
         viewStart.current = heard - span * 0.3

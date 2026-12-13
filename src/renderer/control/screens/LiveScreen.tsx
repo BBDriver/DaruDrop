@@ -224,7 +224,7 @@ function DeckRow({
           <div>
             <dt className="label">BPM</dt>
             <dd className="mono" title={track?.bpmSource ? `出どころ：${track.bpmSource}` : undefined}>
-              {track?.bpm ? formatBpm(track.bpm) : '—'}
+              {track?.bpm ? <PlayingBpm trackId={track.id} bpm={track.bpm} /> : '—'}
               {grid && grid.sections.length > 1 && <span className="dim">*</span>}
             </dd>
           </div>
@@ -309,5 +309,18 @@ function Transport() {
         <span className="mono small volume__val">{Math.round(volume * 100)}</span>
       </label>
     </div>
+  )
+}
+
+/** デッキの BPM。プレイリストで BPM を変えて鳴らしている曲は、鳴らしている BPM をオレンジで出す */
+function PlayingBpm({ trackId, bpm }: { trackId: string; bpm: number }) {
+  // 速さは曲を載せたときに決まるので、デッキの曲が変わるたびに読み直せば足りる
+  usePlayer((s) => s.deckTracks)
+  const tempo = player.tempoOf(trackId)
+  if (Math.abs(tempo - 1) < 1e-6) return <>{formatBpm(bpm)}</>
+  return (
+    <span className="bpm-changed" title={`元の BPM ${formatBpm(bpm)} を、このプレイリストでは ${formatBpm(bpm * tempo)} で鳴らしている`}>
+      {formatBpm(bpm * tempo)}
+    </span>
   )
 }

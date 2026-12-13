@@ -6,6 +6,7 @@ import type { TransitionChoice } from '@shared/transition'
 import type { Track } from '@shared/types'
 import { Player, type PlayerState } from '../../audio/Player'
 import { chooseAutoMix } from '@shared/autoMix'
+import { playlistTempo } from '@shared/playlistTempo'
 import { resolveTransition, useLibrary } from './library'
 
 /** アプリ全体で1つの再生エンジン */
@@ -82,6 +83,37 @@ export function trackGrid(t: Track | undefined): BeatGrid | null {
   return g
 }
 player.getTrackGrid = (trackId) => trackGrid(useLibrary.getState().tracks[trackId])
+/**
+ * 鳴らしているプレイリストの別名。TRANSITION の試聴は仮のプレイリストで鳴らすので、
+ * 編集を開いたプレイリストの BPM の変更を使う（transitionEdit から差し込む）
+ */
+let playlistAlias: (id: string) => string = (id) => id
+export function setPlaylistAlias(fn: (id: string) => string): void {
+  playlistAlias = fn
+}
+/** プレイリストでの曲の速さの倍率（BPM を変えていなければ 1） */
+export function tempoInPlaylist(playlistId: string | null | undefined, trackId: string): number {
+  const L = useLibrary.getState()
+  return playlistTempo(
+    L.playlists.find((p) => p.id === playlistId),
+    trackId,
+    L.tracks[trackId]?.bpm,
+  )
+}
+
+/** 曲の速さの倍率：鳴らしているプレイリストで BPM を変えていれば、その倍率 */
+export function playingTempo(trackId: string): number {
+  const pid = player.currentPlaylistId
+  if (!pid) return 1
+  const L = useLibrary.getState()
+  const id = playlistAlias(pid)
+  return playlistTempo(
+    L.playlists.find((p) => p.id === id),
+    trackId,
+    L.tracks[trackId]?.bpm,
+  )
+}
+player.getTrackTempo = playingTempo
 player.getBeatMatchSettings = () => {
   const st = useLibrary.getState().settings
   return { maxPct: st.beatMatchMaxPct, engine: st.tempoEngine }
@@ -141,6 +173,9 @@ useLibrary.subscribe((s, prev) => {
   if (!playingId) return
   const p = s.playlists.find((x) => x.id === playingId)
   if (p) player.updatePlaylist(p.id, p.trackIds, p.shuffle)
+  // BPM を変えた：まだ始まっていないつなぎを、新しい速さで立て直す（鳴っている曲は次に鳴らすときから）
+  const before = prev.playlists.find((x) => x.id === playingId)
+  if (p?.bpmOverrides !== before?.bpmOverrides) player.replanMix()
 })
 
 // 設定の音量・出力デバイス・リピートを反映する

@@ -4,7 +4,7 @@ import { barAtMs } from '@shared/beatgrid'
 import type { LaneName } from '@shared/transition'
 import { draftFrom, type EditDraft, type Side, type Snap } from '@shared/transitionEdit'
 import { useLibrary } from './library'
-import { player, resolvePair, setTransitionOverride, trackGrid } from './player'
+import { player, resolvePair, setPlaylistAlias, setTransitionOverride, trackGrid } from './player'
 import { useUi } from './ui'
 import type { Screen } from '../components/Header'
 
@@ -197,6 +197,8 @@ export function stopPreview(): void {
 
 /** 試聴用の仮のプレイリスト ID */
 export const PREVIEW_PLAYLIST = '__transition-preview__'
+// 試聴は、編集を開いたプレイリストの BPM の変更で鳴らす
+setPlaylistAlias((id) => (id === PREVIEW_PLAYLIST ? (useTransitionEdit.getState().playlistId ?? id) : id))
 
 // 動作確認用（DevTools のコンソールから状態を見る）
 Object.assign((window as unknown as { __daruDebug: object }).__daruDebug, { useTransitionEdit })

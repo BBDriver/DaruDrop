@@ -23,6 +23,7 @@ import { playlistDurationMs, useLibrary } from '../state/library'
 import { useAnalysis } from '../state/analysis'
 import { playPlaylist, usePlayer } from '../state/player'
 import { formatMs } from '../util/format'
+import { PLAYLIST_TEMPO_MAX_PCT, parseTargetBpm, playlistTempo } from '@shared/playlistTempo'
 
 export function LibraryScreen({ onPlay }: { onPlay: () => void }) {
   const view = useLibrary((s) => s.view)
@@ -289,7 +290,9 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
                 <th className="col-no">#</th>
                 <th>TITLE</th>
                 <th>ARTIST</th>
-                <th className="col-num">BPM</th>
+                <th className="col-num col-bpm" title="クリックで、このプレイリストで鳴らす BPM を変えられる（音程はそのまま）">
+                  BPM
+                </th>
                 <th className="col-num">KEY</th>
                 <th className="col-num">TIME</th>
                 <th className="col-num">MATCH</th>
@@ -366,9 +369,11 @@ function SortableRow({
       <td className="col-no mono">{playing ? '▶' : String(index + 1).padStart(2, '0')}</td>
       <td className="ellipsis">{track?.title ?? '(見つからない曲)'}</td>
       <td className="ellipsis dim">{track?.artist ?? ''}</td>
-      <td className="col-num mono">{track?.bpm ?? '—'}</td>
+      <td className="col-num mono col-bpm">
+        <BpmCell playlistId={playlistId} trackId={id} track={track} />
+      </td>
       <td className="col-num mono">{track?.key ?? '—'}</td>
-      <td className="col-num mono">{failed ? 'SKIP' : formatMs(track?.durationMs ?? 0)}</td>
+      <td className="col-num mono">{failed ? 'SKIP' : <PlaylistTime playlistId={playlistId} trackId={id} track={track} />}</td>
       <td className="col-num mono dim">—</td>
       <td className="col-x">
         <button className="icon-btn" onClick={onRemove} title="プレイリストから外す">
@@ -385,6 +390,112 @@ function SortableRow({
       </tr>
     )}
     </tbody>
+  )
+}
+
+
+/** このプレイリストでの曲の速さ（BPM を変えていなければ 1） */
+function useTempo(playlistId: string, trackId: string, track: Track | undefined): number {
+  const playlist = useLibrary((s) => s.playlists.find((p) => p.id === playlistId))
+  return playlistTempo(playlist, trackId, track?.bpm)
+}
+
+/** 曲の長さ。BPM を変えた曲は鳴らす速さでの長さ */
+function PlaylistTime({ playlistId, trackId, track }: { playlistId: string; trackId: string; track: Track | undefined }) {
+  const tempo = useTempo(playlistId, trackId, track)
+  return <>{formatMs((track?.durationMs ?? 0) / tempo)}</>
+}
+
+/**
+ * BPM の欄。クリックで、このプレイリストで鳴らす BPM を入れられる（例：136 の曲を 150 で）。
+ * 曲そのものの BPM は変えない。空にするか元の BPM を入れると元に戻る
+ */
+function BpmCell({ playlistId, trackId, track }: { playlistId: string; trackId: string; track: Track | undefined }) {
+  const target = useLibrary((s) => s.playlists.find((p) => p.id === playlistId)?.bpmOverrides?.[trackId])
+  const tempo = useTempo(playlistId, trackId, track)
+  const base = track?.bpm ?? null
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  /** 理由の札を出す位置（表の欄は外にはみ出したものを切るので、画面に固定して出す） */
+  const inputRef = useRef<HTMLInputElement>(null)
+  const errorAt = error && inputRef.current ? inputRef.current.getBoundingClientRect() : null
+  const playingHere = usePlayer((s) => s.playlistId === playlistId && Object.values(s.deckTracks).includes(trackId))
+  const fmt = (v: number): string => (Math.round(v * 10) / 10).toString()
+
+  const open = (): void => {
+    if (!base) return
+    setText(target ? fmt(target) : fmt(base))
+    setError(null)
+    setEditing(true)
+  }
+  const commit = (): void => {
+    const r = parseTargetBpm(text, base)
+    if (!r.ok) {
+      setError(r.reason)
+      return
+    }
+    useLibrary.getState().setPlaylistBpm(playlistId, trackId, r.bpm)
+    setEditing(false)
+  }
+
+  if (editing) {
+    return (
+      <span className="bpm-edit">
+        <input
+          ref={inputRef}
+          className={`bpm-edit__input ${error ? 'is-error' : ''}`}
+          autoFocus
+          value={text}
+          inputMode="decimal"
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => {
+            setText(e.target.value)
+            setError(null)
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter') commit()
+            else if (e.key === 'Escape') setEditing(false)
+          }}
+          onBlur={() => {
+            // 外をクリックしたら、正しい値なら決定、だめなら元のまま閉じる
+            const r = parseTargetBpm(text, base)
+            if (r.ok) useLibrary.getState().setPlaylistBpm(playlistId, trackId, r.bpm)
+            setEditing(false)
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          title={`このプレイリストで鳴らす BPM（元 ${base ? fmt(base) : '—'} の ±${PLAYLIST_TEMPO_MAX_PCT}%）。Enter で決定、空にすると元に戻す`}
+        />
+        {error && errorAt && (
+          <span className="bpm-edit__error" style={{ top: Math.round(errorAt.bottom + 4), right: Math.round(window.innerWidth - errorAt.right) }}>
+            {error}
+          </span>
+        )}
+      </span>
+    )
+  }
+  if (!base) return <span title="BPM が分からない曲は変えられません（TRACKS で BPM を入れてください）">—</span>
+  const changed = Math.abs(tempo - 1) > 1e-6
+  return (
+    <button
+      className={`bpm-cell ${changed ? 'is-changed' : ''}`}
+      onClick={open}
+      onDoubleClick={(e) => e.stopPropagation()}
+      title={
+        changed
+          ? `元の BPM ${fmt(base)} を、このプレイリストでは ${fmt(base * tempo)} で鳴らす（音程はそのまま）。クリックで変える${playingHere ? '。鳴っている曲は次に鳴らすときから' : ''}`
+          : 'クリックで、このプレイリストで鳴らす BPM を変える（音程はそのまま）'
+      }
+    >
+      {changed ? (
+        <>
+          <span className="dim">{fmt(base)}</span> → {fmt(base * tempo)}
+        </>
+      ) : (
+        fmt(base)
+      )}
+    </button>
   )
 }
 

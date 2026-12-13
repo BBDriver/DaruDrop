@@ -8,6 +8,7 @@ import {
   type Track,
 } from '@shared/types'
 import { transitionKey, type TransitionChoice, type TransitionRecord } from '@shared/transition'
+import { playlistTempo, withTargetBpm } from '@shared/playlistTempo'
 
 export type LibraryView = { kind: 'playlist'; id: string } | { kind: 'all' }
 
@@ -32,6 +33,8 @@ interface LibraryState {
   addTracksToPlaylist(id: string, trackIds: string[]): void
   removeTrackFromPlaylist(id: string, trackId: string): void
   setPlaylistShuffle(id: string, shuffle: boolean): void
+  /** このプレイリストで鳴らす曲の BPM を決める（null で元に戻す） */
+  setPlaylistBpm(id: string, trackId: string, bpm: number | null): void
   /** フォルダ選択→取り込み。フォルダごとに、フォルダ名のプレイリストを作る（同じ名前があればそこへ足す） */
   importFolders(): Promise<void>
   /** ドロップされたパスを取り込む。targetPlaylistId があればそこへ追加 */
@@ -195,7 +198,12 @@ export const useLibrary = create<LibraryState>((set, get) => {
     },
 
     removeTrackFromPlaylist(id, trackId) {
-      patchPlaylist(id, (p) => ({ ...p, trackIds: p.trackIds.filter((t) => t !== trackId) }))
+      // 外した曲の BPM の変更も消す（入れ直したときに古い値が戻らないように）
+      patchPlaylist(id, (p) => withTargetBpm({ ...p, trackIds: p.trackIds.filter((t) => t !== trackId) }, trackId, null))
+    },
+
+    setPlaylistBpm(id, trackId, bpm) {
+      patchPlaylist(id, (p) => withTargetBpm(p, trackId, bpm))
     },
 
     setPlaylistShuffle(id, shuffle) {
@@ -269,5 +277,6 @@ export const useLibrary = create<LibraryState>((set, get) => {
 })
 
 export function playlistDurationMs(p: Playlist, tracks: Record<string, Track>): number {
-  return p.trackIds.reduce((sum, id) => sum + (tracks[id]?.durationMs ?? 0), 0)
+  // BPM を変えた曲は、鳴らす速さでの長さ
+  return p.trackIds.reduce((sum, id) => sum + (tracks[id]?.durationMs ?? 0) / playlistTempo(p, id, tracks[id]?.bpm), 0)
 }

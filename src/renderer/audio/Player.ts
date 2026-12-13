@@ -1,4 +1,4 @@
-import { barAtMs, beatAtMs, msAtBar, msAtBeat, nextBeatMs, type BeatGrid } from '@shared/beatgrid'
+import { barAtMs, beatAtMs, msAtBar, msAtBeat, nextBeatMs, scaleGridTime, type BeatGrid } from '@shared/beatgrid'
 import { EQ_BANDS, FLAT_GAINS, headroomDb, solveFilterGains } from '@shared/eq'
 import { mediaUrl } from '@shared/ipc'
 import { barLoudness, overallRms } from '@shared/autoMix'
@@ -184,8 +184,44 @@ export class Player {
   }
   /** ビートマッチングの設定（テンポ差の上限 %・伸縮のエンジン） */
   getBeatMatchSettings: () => { maxPct: number; engine: TempoEngine } = () => ({ maxPct: 8, engine: 'soundtouch' })
-  /** 曲の拍グリッド（BPM が分からなければ null） */
+  /** 曲の拍グリッド（BPM が分からなければ null）。元の曲の時刻のもの */
   getTrackGrid: (trackId: string) => BeatGrid | null = () => null
+  /**
+   * プレイリストで変えた曲の速さ（1 = 元のまま。画面側の設定から決める）。
+   * 1 でない曲は、曲全体を伸縮した音を作って鳴らす。プレイヤーの中の時刻・拍グリッドはすべて伸縮後のもの
+   */
+  getTrackTempo: (trackId: string) => number = () => 1
+  /** デッキに載せた音の速さ（載せたあとに設定が変わっても、鳴っている音に合わせる） */
+  private deckTempo: Record<DeckId, number> = { A: 1, B: 1 }
+  /** 伸縮した音の速さ */
+  private bufferTempo = new WeakMap<AudioBuffer, number>()
+  /** 縮めた拍グリッドの使い回し（毎回作ると、拍グリッドごとに覚えている計算がやり直しになる） */
+  private scaledGrids = new WeakMap<BeatGrid, { tempo: number; grid: BeatGrid }>()
+
+  /** 曲の速さ：デッキに載っていればその音の速さ、なければ今の設定 */
+  tempoOf(trackId: string): number {
+    for (const id of ['A', 'B'] as DeckId[]) if (this.decks[id].trackId === trackId) return this.deckTempo[id]
+    return this.getTrackTempo(trackId)
+  }
+
+  /** プレイヤーの中で使う拍グリッド（速さを変えた曲は、伸縮後の時刻に直したもの） */
+  gridOf(trackId: string): BeatGrid | null {
+    const g = this.getTrackGrid(trackId)
+    if (!g) return null
+    const tempo = this.tempoOf(trackId)
+    if (Math.abs(tempo - 1) < 1e-6) return g
+    const have = this.scaledGrids.get(g)
+    if (have && have.tempo === tempo) return have.grid
+    const grid = scaleGridTime(g, tempo)
+    this.scaledGrids.set(g, { tempo, grid })
+    return grid
+  }
+
+  /** デッキに曲を載せる（載せた音の速さを覚える） */
+  private loadDeck(id: DeckId, trackId: string, buf: AudioBuffer): void {
+    this.decks[id].load(trackId, buf)
+    this.deckTempo[id] = this.bufferTempo.get(buf) ?? 1
+  }
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'playback' })
@@ -226,6 +262,11 @@ export class Player {
     this.listeners.add(fn)
     fn(this.getState())
     return () => this.listeners.delete(fn)
+  }
+
+  /** 鳴らしているプレイリスト */
+  get currentPlaylistId(): string | null {
+    return this.playlistId
   }
 
   getState(): PlayerState {
@@ -283,7 +324,7 @@ export class Player {
     const deck = this.decks[deckId]
     const trackId = deck.trackId
     if (!trackId) return null
-    const g = this.getTrackGrid(trackId)
+    const g = this.gridOf(trackId)
     if (!g) return null
     const heard = deck.isRunning ? deck.position(now - this.outputLatencySec()) : deck.position()
     const p = barAtMs(g, heard * 1000)
@@ -300,6 +341,11 @@ export class Player {
     }
   }
 
+  /** デッキの「聞こえている」位置を、元の曲の中の秒にしたもの（速さを変えて鳴らしている曲でも、曲データの拍グリッドと合う） */
+  getSourcePosition(id: DeckId): number {
+    return this.getHeardPosition(id) * this.deckTempo[id]
+  }
+
   /** デッキの「聞こえている」位置（秒）。出力デバイスの遅延を引く */
   getHeardPosition(id: DeckId): number {
     const d = this.decks[id]
@@ -308,7 +354,7 @@ export class Player {
 
   /** 曲をデコードする（TRACKS の細かい波形用。再生用と同じ置き場を使う） */
   loadTrackBuffer(trackId: string): Promise<AudioBuffer> {
-    return this.loadBuffer(trackId)
+    return this.loadOriginal(trackId)
   }
 
   // ---- ズレの測定（SETTINGS） ----
@@ -391,7 +437,7 @@ export class Player {
     if (m && now >= (m.startCtx + m.endCtx) / 2) deckId = m.inDeck
     const deck = this.decks[deckId]
     if (!deck.trackId || !deck.isRunning) return
-    const g = this.getTrackGrid(deck.trackId)
+    const g = this.gridOf(deck.trackId)
     if (!g) return
     const key = deckId + ':' + deck.trackId
     const posNow = deck.position(now)
@@ -430,7 +476,7 @@ export class Player {
    */
   loudnessProfile(trackId: string): { head: number[]; tail: number[] } | null {
     const buf = this.readyBuffer(trackId)
-    const grid = this.getTrackGrid(trackId)
+    const grid = this.gridOf(trackId)
     if (!buf || !grid) return null
     const have = this.loudness.get(trackId)
     if (have && have.grid === grid) return have.value
@@ -697,7 +743,7 @@ export class Player {
 
     if (this.ctx.state === 'suspended') await this.ctx.resume()
     const deck = this.decks[this.active]
-    deck.load(trackId, buffer)
+    this.loadDeck(this.active, trackId, buffer)
     deck.start(this.ctx.currentTime + 0.05, offset)
     this.status = 'playing'
     this.pruneBuffers()
@@ -778,7 +824,7 @@ export class Player {
     // 曲内の位置（秒）と AudioContext 時刻の変換（鳴っている間は1対1）
     const toCtx = (posSec: number): number => now + (posSec - posNow)
     const toPos = (ctxT: number): number => posNow + (ctxT - now)
-    const grid = this.getTrackGrid(fromId)
+    const grid = this.gridOf(fromId)
     // 拍の長さと拍子は、曲の終わりの区間のもの
     let secPerBeat = 60 / FALLBACK_BPM
     let beatsPerBar = 4
@@ -810,7 +856,7 @@ export class Player {
       }
     }
     // 入る曲は最初の1拍目から鳴らす（編集画面でずらしていればそこから。なしのときは曲の頭から）
-    const inGrid = this.getTrackGrid(toId)
+    const inGrid = this.gridOf(toId)
     const inOffsetSec =
       preset === 'none' && !choice.inOffsetBeats ? 0 : inStartSecOf(inGrid, toDurationSec, choice.inOffsetBeats ?? 0, secPerBeat)
     // 編集した線は、種類と長さが保存したときのままのときだけ使う（短い曲で縮めたときはプリセットに戻す）
@@ -882,7 +928,7 @@ export class Player {
     const inDeck: DeckId = outDeck === 'A' ? 'B' : 'A'
     const out = this.decks[outDeck]
     const inn = this.decks[inDeck]
-    inn.load(plan.toId, buf)
+    this.loadDeck(inDeck, plan.toId, buf)
     inn.scheduleLanes(plan.spec.in, plan.startCtx, plan.secPerBeat)
     const job = plan.stretchKey ? this.stretches.get(plan.stretchKey) : undefined
     if (plan.tempoPlan && job?.state === 'ready' && job.buffer) {
@@ -957,10 +1003,45 @@ export class Player {
   /** デコード済みならその AudioBuffer、まだなら null */
   private readyCache = new Map<string, AudioBuffer>()
   private readyBuffer(trackId: string): AudioBuffer | null {
-    return this.readyCache.get(trackId) ?? null
+    return this.readyCache.get(this.bufferKey(trackId)) ?? null
   }
 
+  /** 再生用の音の置き場の鍵。速さを変えた曲は、速さと伸縮のエンジンごとに別に持つ */
+  private bufferKey(trackId: string, tempo = this.getTrackTempo(trackId)): string {
+    if (Math.abs(tempo - 1) < 1e-6) return trackId
+    return `${trackId}@${tempo.toFixed(6)}|${this.getBeatMatchSettings().engine}`
+  }
+
+  /** 再生用の音：速さを変えた曲は、曲全体を伸縮した音（音程はそのまま） */
   private loadBuffer(trackId: string): Promise<AudioBuffer> {
+    const tempo = this.getTrackTempo(trackId)
+    if (Math.abs(tempo - 1) < 1e-6) return this.loadOriginal(trackId)
+    const key = this.bufferKey(trackId, tempo)
+    const cached = this.buffers.get(key)
+    if (cached) return cached
+    const engine = this.getBeatMatchSettings().engine
+    const p = (async () => {
+      const src = await this.loadOriginal(trackId)
+      const out = src.duration / tempo
+      const plan: TempoPlan = { segments: [{ inStart: 0, inEnd: src.duration, tempo, outStart: 0, outEnd: out }], outDuration: out, inEnd: src.duration }
+      const r = await stretchBuffer(this.ctx, src, plan, engine)
+      this.bufferTempo.set(r.buffer, tempo)
+      this.readyCache.set(key, r.buffer)
+      // 伸縮した音ができたら、元の音は今の曲・次の曲で要らなければ捨てる（メモリを倍にしない）
+      this.pruneBuffers()
+      this.emit()
+      return r.buffer
+    })()
+    this.buffers.set(key, p)
+    p.catch(() => {
+      this.buffers.delete(key)
+      this.readyCache.delete(key)
+    })
+    return p
+  }
+
+  /** 元の音（デコードしただけ） */
+  private loadOriginal(trackId: string): Promise<AudioBuffer> {
     const cached = this.buffers.get(trackId)
     if (cached) return cached
     const p = (async () => {
@@ -985,10 +1066,19 @@ export class Player {
   /** メモリを増やし続けないよう、今の曲・次の曲・デッキに載っている曲以外のデコード結果を捨てる */
   private pruneBuffers(): void {
     const keep = new Set<string>()
-    if (this.currentTrackId) keep.add(this.currentTrackId)
+    /** 曲の再生用の音を残す。伸縮した音がまだできていなければ、元の音も残す（作るのに要る） */
+    const keepTrack = (id: string, tempo: number): void => {
+      const k = this.bufferKey(id, tempo)
+      keep.add(k)
+      if (k !== id && !this.readyCache.has(k)) keep.add(id)
+    }
+    for (const id of ['A', 'B'] as DeckId[]) {
+      const t = this.decks[id].trackId
+      if (t) keepTrack(t, this.deckTempo[id])
+    }
+    if (this.currentTrackId) keepTrack(this.currentTrackId, this.tempoOf(this.currentTrackId))
     const n = this.queue?.peekNext(this.repeat)
-    if (n) keep.add(n)
-    for (const d of Object.values(this.decks)) if (d.trackId) keep.add(d.trackId)
+    if (n) keepTrack(n, this.getTrackTempo(n))
     for (const id of [...this.buffers.keys()]) {
       if (!keep.has(id)) {
         this.buffers.delete(id)

@@ -72,6 +72,15 @@ function sectionAtBeat(g: BeatGrid, beat: number): ResolvedSection {
 }
 
 /** 時刻 → 曲全体で通した拍番号（端数あり） */
+/**
+ * 曲全体を tempo 倍の速さで鳴らしたときの拍グリッド（時刻を 1/tempo に縮め、BPM を tempo 倍に）。
+ * 拍と小節の番号は変わらない
+ */
+export function scaleGridTime(g: BeatGrid, tempo: number): BeatGrid {
+  if (Math.abs(tempo - 1) < 1e-9) return g
+  return { sections: g.sections.map((s) => ({ ...s, startMs: s.startMs / tempo, bpm: s.bpm * tempo, msPerBeat: s.msPerBeat / tempo })) }
+}
+
 export function beatAtMs(g: BeatGrid, ms: number): number {
   const s = sectionAtMs(g, ms)
   return s.startBeat + (ms - s.startMs) / s.msPerBeat

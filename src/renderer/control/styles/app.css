@@ -689,6 +689,9 @@ input[type='range'] {
 .col-mix {
   width: 130px;
 }
+.table .col-bpm {
+  width: 128px;
+}
 .table .col-x {
   width: 36px;
   padding: 0;
@@ -1916,4 +1919,53 @@ input[type='range'] {
 .winbtn--close:hover {
   background: var(--b-mid);
   color: #fff;
+}
+
+/* プレイリストでの BPM の変更（LIBRARY・LIVE） */
+.bpm-cell {
+  font: inherit;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  padding: 0 4px;
+  cursor: pointer;
+  border-bottom: 1px dashed transparent;
+  line-height: 18px;
+}
+.bpm-cell:hover {
+  border-bottom-color: var(--ink-3);
+}
+.bpm-cell.is-changed,
+.bpm-changed {
+  color: var(--b-mid);
+}
+.bpm-edit {
+  position: relative;
+  display: inline-block;
+}
+.bpm-edit__input {
+  width: 64px;
+  font: inherit;
+  text-align: right;
+  border: var(--line);
+  background: #fff;
+  padding: 0 4px;
+  height: 22px;
+}
+.bpm-edit__input.is-error {
+  border-color: var(--b-mid);
+}
+.bpm-edit__error {
+  position: fixed;
+  z-index: 50;
+  width: max-content;
+  max-width: 320px;
+  white-space: normal;
+  text-align: left;
+  padding: 4px 8px;
+  border: 1px solid var(--b-mid);
+  background: #fff;
+  color: var(--b-mid);
+  font-size: 11px;
+  line-height: 16px;
 }
