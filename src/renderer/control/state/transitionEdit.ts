@@ -75,8 +75,8 @@ function playlistWithPair(fromId: string, toId: string, prefer: (string | null |
  */
 export function openTransition(fromId: string, toId: string, show = true, playlistId?: string | null): void {
   stopPreview()
-  const { saved: _s, autoReason: _a, ...choice } = resolvePair(fromId, toId)
-  const draft = draftFrom(choice, outBeatsPerBar(fromId))
+  const { saved, autoReason: _a, ...choice } = resolvePair(fromId, toId)
+  const draft: EditDraft = { ...draftFrom(choice, outBeatsPerBar(fromId)), ...(saved ? {} : { useDefault: true }) }
   const lib = useLibrary.getState()
   const pl =
     playlistId ??
@@ -137,14 +137,30 @@ export function redo(): void {
 }
 
 export function isDirty(s: EditState): boolean {
-  return !!s.draft && s.draft !== s.saved && JSON.stringify(s.draft.choice) !== JSON.stringify(s.saved?.choice)
+  if (!s.draft || s.draft === s.saved) return false
+  return !!s.draft.useDefault !== !!s.saved?.useDefault || JSON.stringify(s.draft.choice) !== JSON.stringify(s.saved?.choice)
+}
+
+/** オート（既定）：この組の設定を消して既定に任せる下書きにする。線は既定（AUTO なら自動で選んだもの）を出す */
+export function applyDefaultDraft(): void {
+  const s = useTransitionEdit.getState()
+  if (!s.fromId || !s.toId || !s.draft) return
+  const { saved: _s, autoReason: _a, ...choice } = resolvePair(s.fromId, s.toId, true)
+  commitDraft({ ...draftFrom(choice, outBeatsPerBar(s.fromId)), useDefault: true })
+  useTransitionEdit.setState({ selected: null })
+}
+
+/** AUTO が選んだ理由（既定が AUTO のとき） */
+export function autoReasonOf(fromId: string, toId: string): string | undefined {
+  return resolvePair(fromId, toId, true).autoReason
 }
 
 /** 保存する（曲の組のつなぎとして transitions.json へ） */
 export function saveDraft(): void {
   const s = useTransitionEdit.getState()
   if (!s.fromId || !s.toId || !s.draft) return
-  useLibrary.getState().setTransition(s.fromId, s.toId, s.draft.choice)
+  // 既定に任せるなら、この組の設定を消す
+  useLibrary.getState().setTransition(s.fromId, s.toId, s.draft.useDefault ? null : s.draft.choice)
   useTransitionEdit.setState({ saved: s.draft })
 }
 

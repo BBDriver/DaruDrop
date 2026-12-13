@@ -28,6 +28,11 @@ export interface EditDraft {
   choice: TransitionChoice
   /** 今の線（choice.custom があればそれ、なければプリセットから作ったもの） */
   spec: TransitionSpec
+  /**
+   * この組の設定を持たず、SETTINGS の既定（AUTO なら曲を見て自動）に任せる。保存するとこの組の設定を消す。
+   * 線や長さを編集すると外れる
+   */
+  useDefault?: boolean
 }
 
 /** choice から、画面で編集する線を作る */

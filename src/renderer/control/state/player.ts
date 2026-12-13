@@ -33,8 +33,10 @@ player.resolveTransition = (fromId, toId) =>
  * AUTO の結果は、曲・設定・音の大きさが分かったかどうかで覚えておく（毎フレーム計算しない）
  */
 const autoCache = new Map<string, TransitionChoice & { autoReason: string }>()
-export function resolvePair(fromId: string, toId: string): TransitionChoice & { saved: boolean; autoReason?: string } {
-  const r = resolveTransition(fromId, toId)
+export function resolvePair(fromId: string, toId: string, ignoreSaved = false): TransitionChoice & { saved: boolean; autoReason?: string } {
+  const L0 = useLibrary.getState()
+  // ignoreSaved：この組に保存した設定があっても、既定（AUTO）ならどうなるかを返す
+  const r = resolveTransition(fromId, toId, ignoreSaved ? { transitions: {}, settings: L0.settings } : L0)
   if (!r.auto) return r
   const L = useLibrary.getState()
   const a = L.tracks[fromId]
