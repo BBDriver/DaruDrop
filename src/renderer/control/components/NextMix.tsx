@@ -118,9 +118,9 @@ function beatMatchText(mix: MixInfo | null): string {
     case 'same':
       return 'SAME BPM'
     case 'pending':
-      return `${pct} · PREPARING`
+      return `A ${pct} · PREPARING`
     case 'ready':
-      return `${pct} · READY`
+      return `A ${pct} · READY${b.engine ? (b.engine === 'rubberband' ? ' · RB' : ' · ST') : ''}`
     case 'late':
       return `${pct} · ${b.reason ?? 'LATE'}`
   }

@@ -235,7 +235,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
       ? bm.reason
       : Math.abs(bm.tempo - 1) < 0.0005
         ? 'SAME BPM'
-        : `${fmt(inBpm!)}→${fmt(outBpm)} · ${bm.tempo >= 1 ? '+' : ''}${((bm.tempo - 1) * 100).toFixed(1)}%`
+        : `A ${fmt(outBpm)}→${fmt(inBpm!)} · ${bm.tempo >= 1 ? '+' : ''}${((bm.tempo - 1) * 100).toFixed(1)}%`
 
   const overlap = draft.spec.overlapBars > 0
   const loopBars = overlap ? (choice.loopBars ?? draft.spec.loopBars) : 0
@@ -462,7 +462,7 @@ function Editor({ from, to, draft, pairs }: { from: Track; to: Track; draft: Edi
             </select>
           </span>
         </div>
-        <div className="tr-cell" title="ビートマッチング：入る曲を伸縮して拍をそろえ、つなぎの後に元のテンポへ戻す">
+        <div className="tr-cell" title="ビートマッチング：抜ける曲（A）を入る曲（B）の BPM に合わせる。つなぎの前の数小節で A のテンポを B へ近づけ、重なっている間は B の BPM で拍をそろえる。B は元のテンポのまま">
           <span className="tr-cell__name">BEATMATCH</span>
           <span className="tr-cell__val">
             <span className={`small ${bmOn && bm?.ok ? 'dim' : 'tr-warn'}`}>{bmOn ? bmText : 'この組は OFF'}</span>

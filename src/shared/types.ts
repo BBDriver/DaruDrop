@@ -1,7 +1,8 @@
 import type { PresetId, TransitionRecord } from './transition'
 
 /** テンポ伸縮のエンジン（未決事項：聞き比べて決める） */
-export type TempoEngine = 'soundtouch' | 'rubberband'
+/** テンポ伸縮のやり方。auto：すぐ要るときは SoundTouch、時間があれば Rubber Band で作り直して差し替える */
+export type TempoEngine = 'auto' | 'soundtouch' | 'rubberband'
 
 // 要件定義「データ設計」に対応する型。ステップ1で使わない項目も先に枠だけ持っておく。
 
@@ -90,7 +91,7 @@ export interface Settings {
   /** ビートマッチングするテンポ差の上限（%） */
   beatMatchMaxPct: number
   /** テンポ伸縮のエンジン */
-  tempoEngine: TempoEngine
+  stretchMode: TempoEngine
   /** オートVJ（F-19） */
   autoVj: boolean
   /** オートVJ：安定しているときの切り替え間隔（小節） */
@@ -128,7 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
   avOffsetMs: 0,
   beatLock: false,
   beatMatchMaxPct: 8,
-  tempoEngine: 'soundtouch',
+  stretchMode: 'auto',
   autoVj: false,
   autoVjIntervalBars: 16,
   autoVjChangePct: 30,

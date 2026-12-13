@@ -116,7 +116,7 @@ export function playingTempo(trackId: string): number {
 player.getTrackTempo = playingTempo
 player.getBeatMatchSettings = () => {
   const st = useLibrary.getState().settings
-  return { maxPct: st.beatMatchMaxPct, engine: st.tempoEngine }
+  return { maxPct: st.beatMatchMaxPct, mode: st.stretchMode }
 }
 
 /** 今聞こえている拍を、出力画面・プレビューに渡す時計にする */
@@ -160,7 +160,7 @@ useLibrary.subscribe((s, prev) => {
     s.settings.mixDefaultPreset !== prev.settings.mixDefaultPreset ||
     s.settings.mixDefaultBars !== prev.settings.mixDefaultBars ||
     s.settings.beatMatchMaxPct !== prev.settings.beatMatchMaxPct ||
-    s.settings.tempoEngine !== prev.settings.tempoEngine
+    s.settings.stretchMode !== prev.settings.stretchMode
   ) {
     player.replanMix()
   }

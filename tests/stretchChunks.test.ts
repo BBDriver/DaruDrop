@@ -71,3 +71,12 @@ describe('曲全体の伸縮を少しずつ受け取る', () => {
     expect([...d.finish()[0]]).toEqual([0, 0, 1, 2, 3])
   })
 })
+
+describe('joinInto（途中から作った音に、頭から作った音をつなぐ）', () => {
+  it('つなぎ目の手前は頭の音、範囲の中は直線で切り替え、後ろは途中の音のまま', async () => {
+    const { joinInto } = await import('../src/renderer/audio/stretch/stretcher')
+    const mid = new Float32Array(10).fill(1)
+    joinInto(mid, new Float32Array(8).fill(0), 0, 4, 8)
+    expect([...mid]).toEqual([0, 0, 0, 0, 0, 0.25, 0.5, 0.75, 1, 1])
+  })
+})

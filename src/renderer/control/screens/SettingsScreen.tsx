@@ -197,11 +197,12 @@ function MixSettings() {
 }
 
 const ENGINES: { id: TempoEngine; label: string; note: string }[] = [
+  { id: 'auto', label: 'AUTO', note: 'すぐ要るときは SoundTouch で作って鳴らし、裏で Rubber Band でも作って、できたら差し替える' },
   { id: 'soundtouch', label: 'SOUNDTOUCH', note: 'LGPL-2.1・軽い（8小節で約0.2秒）' },
   { id: 'rubberband', label: 'RUBBER BAND', note: 'GPLv2・重い（8小節で約5秒）' },
 ]
 
-/** テンポ伸縮のエンジンと聞き比べ（未決事項：耳で決める） */
+/** テンポ伸縮のエンジン（ふだんは AUTO で両方を使い分ける）と聞き比べ */
 function TempoSettings() {
   const settings = useLibrary((s) => s.settings)
   const updateSettings = useLibrary((s) => s.updateSettings)
@@ -230,15 +231,15 @@ function TempoSettings() {
           {ENGINES.map((e) => (
             <button
               key={e.id}
-              className={`btn ${settings.tempoEngine === e.id ? 'is-on' : ''}`}
+              className={`btn ${settings.stretchMode === e.id ? 'is-on' : ''}`}
               title={e.note}
-              onClick={() => updateSettings({ tempoEngine: e.id })}
+              onClick={() => updateSettings({ stretchMode: e.id })}
             >
               {e.label}
             </button>
           ))}
         </div>
-        <span className="small dim">ビートマッチングで使う。下で聞き比べて、よい方を選ぶ（決まったらもう片方は外す）</span>
+        <span className="small dim">ビートマッチングとプレイリストの BPM 変更で使う。AUTO：すぐ要るときは SoundTouch（速い）、時間があれば Rubber Band（音がよい）に差し替える</span>
       </div>
       <div className="form-row form-row--stack">
         <span className="label">COMPARE</span>

@@ -206,9 +206,9 @@ function DeckRow({
   const pos = usePosition(deck, onDeck)
   const active = role === 'ON AIR'
   const mixing = usePlayer((s) => !!s.mix && s.mix.toId === trackId && !active)
-  // ビートマッチングで入る曲：伸縮した後の BPM も出す
+  // ビートマッチングで抜ける曲：入る曲の BPM に合わせた後の BPM も出す
   const matchTempo = usePlayer((s) =>
-    s.mix && s.mix.toId === trackId && !active && (s.mix.beatMatch.state === 'pending' || s.mix.beatMatch.state === 'ready') ? s.mix.beatMatch.tempo : 1,
+    s.mix && s.mix.fromId === trackId && active && (s.mix.beatMatch.state === 'pending' || s.mix.beatMatch.state === 'ready') ? s.mix.beatMatch.tempo : 1,
   )
   const grid = trackGrid(track)
   const sig = grid ? grid.sections.map((x) => `${x.beatsPerBar}/4`).filter((v, i, a) => a.indexOf(v) === i).join('·') : '—'

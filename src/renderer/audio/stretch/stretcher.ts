@@ -71,40 +71,69 @@ export function stretchBuffer(ctx: BaseAudioContext, buffer: AudioBuffer, plan: 
   })
 }
 
+/** 曲の途中から伸縮を始めるとき、頼まれた位置のこれだけ手前から作る（秒。作り始めの音を鳴らさないため） */
+const PRE_SEC = 1
+/** 途中から作った音と、あとで頭から作った音をつなぐところ：PRE_SEC の手前側のこの範囲で重ねて切り替える（秒） */
+const JOIN_FROM_SEC = 0.1
+const JOIN_TO_SEC = 0.3
+
 /**
- * 少しずつできていく伸縮の音（曲全体を伸縮するとき）。頭ができたらすぐ鳴らし、続きは鳴らしながら作る。
+ * 少しずつできていく伸縮の音（曲全体を一定の速さで伸縮するとき）。頼まれた位置から作り始め、できたらすぐ鳴らせる。
+ * 途中から始めたときは、最後まで作ったあとで頭からその位置までを作り、つなぎ目は短く重ねる。
  * ジョブごとに専用のワーカーで作る（ほかの伸縮の後ろで待たない。やめるときはワーカーごと止める）
  */
 export interface GrowingBuffer {
+  readonly engine: StretchEngineId
   readonly sampleRate: number
   /** でき上がりの長さ（フレーム） */
   readonly length: number
   /** でき上がりの長さ（秒） */
   readonly duration: number
-  /** できているフレーム数 */
-  readonly available: number
   readonly finished: boolean
-  /** できている頭の部分（でき上がっていれば全体） */
-  prefix(): AudioBuffer
-  /** frames フレームまでできるのを待つ（失敗・取りやめで reject） */
-  waitFor(frames: number): Promise<void>
+  /** frame を含む、できている範囲 [from, to)（フレーム）。なければ null */
+  rangeAt(frame: number): [number, number] | null
+  /** frame を含む、できている範囲の音（start はその範囲の頭の秒）。でき上がっていれば全体 */
+  window(frame: number): { buffer: AudioBuffer; start: number } | null
+  /** frame から need フレーム先（曲の終わりまで）ができるのを待つ（失敗・取りやめで reject） */
+  waitFor(frame: number, need: number): Promise<void>
   /** できた分が増えたら呼ぶ（戻り値で解除） */
   onProgress(cb: () => void): () => void
   readonly done: Promise<AudioBuffer>
   cancel(): void
 }
 
-export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, plan: TempoPlan, engine: StretchEngineId): GrowingBuffer {
+/** 頭から作った音（head）を、途中から作った音（mid）の頭に重ねてつなぐ：[from, to) で head→mid へ直線で切り替える */
+export function joinInto(mid: Float32Array, head: Float32Array, at: number, from: number, to: number): void {
+  for (let i = 0; i < head.length; i++) {
+    const k = at + i
+    if (k >= mid.length) break
+    if (k < from) mid[k] = head[i]
+    else if (k < to) {
+      const w = (k - from) / (to - from)
+      mid[k] = head[i] * (1 - w) + mid[k] * w
+    }
+  }
+}
+
+export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, tempo: number, engine: StretchEngineId, startSec = 0): GrowingBuffer {
   const sr = buffer.sampleRate
-  const { channels, local } = cutOut(buffer, plan)
-  const nch = channels.length
-  const length = Math.round(plan.outDuration * sr)
+  const nch = buffer.numberOfChannels
+  const srcDur = buffer.duration
+  const length = Math.round((srcDur / tempo) * sr)
+  // 途中から始めるときの、作り始めの位置（出力のフレーム）
+  const fa = startSec > PRE_SEC + 1 ? Math.min(length - 1, Math.round((startSec - PRE_SEC) * sr)) : 0
+  const joinFrom = fa + Math.round(JOIN_FROM_SEC * sr)
+  const joinTo = fa + Math.round(JOIN_TO_SEC * sr)
   let master: Float32Array[] | null = Array.from({ length: nch }, () => new Float32Array(length))
-  let available = 0
+  /** 頭からできている長さ */
+  let head = 0
+  /** 途中から作った範囲の終わり（fa > 0 のとき） */
+  let midTo = fa
+  /** 頭から作る2回目が終わったか（fa = 0 なら1回目で終わり） */
   let full: AudioBuffer | null = null
   let error: Error | null = null
   const listeners = new Set<() => void>()
-  let waiters: { frames: number; resolve: () => void; reject: (e: Error) => void }[] = []
+  let waiters: { frame: number; need: number; resolve: () => void; reject: (e: Error) => void }[] = []
   let resolveDone!: (b: AudioBuffer) => void
   let rejectDone!: (e: Error) => void
   const done = new Promise<AudioBuffer>((res, rej) => {
@@ -115,9 +144,19 @@ export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, plan:
   const t0 = performance.now()
   const w = new Worker(new URL('./stretch.worker.ts', import.meta.url), { type: 'module' })
 
+  const rangeAt = (frame: number): [number, number] | null => {
+    if (full) return [0, length]
+    if (frame < head) return [0, head]
+    if (fa > 0 && frame >= fa && frame < midTo) return [fa, midTo]
+    return null
+  }
+  const covered = (frame: number, need: number): boolean => {
+    const r = rangeAt(Math.min(frame, length - 1))
+    return r !== null && r[1] >= Math.min(length, frame + need)
+  }
   const notify = (): void => {
     waiters = waiters.filter((x) => {
-      if (available < Math.min(x.frames, length)) return true
+      if (!covered(x.frame, x.need)) return true
       x.resolve()
       return false
     })
@@ -133,53 +172,87 @@ export function stretchGrowing(ctx: BaseAudioContext, buffer: AudioBuffer, plan:
     rejectDone(e)
     listeners.clear()
   }
-
-  w.onmessage = (ev: MessageEvent<StretchResponse>) => {
-    const d = ev.data
-    if (error || full || !master) return
-    if ('chunk' in d) {
-      d.channels.forEach((c, i) => master![i].set(c.subarray(0, Math.max(0, length - d.at)), d.at))
-      available = Math.min(length, d.at + d.channels[0].length)
-      notify()
-      return
-    }
+  const finish = (): void => {
     w.terminate()
-    if (!d.ok) return fail(new Error(d.error))
     const out = ctx.createBuffer(nch, length, sr)
-    master.forEach((c, i) => out.copyToChannel(c as Float32Array<ArrayBuffer>, i))
+    master!.forEach((c, i) => out.copyToChannel(c as Float32Array<ArrayBuffer>, i))
     master = null
     full = out
-    available = length
+    head = length
     console.info(`[stretch] 曲全体 ${(length / sr).toFixed(1)} 秒を ${engine} で ${Math.round(performance.now() - t0)} ms`)
     resolveDone(out)
     notify()
     listeners.clear()
   }
+
+  /** 1回分を頼む：元の曲の [inFrom, 終わり) を伸縮し、出力の outAt フレーム目から outLen フレーム書く */
+  let phase: 'mid' | 'head' = fa > 0 ? 'mid' : 'head'
+  const request = (inFrom: number, outLen: number): void => {
+    const plan: TempoPlan = {
+      segments: [{ inStart: inFrom, inEnd: Math.min(srcDur, inFrom + (outLen / sr) * tempo), tempo, outStart: 0, outEnd: outLen / sr }],
+      outDuration: outLen / sr,
+      inEnd: Math.min(srcDur, inFrom + (outLen / sr) * tempo),
+    }
+    const { channels, local } = cutOut(buffer, plan)
+    const req: StretchRequest = { jobId: ++seq, engine, channels, sampleRate: sr, plan: local, progressive: true }
+    w.postMessage(req, channels.map((c) => c.buffer))
+  }
+
+  w.onmessage = (ev: MessageEvent<StretchResponse>) => {
+    const d = ev.data
+    if (error || full || !master) return
+    if ('chunk' in d) {
+      const n = d.channels[0].length
+      if (phase === 'mid') {
+        d.channels.forEach((c, i) => master![i].set(c.subarray(0, Math.max(0, length - fa - d.at)), fa + d.at))
+        midTo = Math.min(length, fa + d.at + n)
+      } else if (fa === 0) {
+        d.channels.forEach((c, i) => master![i].set(c.subarray(0, Math.max(0, length - d.at)), d.at))
+        head = Math.min(length, d.at + n)
+      } else {
+        d.channels.forEach((c, i) => joinInto(master![i], c, d.at, joinFrom, joinTo))
+        // つなぎ目の手前までは頭から続けて鳴らせる。つなぎ目を越えたら途中からの分とつながる
+        head = d.at + n >= joinTo ? midTo : Math.min(d.at + n, fa)
+      }
+      notify()
+      return
+    }
+    if (!d.ok) return fail(new Error(d.error))
+    if (phase === 'mid') {
+      // 途中から最後まで終わった：頭からつなぎ目までを作る
+      midTo = length
+      phase = 'head'
+      notify()
+      request(0, joinTo)
+      return
+    }
+    finish()
+  }
   w.onerror = (ev) => fail(new Error(ev.message || 'worker error'))
-  const req: StretchRequest = { jobId: ++seq, engine, channels, sampleRate: sr, plan: local, progressive: true }
-  w.postMessage(req, channels.map((c) => c.buffer))
+  if (fa > 0) request((fa / sr) * tempo, length - fa)
+  else request(0, length)
 
   return {
+    engine,
     sampleRate: sr,
     length,
     duration: length / sr,
-    get available() {
-      return available
-    },
     get finished() {
       return full !== null
     },
-    prefix() {
-      if (full) return full
-      if (!master || available === 0) throw error ?? new Error('まだできていない')
-      const b = ctx.createBuffer(nch, available, sr)
-      master.forEach((c, i) => b.copyToChannel(c.subarray(0, available) as Float32Array<ArrayBuffer>, i))
-      return b
+    rangeAt,
+    window(frame) {
+      if (full) return { buffer: full, start: 0 }
+      const r = rangeAt(frame)
+      if (!r || !master) return null
+      const b = ctx.createBuffer(nch, r[1] - r[0], sr)
+      master.forEach((c, i) => b.copyToChannel(c.subarray(r[0], r[1]) as Float32Array<ArrayBuffer>, i))
+      return { buffer: b, start: r[0] / sr }
     },
-    waitFor(frames) {
+    waitFor(frame, need) {
       if (error) return Promise.reject(error)
-      if (available >= Math.min(frames, length)) return Promise.resolve()
-      return new Promise((resolve, reject) => waiters.push({ frames, resolve, reject }))
+      if (covered(frame, need)) return Promise.resolve()
+      return new Promise((resolve, reject) => waiters.push({ frame, need, resolve, reject }))
     },
     onProgress(cb) {
       listeners.add(cb)
