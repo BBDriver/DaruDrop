@@ -34,7 +34,7 @@ export function Panel({
   className?: string
 }) {
   return (
-    <section className={`panel ${className}`}>
+    <section className={`panel ${className}`} data-panel={label}>
       <header className="panel__head">
         <span className="label">{label}</span>
         {right}

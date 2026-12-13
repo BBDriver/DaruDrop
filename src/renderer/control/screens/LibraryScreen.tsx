@@ -24,6 +24,8 @@ import { useAnalysis } from '../state/analysis'
 import { playPlaylist, usePlayer } from '../state/player'
 import { formatMs } from '../util/format'
 import { PLAYLIST_TEMPO_MAX_PCT, parseTargetBpm, playlistTempo } from '@shared/playlistTempo'
+import { matchOf } from '@shared/keyMatch'
+import { camelot } from '@shared/beatDetect'
 
 export function LibraryScreen({ onPlay }: { onPlay: () => void }) {
   const view = useLibrary((s) => s.view)
@@ -155,11 +157,21 @@ function Sidebar() {
 
 /** 取り込みがまだ無いとき：拍・キーの解析の進み具合 */
 function AnalysisNote() {
-  const { current, pending } = useAnalysis()
+  const { current, pending, done } = useAnalysis()
+  const title = useLibrary((s) => (current ? (s.tracks[current]?.title ?? null) : null))
   const left = pending.length + (current ? 1 : 0)
+  if (left === 0) return <div className="small dim">曲を取り込むと、裏で BPM・1拍目・キーを解析する</div>
+  // 進み具合：今回の解析を始めてから終わった曲 ÷（終わった曲＋残り）
+  const pct = Math.round((done / Math.max(1, done + left)) * 100)
   return (
-    <div className="small dim">
-      {left > 0 ? `BPM・1拍目・キーを解析中（残り ${left} 曲）` : '曲を取り込むと、裏で BPM・1拍目・キーを解析する'}
+    <div className="analysis-note">
+      <div className="mono small">
+        ANALYZING · 残り {left} 曲 · {pct}%
+      </div>
+      <div className="analysis-note__bar">
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      {title && <div className="small dim ellipsis">{title}</div>}
     </div>
   )
 }
@@ -372,9 +384,13 @@ function SortableRow({
       <td className="col-num mono col-bpm">
         <BpmCell playlistId={playlistId} trackId={id} track={track} />
       </td>
-      <td className="col-num mono">{track?.key ?? '—'}</td>
+      <td className={`col-num mono ${track?.key ? '' : 'dim'}`} title={track?.key ? undefined : '自動判定したキー（TRACKS で確定できる）'}>
+        {keyLabel(track)}
+      </td>
       <td className="col-num mono">{failed ? 'SKIP' : <PlaylistTime playlistId={playlistId} trackId={id} track={track} />}</td>
-      <td className="col-num mono dim">—</td>
+      <td className="col-num mono">
+        <MatchCell playlistId={playlistId} fromId={id} toId={nextId} />
+      </td>
       <td className="col-x">
         <button className="icon-btn" onClick={onRemove} title="プレイリストから外す">
           ×
@@ -496,6 +512,35 @@ function BpmCell({ playlistId, trackId, track }: { playlistId: string; trackId: 
         fmt(base)
       )}
     </button>
+  )
+}
+
+
+
+/** キーの表示（カメロット表記つき）。確定していなければ自動判定した値 */
+function keyLabel(t: Track | undefined): string {
+  const k = t ? (t.key ?? t.detectedKey) : null
+  if (!k) return '—'
+  const c = camelot(k)
+  return c ? `${k} ${c}` : k
+}
+
+/** MATCH 列：次の曲との相性（キーのカメロット表記とテンポの差）。BPM を変えた曲は鳴らす BPM で比べる */
+function MatchCell({ playlistId, fromId, toId }: { playlistId: string; fromId: string; toId: string | null }) {
+  const a = useLibrary((s) => s.tracks[fromId])
+  const b = useLibrary((s) => (toId ? s.tracks[toId] : undefined))
+  const playlist = useLibrary((s) => s.playlists.find((p) => p.id === playlistId))
+  const maxPct = useLibrary((s) => s.settings.beatMatchMaxPct)
+  if (!toId || !a || !b) return <span className="dim">—</span>
+  const side = (t: Track, id: string) => ({
+    camelot: camelot(t.key ?? t.detectedKey),
+    bpm: t.bpm ? t.bpm * playlistTempo(playlist, id, t.bpm) : null,
+  })
+  const r = matchOf(side(a, fromId), side(b, toId), maxPct)
+  return (
+    <span className={`match match--${r.level}`} title={`次の曲との相性：${r.note}`}>
+      {r.text}
+    </span>
   )
 }
 

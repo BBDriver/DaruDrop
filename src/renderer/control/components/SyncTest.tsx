@@ -47,30 +47,45 @@ export function SyncSettings() {
     <>
       <div className="form-row">
         <span className="label">A/V OFFSET</span>
-        <button className="btn btn--small" onClick={() => set(offset - 5)}>
-          −5
-        </button>
-        <input type="range" min={-200} max={200} step={1} value={offset} onChange={(e) => set(Number(e.target.value))} />
-        <button className="btn btn--small" onClick={() => set(offset + 5)}>
-          +5
-        </button>
+        <div className="sync__ctl">
+          <button className="btn btn--small" onClick={() => set(offset - 5)} aria-label="5ms 減らす">
+            −5
+          </button>
+          <input
+            className="sync__range"
+            type="range"
+            min={-200}
+            max={200}
+            step={1}
+            value={offset}
+            onChange={(e) => set(Number(e.target.value))}
+            onDoubleClick={() => set(0)}
+            title="映像を音に対してずらす（＋で映像を遅らせる）。ダブルクリックで 0"
+          />
+          <button className="btn btn--small" onClick={() => set(offset + 5)} aria-label="5ms 増やす">
+            +5
+          </button>
+        </div>
         <span className="mono small sync__val">{offset > 0 ? `+${offset}` : offset} ms</span>
       </div>
-      <div className="form-row">
+      <div className="form-row form-row--stack">
         <span className="label">SYNC TEST</span>
-        <button
-          className={`btn ${testing ? 'is-on' : ''}`}
-          disabled={status !== 'stopped' && !testing}
-          onClick={() => void player.setSyncTest(!testing)}
-          title={status !== 'stopped' ? '曲を止めてから測定してください' : undefined}
-        >
-          {testing ? 'STOP' : 'START'}
-        </button>
-        <div className="sync__box">
-          <div ref={flashRef} className="sync__flash" />
+        <div className="sync__ctl">
+          <button
+            className={`btn ${testing ? 'is-on' : ''}`}
+            disabled={status !== 'stopped' && !testing}
+            onClick={() => void player.setSyncTest(!testing)}
+            title={status !== 'stopped' ? '曲を止めてから測定してください' : undefined}
+          >
+            {testing ? 'STOP' : 'START'}
+          </button>
+          <div className="sync__box">
+            <div ref={flashRef} className="sync__flash" />
+          </div>
+          <span className="mono small dim">出力の遅延（自動で補正）{latencyMs} ms</span>
         </div>
-        <span className="small dim">
-          出力の遅延（自動で補正）：{latencyMs} ms。クリックと四角（出力画面も）が同時になるよう A/V OFFSET を合わせる。光るのが早ければ＋へ。
+        <span className="small dim sync__help">
+          曲を止めて START を押すと、120 BPM のクリックと四角（出力画面も）が点滅します。同時に感じるように A/V OFFSET を合わせてください。光るのが早ければ＋へ、遅ければ−へ。
         </span>
       </div>
     </>

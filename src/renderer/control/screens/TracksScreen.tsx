@@ -81,13 +81,15 @@ export function TracksScreen() {
           </div>
         </header>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table tracks-table">
             <thead>
               <tr>
                 <th>TITLE</th>
                 <th>ARTIST</th>
                 <th className="col-num">BPM</th>
-                <th className="col-src">SRC</th>
+                <th className="col-src" title="確定：BPM を手で決めてキーも入っている／未確認：BPM が自動のまま、またはキーが未入力">
+                  状態
+                </th>
                 <th className="col-num">KEY</th>
                 <th className="col-num">CAM</th>
                 <th className="col-num">SIG</th>
@@ -114,11 +116,18 @@ function TrackRow({ t, selected, playing, onSelect }: { t: Track; selected: bool
   const sig = g ? [...new Set(g.sections.map((s) => `${s.beatsPerBar}/4`))].join('·') : '—'
   return (
     <tr className={`${selected ? 'is-selected' : ''} ${playing ? 'is-playing' : ''}`} onClick={onSelect} title={t.filePath}>
-      <td className="ellipsis">{t.title}</td>
+      <td className="ellipsis">
+        {playing && (
+          <span className="tracks-table__playing" title="再生中">
+            ▶{' '}
+          </span>
+        )}
+        {t.title}
+      </td>
       <td className="ellipsis dim">{t.artist}</td>
       <td className="col-num mono">{t.bpm ? formatBpm(t.bpm) : '—'}</td>
-      <td className="col-src mono small">
-        {analyzing ? <span className="dim">…</span> : t.analysisError ? <span className="tag tag--error">ERR</span> : sourceLabel(t)}
+      <td className="col-src small" title={`BPM：${bpmSourceText(t)} · 1拍目：${offsetSourceText(t)}`}>
+        <TrackState t={t} analyzing={analyzing} />
       </td>
       <td className={`col-num mono ${t.key ? '' : 'dim'}`}>{key ?? '—'}</td>
       <td className={`col-num mono ${t.key ? '' : 'dim'}`}>{camelot(key) ?? '—'}</td>
@@ -129,10 +138,19 @@ function TrackRow({ t, selected, playing, onSelect }: { t: Track; selected: bool
   )
 }
 
-function sourceLabel(t: Track): string {
-  const b = t.bpmSource === 'manual' ? 'MAN' : t.bpmSource === 'tap' ? 'TAP' : t.bpmSource === 'detected' ? 'AUTO' : '—'
-  return t.beatOffsetSource === 'manual' && b === 'AUTO' ? 'AUTO+' : b
+/** 状態の列：解析中・失敗・BPM未入力・未確認・確定 */
+function TrackState({ t, analyzing }: { t: Track; analyzing: boolean }) {
+  if (analyzing) return <span className="dim">解析中…</span>
+  if (t.analysisError) return <span className="tag tag--error">失敗</span>
+  if (!t.bpm) return <span className="track-state track-state--todo">BPM未入力</span>
+  if (isTodo(t)) return <span className="track-state track-state--todo">未確認</span>
+  return <span className="track-state">確定</span>
 }
+
+const bpmSourceText = (t: Track): string =>
+  t.bpmSource === 'manual' ? '手入力' : t.bpmSource === 'tap' ? 'タップ' : t.bpmSource === 'detected' ? '自動' : '—'
+const offsetSourceText = (t: Track): string => (t.beatOffsetSource === 'manual' ? '手で調整' : t.beatOffsetSource ? '自動' : '—')
+
 
 function AnalysisStatus() {
   const { current, pending } = useAnalysis()
@@ -182,7 +200,13 @@ function TrackEditor({ track }: { track: Track }) {
           <div className="ellipsis dim small">{track.artist || ' '}</div>
         </div>
         <span className="mono small dim">
-          {analyzing ? 'ANALYZING…' : track.analysisError ? `解析失敗：${track.analysisError}` : track.analyzedAt ? sourceLabel(track) : '未解析'}
+          {analyzing
+            ? 'ANALYZING…'
+            : track.analysisError
+              ? `解析失敗：${track.analysisError}`
+              : track.analyzedAt
+                ? `検出 ${track.detectedBpm ? `${formatBpm(track.detectedBpm)} BPM` : '—'} · BPM ${bpmSourceText(track)} · 1拍目 ${offsetSourceText(track)}`
+                : '未解析'}
         </span>
         <div className="btn-group">
           <button

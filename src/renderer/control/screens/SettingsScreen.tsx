@@ -41,6 +41,7 @@ export function SettingsScreen() {
 
   return (
     <div className="settings">
+      <SettingsIndex />
       <Panel label="AUDIO">
         <div className="form-row">
           <span className="label">OUTPUT DEVICE</span>
@@ -453,5 +454,23 @@ function AutoVjSettings() {
       {choice('QUIET', '盛り上がりがこれより低いと静かな区間：切り替えを最大32小節まで延ばし、8小節ごとに色と速さだけ変える', [0.2, 0.3, 0.4], settings.autoVjQuietEnergy, (v) => v.toFixed(1), (v) => ({ autoVjQuietEnergy: v }))}
       {choice('AVOID', '直近この回数に使ったシェーダーは選ばない（数が足りなければゆるめる）', [1, 2, 3, 4], settings.autoVjAvoidRecent, (v) => `${v}`, (v) => ({ autoVjAvoidRecent: v }))}
     </Panel>
+  )
+}
+
+/** 上の見出しの一覧：押すとその項目へ飛ぶ */
+const SECTIONS = ['AUDIO', 'EQUALIZER', 'LIBRARY', 'OUTPUT', 'SHADERS', 'MIX', 'TEMPO STRETCH', 'AUTO VJ']
+function SettingsIndex() {
+  const go = (label: string): void => {
+    const el = document.querySelector(`.settings [data-panel="${label}"]`)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  return (
+    <nav className="settings__index" aria-label="設定の項目">
+      {SECTIONS.map((l) => (
+        <button key={l} className="settings__jump" onClick={() => go(l)}>
+          {l}
+        </button>
+      ))}
+    </nav>
   )
 }

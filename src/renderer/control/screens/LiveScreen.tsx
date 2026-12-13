@@ -5,7 +5,7 @@ import { BeatPanel, formatBpm } from '../components/BeatPanel'
 import { DotMeters } from '../components/DotMeters'
 import { toggleBeatLock } from '../state/beatEdit'
 import { trackGrid } from '../state/player'
-import { NextMixPanel } from '../components/NextMix'
+import { NextMixStrip } from '../components/NextMix'
 import { Frame, Panel } from '../components/Frame'
 import { ShaderPreview } from '../components/ShaderPreview'
 import { useShaders } from '../state/shaders'
@@ -34,18 +34,19 @@ export function LiveScreen({
       <div className="live__main">
         <Frame className="preview">
           <ShaderPreview />
+          <PreviewMarks />
         </Frame>
         <OutputBar onOpenShaders={onOpenShaders} />
 
         <DeckRow deck={state.activeDeck} trackId={state.currentTrackId} role="ON AIR" seekable />
         <DeckRow deck={other} trackId={state.nextTrackId} role="NEXT" />
+        <NextMixStrip />
 
         <Transport />
       </div>
 
       <aside className="live__side">
         <BeatPanel />
-        <NextMixPanel />
 
         <Panel label="METER">
           <DotMeters />
@@ -205,6 +206,10 @@ function DeckRow({
   const pos = usePosition(deck, onDeck)
   const active = role === 'ON AIR'
   const mixing = usePlayer((s) => !!s.mix && s.mix.toId === trackId && !active)
+  // ビートマッチングで入る曲：伸縮した後の BPM も出す
+  const matchTempo = usePlayer((s) =>
+    s.mix && s.mix.toId === trackId && !active && (s.mix.beatMatch.state === 'pending' || s.mix.beatMatch.state === 'ready') ? s.mix.beatMatch.tempo : 1,
+  )
   const grid = trackGrid(track)
   const sig = grid ? grid.sections.map((x) => `${x.beatsPerBar}/4`).filter((v, i, a) => a.indexOf(v) === i).join('·') : '—'
   const key = track?.key ?? track?.detectedKey ?? null
@@ -224,7 +229,7 @@ function DeckRow({
           <div>
             <dt className="label">BPM</dt>
             <dd className="mono" title={track?.bpmSource ? `出どころ：${track.bpmSource}` : undefined}>
-              {track?.bpm ? <PlayingBpm trackId={track.id} bpm={track.bpm} /> : '—'}
+              {track?.bpm ? <PlayingBpm trackId={track.id} bpm={track.bpm} matchTempo={matchTempo} /> : '—'}
               {grid && grid.sections.length > 1 && <span className="dim">*</span>}
             </dd>
           </div>
@@ -313,14 +318,43 @@ function Transport() {
 }
 
 /** デッキの BPM。プレイリストで BPM を変えて鳴らしている曲は、鳴らしている BPM をオレンジで出す */
-function PlayingBpm({ trackId, bpm }: { trackId: string; bpm: number }) {
+function PlayingBpm({ trackId, bpm, matchTempo = 1 }: { trackId: string; bpm: number; matchTempo?: number }) {
   // 速さは曲を載せたときに決まるので、デッキの曲が変わるたびに読み直せば足りる
   usePlayer((s) => s.deckTracks)
   const tempo = player.tempoOf(trackId)
-  if (Math.abs(tempo - 1) < 1e-6) return <>{formatBpm(bpm)}</>
-  return (
+  const changed = Math.abs(tempo - 1) > 1e-6
+  const base = changed ? (
     <span className="bpm-changed" title={`元の BPM ${formatBpm(bpm)} を、このプレイリストでは ${formatBpm(bpm * tempo)} で鳴らしている`}>
       {formatBpm(bpm * tempo)}
     </span>
+  ) : (
+    <>{formatBpm(bpm)}</>
+  )
+  if (Math.abs(matchTempo - 1) < 0.0005) return base
+  return (
+    <span title="ビートマッチング：つなぎのあいだ、前の曲の BPM に合わせて鳴らす">
+      {base}→{formatBpm(bpm * tempo * matchTempo)}
+    </span>
+  )
+}
+
+/** プレビューの四隅：出力の状態・シェーダー・オートVJ・切り替えの予定 */
+function PreviewMarks() {
+  const output = useShaders((s) => s.output)
+  const stats = useShaders((s) => s.stats)
+  const current = useShaders((s) => s.list.find((x) => x.id === s.currentId)?.name ?? null)
+  const pending = useShaders((s) => (s.pendingId ? (s.list.find((x) => x.id === s.pendingId)?.name ?? null) : null))
+  const autoVj = useLibrary((s) => s.settings.autoVj)
+  const interval = useLibrary((s) => s.settings.autoVjIntervalBars)
+  const vj = useAutoVj()
+  const out = output.open ? `OUTPUT → ${output.fullscreen ? 'FULLSCREEN' : 'WINDOW'}${stats ? ` · ${stats.width}×${stats.height}` : ''}` : 'OUTPUT CLOSED'
+  const left = Math.max(0, interval - vj.barsSince)
+  return (
+    <>
+      <span className="preview__mark preview__mark--tl">{out}</span>
+      <span className="preview__mark preview__mark--tr">{current ?? '—'}</span>
+      <span className="preview__mark preview__mark--bl">{autoVj ? `AUTO VJ · 次の切り替え ≤ ${left} BAR${left === 1 ? '' : 'S'}` : 'MANUAL'}</span>
+      {pending && <span className="preview__mark preview__mark--br">NEXT BAR → {pending}</span>}
+    </>
   )
 }

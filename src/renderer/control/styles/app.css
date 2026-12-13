@@ -326,7 +326,7 @@ input[type='range'] {
 .preview {
   aspect-ratio: 16 / 9;
   /* 高さに端数が出ないよう 1px 単位に丸める（上の「行の高さ」と同じ理由） */
-  max-height: round(down, 42vh, 1px);
+  max-height: round(down, 32vh, 1px);
   background: #0d0d0d;
   color: #f5f5f2;
 }
@@ -1968,4 +1968,211 @@ input[type='range'] {
   color: var(--b-mid);
   font-size: 11px;
   line-height: 16px;
+}
+
+/* LIVE：デッキ B の下のつなぎの行 */
+.mixstrip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: var(--line);
+  background: var(--panel);
+  padding: 0 10px;
+  height: 44px;
+  min-width: 0;
+}
+.mixstrip.is-mixing {
+  box-shadow: inset 4px 0 0 var(--b-mid);
+}
+.mixstrip__type {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.mixstrip .mixselect {
+  max-width: 150px;
+}
+.mixstrip__sep {
+  width: 1px;
+  height: 20px;
+  background: var(--ink-3);
+  flex: none;
+}
+.mixstrip__bm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  padding: 0;
+  cursor: pointer;
+}
+.mixstrip__bm i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: var(--line);
+}
+.mixstrip__bm.is-on i {
+  background: var(--ink);
+}
+.mixstrip__bm:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+.mixstrip__sync {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 260px;
+}
+.mixstrip__cells {
+  width: 176px;
+  flex: none;
+}
+.mixstrip__status {
+  width: 104px;
+  flex: none;
+  white-space: nowrap;
+}
+.mixstrip .btn {
+  height: 30px;
+  flex: none;
+}
+
+/* LIVE：プレビューの四隅 */
+.preview__mark {
+  position: absolute;
+  z-index: 2;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  color: rgba(245, 245, 242, 0.75);
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.preview__mark--tl {
+  top: 10px;
+  left: 14px;
+}
+.preview__mark--tr {
+  top: 10px;
+  right: 14px;
+}
+.preview__mark--bl {
+  bottom: 10px;
+  left: 14px;
+}
+.preview__mark--br {
+  bottom: 10px;
+  right: 14px;
+  color: var(--b-mid);
+}
+
+/* LIBRARY：MATCH 列と解析の進み具合 */
+.match--good {
+  color: var(--a-mid);
+}
+.match--near {
+  color: var(--ink-2);
+}
+.match--far,
+.match--tempo {
+  color: var(--b-mid);
+}
+.match--unknown {
+  color: var(--ink-3);
+}
+.analysis-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.analysis-note__bar {
+  height: 6px;
+  border: var(--line);
+  background: #fff;
+}
+.analysis-note__bar i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+
+/* TRACKS：再生中は ▶ の印で示す（選んでいる行の黄色と区別する） */
+.tracks-table tr.is-playing,
+.tracks-table tr.is-playing:hover {
+  background: var(--panel);
+}
+.tracks-table tr.is-playing.is-selected,
+.tracks-table tr.is-playing.is-selected:hover {
+  background: var(--meter);
+}
+.tracks-table__playing {
+  color: var(--a-mid);
+}
+.track-state {
+  font-family: var(--font-mono);
+}
+.track-state--todo {
+  color: var(--b-mid);
+}
+
+/* SETTINGS：項目の一覧とズレ補正の行 */
+.settings__index {
+  grid-column: 1 / -1;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  border: var(--line);
+  background: var(--panel);
+  margin: -16px -16px 0;
+  border-width: 0 0 1px;
+  padding: 0 16px;
+}
+.settings__jump {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  line-height: 18px;
+  padding: 9px 12px;
+  border: none;
+  border-right: var(--line-soft);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.settings__jump:hover {
+  background: #ebebe6;
+}
+.settings [data-panel] {
+  scroll-margin-top: 52px;
+}
+.sync__ctl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sync__range {
+  flex: 1;
+  min-width: 80px;
+}
+.sync__help {
+  grid-column: 2 / -1;
+  line-height: 18px;
 }

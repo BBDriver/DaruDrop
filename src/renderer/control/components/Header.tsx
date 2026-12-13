@@ -3,6 +3,8 @@ import type { Track } from '@shared/types'
 import { useLibrary } from '../state/library'
 import { usePlayer } from '../state/player'
 import { useTransitionEdit } from '../state/transitionEdit'
+import { useAnalysis } from '../state/analysis'
+import { useShaders } from '../state/shaders'
 
 export const SCREENS = ['LIVE', 'LIBRARY', 'TRACKS', 'TRANSITION', 'SHADERS', 'SETTINGS'] as const
 export type Screen = (typeof SCREENS)[number]
@@ -42,12 +44,7 @@ export function Header({ screen, onScreen }: { screen: Screen; onScreen: (s: Scr
       {screen === 'TRANSITION' && edit.fromId && edit.toId && tracks[edit.fromId] && tracks[edit.toId] ? (
         <TransitionSpec from={tracks[edit.fromId]} to={tracks[edit.toId]} playlist={playlists.find((p) => p.id === edit.playlistId) ?? null} />
       ) : (
-        <div className="app-header__spec">
-          {/* 出力画面の状態（System）は上の表題欄に出す */}
-          <div className="dim">AUTO MIX + AUTO VJ</div>
-          <div className="ellipsis">{deckLine}</div>
-          <div>{libLine}</div>
-        </div>
+        <ScreenSpec screen={screen} deckLine={deckLine} libLine={libLine} />
       )}
       <nav className="app-header__nav">
         {NAV_SCREENS.map((s) => (
@@ -79,6 +76,46 @@ function TransitionSpec({ from, to, playlist }: { from: Track; to: Track; playli
       <div className="ellipsis">{`Edit: Transition${i >= 0 && j >= 0 ? ` ${no(i)} → ${no(j)}` : ''}${playlist ? ` · ${playlist.name}` : ''}`}</div>
       <div className="ellipsis">From: {line(from)}</div>
       <div className="ellipsis">To: {line(to)}</div>
+    </div>
+  )
+}
+
+/** 画面ごとの3行（出力画面の状態は上の表題欄に出す） */
+function ScreenSpec({ screen, deckLine, libLine }: { screen: Screen; deckLine: string; libLine: string }) {
+  const tracks = useLibrary((s) => s.tracks)
+  const folders = useLibrary((s) => s.settings.musicFolders)
+  const left = useAnalysis((s) => s.pending.length + (s.current ? 1 : 0))
+  const shaderCount = useShaders((s) => s.list.length)
+  const shaderErrors = useShaders((s) => Object.keys(s.errors).length)
+  const shaderFolder = useShaders((s) => s.folder)
+  const autoVj = useLibrary((s) => s.settings.autoVj)
+  const all = Object.values(tracks)
+  const analysisLine = left > 0 ? `Analysis: ${left} left` : 'Analysis: idle'
+  let lines: string[]
+  switch (screen) {
+    case 'LIBRARY':
+      lines = [libLine, `Source: ${folders.length === 0 ? 'no folders' : folders.length === 1 ? folders[0] : `${folders.length} folders`}`, analysisLine]
+      break
+    case 'TRACKS': {
+      const fixed = all.filter((t) => (t.bpmSource === 'manual' || t.bpmSource === 'tap') && t.key).length
+      const failed = all.filter((t) => t.analysisError).length
+      lines = [`Tracks: ${all.length} · fixed ${fixed} · unchecked ${all.length - fixed}`, `Grid: ${all.filter((t) => t.bpm).length} with BPM · ${failed} failed`, analysisLine]
+      break
+    }
+    case 'SHADERS':
+      lines = [`Shaders: ${shaderCount}${shaderErrors ? ` · ${shaderErrors} errors` : ''}`, `Folder: ${shaderFolder || '—'}`, `Auto VJ: ${autoVj ? 'on' : 'off'}`]
+      break
+    case 'SETTINGS':
+      lines = ['Settings: saved automatically', libLine, `Source: ${folders.length} folders`]
+      break
+    default:
+      lines = ['AUTO MIX + AUTO VJ', deckLine, libLine]
+  }
+  return (
+    <div className="app-header__spec">
+      <div className={`ellipsis ${screen === 'LIVE' ? 'dim' : ''}`}>{lines[0]}</div>
+      <div className="ellipsis">{lines[1]}</div>
+      <div className="ellipsis">{lines[2]}</div>
     </div>
   )
 }
