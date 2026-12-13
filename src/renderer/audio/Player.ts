@@ -2,7 +2,7 @@ import { barAtMs, beatAtMs, msAtBar, msAtBeat, nextBeatMs, scaleGridTime, type B
 import { EQ_BANDS, FLAT_GAINS, headroomDb, solveFilterGains } from '@shared/eq'
 import { mediaUrl } from '@shared/ipc'
 import { barLoudness, overallRms } from '@shared/autoMix'
-import { beatMatchAllowed, buildOutTempoPlan, type TempoPlan } from '@shared/tempoPlan'
+import { beatMatchAllowed, buildTempoPlan, type TempoPlan } from '@shared/tempoPlan'
 import { buildPreset, FALLBACK_BPM, fitLengthBars, outShiftBeats, type PresetId, type TransitionChoice, type TransitionSpec } from '@shared/transition'
 import { inStartSecOf, outStartSec } from '@shared/transitionEdit'
 import type { TempoEngine } from '@shared/types'
@@ -60,7 +60,7 @@ export interface MixInfo {
 export interface BeatMatchInfo {
   /** off：しない（理由は reason）、same：テンポが同じで伸縮しない、pending：伸縮を作っている、ready：作り終えた、late：間に合わず伸縮なしでつないだ */
   state: 'off' | 'same' | 'pending' | 'ready' | 'late'
-  /** 抜ける曲の速さの倍率（入る曲の BPM ÷ 抜ける曲の BPM）。抜ける曲を入る曲の BPM に合わせる */
+  /** 入る曲の速さの倍率（抜ける曲の BPM ÷ 入る曲の BPM）。つなぎの間、入る曲を抜ける曲の BPM に合わせる */
   tempo: number
   reason: string | null
   /** 伸縮に使う（使った）エンジン */
@@ -100,9 +100,9 @@ interface MixPlan {
   inOffsetSec: number
   /** オートトランジションで選んだ理由（AUTO でなければ null） */
   autoReason: string | null
-  /** ビートマッチングで抜ける曲を伸縮する計画（曲の中の時刻。しないなら null） */
-  outPlan: TempoPlan | null
-  /** 抜ける曲を伸縮した音に切り替える（入る曲の BPM へ近づけ始める）時刻。ビートマッチングしなければ startCtx */
+  /** ビートマッチングで入る曲を伸縮する計画（入る曲のデッキの時刻。しないなら null） */
+  inPlan: TempoPlan | null
+  /** つなぎの予約を取り消せなくなる時刻（＝ startCtx） */
   rampStartCtx: number
   /** 抜ける曲の、つなぎの開始の位置（曲の中の秒） */
   outStartPos: number
@@ -136,11 +136,9 @@ const START_READY_SEC = 4
 /** 伸縮しながら鳴らしている曲：できている分の残りがこれより少なくなったら、続きに差し替える（秒） */
 const GROW_MARGIN_SEC = 3
 const TICK_MS = 50
-/** ビートマッチング：つなぎの前に、抜ける曲を入る曲の BPM へ近づけるのにかける小節数（最大） */
+/** ビートマッチング：つなぎが終わってから、入る曲を元のテンポへ戻すのにかける小節数 */
 const RAMP_BARS = 4
-/** 近づけ始めるのは、計画した時点からこれだけ先より後（秒。伸縮を作る時間。予約する SCHEDULE_AHEAD_SEC より短く） */
-const RAMP_PREP_SEC = 2
-/** MIX NOW：これだけ先の拍から始める（秒。抜ける曲の伸縮を作る時間） */
+/** MIX NOW：これだけ先の拍から始める（秒。入る曲の伸縮がまだなら、そのあいだに作る） */
 const MIX_NOW_LEAD_SEC = 0.6
 /** つなぎに入る曲：頭からこれだけ伸縮できていれば鳴らし始めてよい（秒） */
 const IN_READY_SEC = 30
@@ -241,19 +239,27 @@ export class Player {
     return all.length > 0 && all.every((x) => x === 'failed') ? 'failed' : 'pending'
   }
 
-  /** 抜ける曲の伸縮を頼む（鳴らしている音に範囲が入っていれば） */
-  private ensureOutStretch(plan: MixPlan): void {
-    if (!plan.outPlan || !plan.stretchKey) return
-    const out = this.decks[this.active]
-    if (!out.buffer || out.trackId !== plan.fromId) return
-    const from = out.availableFrom
-    if (plan.outPlan.segments[0].inStart < from || plan.outPlan.inEnd > out.available) return
-    const local: TempoPlan = {
-      outDuration: plan.outPlan.outDuration,
-      inEnd: plan.outPlan.inEnd - from,
-      segments: plan.outPlan.segments.map((x) => ({ ...x, inStart: x.inStart - from, inEnd: x.inEnd - from })),
+  /**
+   * 入る曲の伸縮を頼む。伸縮は元の音（デコードしただけ）から作る（プレイリストで BPM を変えた曲を二重に伸縮しない・
+   * 伸縮しながらの曲の続きを待たない）。計画は入る曲のデッキの時刻なので、元の音の時刻と速さに直して渡す
+   */
+  private ensureInStretch(plan: MixPlan): void {
+    if (!plan.inPlan || !plan.stretchKey) return
+    const key = plan.stretchKey
+    if (this.engines().every((e) => this.stretches.has(`${key}|${e}`))) return
+    const tp = this.getTrackTempo(plan.toId)
+    const inPlan = plan.inPlan
+    const src: TempoPlan = {
+      outDuration: inPlan.outDuration,
+      inEnd: inPlan.inEnd * tp,
+      segments: inPlan.segments.map((x) => ({ ...x, inStart: x.inStart * tp, inEnd: x.inEnd * tp, tempo: x.tempo * tp })),
     }
-    for (const engine of this.engines()) void this.requestStretch(`${plan.stretchKey}|${engine}`, out.buffer, local, engine)
+    void this.loadOriginal(plan.toId)
+      .then((buf) => {
+        if (src.inEnd > buf.duration + 1e-3) return
+        for (const engine of this.engines()) void this.requestStretch(`${key}|${engine}`, buf, src, engine)
+      })
+      .catch(() => {})
   }
 
   /** 曲の拍グリッド（BPM が分からなければ null）。元の曲の時刻のもの */
@@ -808,16 +814,18 @@ export class Player {
     }
     if (token !== this.playToken || this.status !== 'playing') return
     if (this.mix && this.ctx.currentTime >= this.mix.rampStartCtx) return
-    // 少し先の拍から始める。ビートマッチングするなら、そのあいだに抜ける曲の伸縮を作る（間に合わなければ伸縮なし）
-    const at = this.ctx.currentTime + MIX_NOW_LEAD_SEC
-    const plan = this.planMix(nextId, src.duration, at)
+    // 少し先の拍から始める。ビートマッチングするなら、入る曲の伸縮ができるのを待つ（ふつうは前もってできている）
+    let at = this.ctx.currentTime + MIX_NOW_LEAD_SEC
+    let plan = this.planMix(nextId, src.duration, at)
     if (!plan) return
-    if (plan.outPlan && plan.stretchKey) {
-      this.ensureOutStretch(plan)
-      const fast = this.stretches.get(`${plan.stretchKey}|${this.fastEngine()}`)
-      const wait = Math.max(0, (plan.rampStartCtx - this.ctx.currentTime - 0.15) * 1000)
-      if (fast?.done) await Promise.race([fast.done, sleep(wait)])
+    if (plan.inPlan && plan.stretchKey && !this.bestStretch(plan.stretchKey)) {
+      this.ensureInStretch(plan)
+      const key = plan.stretchKey
+      for (let i = 0; i < 100 && !this.bestStretch(key) && this.stretchState(key) !== 'failed'; i++) await sleep(50)
       if (token !== this.playToken || this.status !== 'playing') return
+      at = this.ctx.currentTime + 0.3
+      plan = this.planMix(nextId, src.duration, at)
+      if (!plan) return
     }
     this.cancelPendingMix()
     if (this.mix) return
@@ -1001,8 +1009,8 @@ export class Player {
       const src = this.mixSource(nextId)
       if (src) {
         const plan = this.planMix(nextId, src.duration)
-        if (plan) this.ensureOutStretch(plan)
-        if (plan && Math.min(plan.rampStartCtx, plan.startCtx) - now < SCHEDULE_AHEAD_SEC) {
+        if (plan) this.ensureInStretch(plan)
+        if (plan && plan.startCtx - now < SCHEDULE_AHEAD_SEC) {
           this.scheduleMix(plan, src)
           return
         }
@@ -1072,18 +1080,15 @@ export class Player {
     // ループ（F-14）：曲の組で決めた小節数があればそれ（重ねるつなぎのときだけ）
     if (choice.loopBars !== undefined && spec.overlapBars > 0) spec.loopBars = choice.loopBars
 
-    // ビートマッチング（F-12）：抜ける曲（OUT）を、入る曲（IN）の BPM に合わせる。
-    // つなぎの前の数小節で OUT のテンポを IN の BPM へ拍ごとに近づけ、重なっている間は IN の BPM のまま鳴らす。
-    // IN は元のテンポのまま（つなぎが終わったあとも、そのまま）。重ねるつなぎで、拍グリッドが両方あり、テンポ差が上限以内・拍子が同じとき
+    // ビートマッチング（F-12）：つなぎの間、入る曲（IN）を抜ける曲（OUT）の BPM で鳴らす（音程は変えずに伸縮）。
+    // OUT は元のテンポのまま。つなぎが終わったら、IN を RAMP_BARS 小節かけて拍ごとに元のテンポへ戻す。
+    // テンポ差に上限は設けない。重ねるつなぎで、拍グリッドが両方あり、拍子が同じとき
     const outBpm = 60 / secPerBeat
     let beatMatch: BeatMatchInfo = { state: 'off', tempo: 1, reason: null, engine: null, renderMs: null }
-    let outPlan: TempoPlan | null = null
+    let inPlan: TempoPlan | null = null
     let stretchKey: string | null = null
     const outStartPos = toPos(start)
-    let rampStartCtx = start
-    let startCtx = start
-    /** つなぎの間の1拍の長さ（ビートマッチングするときは IN の拍） */
-    let mixBeat = secPerBeat
+    const startCtx = start
     const inStart = inOffsetSec < toDurationSec - 1 ? inOffsetSec : 0
     if (spec.overlapBars <= 0) beatMatch.reason = '重ねないつなぎ'
     else if (choice.beatMatch === false) beatMatch.reason = 'この組は OFF'
@@ -1091,26 +1096,24 @@ export class Player {
     else if (noBeatMatch) beatMatch.reason = '伸縮が間に合わない'
     else {
       const inPos = barAtMs(inGrid, inStart * 1000 + 1)
-      const ok = beatMatchAllowed(outBpm, inPos.bpm, beatsPerBar, inPos.beatsPerBar)
+      const ok = beatMatchAllowed(inPos.bpm, outBpm, inPos.beatsPerBar, beatsPerBar)
       beatMatch.tempo = ok.tempo
       if (!ok.ok) beatMatch.reason = ok.reason
       else if (Math.abs(ok.tempo - 1) < 0.0005) beatMatch = { ...beatMatch, state: 'same' }
       else {
-        const b1 = beatAtMs(grid, outStartPos * 1000)
+        const b0 = beatAtMs(inGrid, inStart * 1000)
         const matchBeats = spec.overlapBars * beatsPerBar
-        // 近づける拍：最大 RAMP_BARS 小節。伸縮を作る時間が取れないほど近ければ縮める（MIX NOW は 0：すぐ合わせる）
-        const earliest = toPos(now + RAMP_PREP_SEC)
-        let rampBeats = RAMP_BARS * beatsPerBar
-        while (rampBeats > 0 && msAtBeat(grid, b1 - rampBeats) / 1000 < earliest) rampBeats = rampBeats > 1 ? Math.floor(rampBeats / 2) : 0
+        const rampBeats = RAMP_BARS * beatsPerBar
         const times: number[] = []
-        for (let k = -rampBeats; k <= matchBeats; k++) times.push(msAtBeat(grid, b1 + k) / 1000)
-        if (times[times.length - 1] > cur.duration + 1e-3) beatMatch.reason = '抜ける曲が短い'
+        for (let k = 0; k <= matchBeats + rampBeats; k++) {
+          const sec = msAtBeat(inGrid, b0 + k) / 1000
+          if (sec > toDurationSec - 0.05) break
+          times.push(sec)
+        }
+        if (times.length <= matchBeats) beatMatch.reason = '入る曲が短い'
         else {
-          outPlan = buildOutTempoPlan(times, ok.tempo, rampBeats, matchBeats)
-          rampStartCtx = toCtx(times[0])
-          startCtx = rampStartCtx + (outPlan.segments[rampBeats]?.outStart ?? outPlan.outDuration)
-          mixBeat = secPerBeat / ok.tempo
-          stretchKey = `${fromId}@${this.tempoOf(fromId).toFixed(6)}|${ok.tempo.toFixed(6)}|${times[0].toFixed(4)}|${rampBeats}|${matchBeats}`
+          inPlan = buildTempoPlan(times, ok.tempo, matchBeats, rampBeats)
+          stretchKey = `${toId}@${this.getTrackTempo(toId).toFixed(6)}|${ok.tempo.toFixed(6)}|${times[0].toFixed(4)}|${matchBeats}|${rampBeats}`
           const st = this.stretchState(stretchKey)
           const best = this.bestStretch(stretchKey)
           beatMatch = {
@@ -1123,6 +1126,8 @@ export class Player {
         }
       }
     }
+    const mixBeat = secPerBeat
+    const rampStartCtx = startCtx
     // ループ（F-14）の終わり：つなぎの開始から loopBars 小節（抜ける曲の拍で数える）
     let loopToPos: number | null = null
     if (spec.loopBars > 0) {
@@ -1140,7 +1145,7 @@ export class Player {
       endCtx: startCtx + spec.overlapBars * beatsPerBar * mixBeat,
       inOffsetSec: inStart,
       autoReason: choice.autoReason ?? null,
-      outPlan,
+      inPlan,
       rampStartCtx,
       outStartPos,
       loopToPos,
@@ -1152,12 +1157,14 @@ export class Player {
 
   /**
    * 計画どおりに、入る曲をもう片方のデッキで鳴らし、2曲の線と抜ける曲の停止を予約する。
-   * ビートマッチングするなら、抜ける曲を伸縮した音に切り替える（伸縮が間に合っていなければ、伸縮なしの計画でつなぐ）
+   * ビートマッチングするなら、入る曲を伸縮した音から鳴らし始める（伸縮が間に合っていなければ、伸縮なしの計画でつなぐ）
    */
   private scheduleMix(plan: MixPlan, src: MixSource): void {
     let p = plan
-    const job = p.outPlan && p.stretchKey ? this.bestStretch(p.stretchKey) : null
-    if (p.outPlan && !job) {
+    const job = p.inPlan && p.stretchKey ? this.bestStretch(p.stretchKey) : null
+    if (p.inPlan && !job) {
+      // まだできていない：開始の直前まで待つ（次の tick でまた来る）。間に合わなければ伸縮なしでつなぐ
+      if (p.startCtx - this.ctx.currentTime > 0.4 && p.mixNowAt === undefined) return
       const alt = this.planMix(p.toId, src.duration, p.mixNowAt, true)
       if (!alt) return
       p = { ...alt, beatMatch: { ...p.beatMatch, state: 'late', reason: '伸縮が間に合わない', engine: null } }
@@ -1166,10 +1173,20 @@ export class Player {
     const inDeck: DeckId = outDeck === 'A' ? 'B' : 'A'
     const out = this.decks[outDeck]
     const inn = this.decks[inDeck]
+    // 入る曲のデッキに載せる音：伸縮の範囲の後ろ（元のテンポに戻ったあと）を鳴らすのに使う
     let inBuf = src.ready
     let inBufStart = 0
     if (!inBuf && src.growing) {
-      const w = src.growing.window(Math.round(p.inOffsetSec * src.growing.sampleRate))
+      const g = src.growing
+      let w = g.window(Math.round((p.inPlan && job ? p.inPlan.inEnd : p.inOffsetSec) * g.sampleRate))
+      if (!w && p.inPlan) {
+        // 伸縮しながらの曲の続き（元のテンポに戻ったあと）がまだ：開始の直前まで待ち、間に合わなければ伸縮なしでつなぐ
+        if (p.startCtx - this.ctx.currentTime > 0.4) return
+        const alt = this.planMix(p.toId, src.duration, p.mixNowAt, true)
+        if (!alt) return
+        p = { ...alt, beatMatch: { ...p.beatMatch, state: 'late', reason: '伸縮が間に合わない', engine: null } }
+        w = g.window(Math.round(p.inOffsetSec * g.sampleRate))
+      }
       if (!w) return
       inBuf = w.buffer
       inBufStart = w.start
@@ -1178,13 +1195,11 @@ export class Player {
     if (!inBuf) return
     this.loadDeck(inDeck, p.toId, inBuf, src.growing, inBufStart)
     inn.scheduleLanes(p.spec.in, p.startCtx, p.secPerBeat)
-    inn.start(p.startCtx, p.inOffsetSec)
-    if (p.outPlan && job) {
-      if (out.switchStretched(p.rampStartCtx, job.buffer, p.outPlan)) {
-        p = { ...p, beatMatch: { ...p.beatMatch, state: 'ready', engine: job.engine, renderMs: job.ms } }
-      } else {
-        p = { ...p, beatMatch: { ...p.beatMatch, state: 'late', reason: '切り替えが間に合わない', engine: null } }
-      }
+    if (p.inPlan && job && p.beatMatch.state !== 'late' && inn.startStretched(p.startCtx, job.buffer, p.inPlan)) {
+      p = { ...p, beatMatch: { ...p.beatMatch, state: 'ready', engine: job.engine, renderMs: job.ms } }
+    } else {
+      if (p.inPlan) p = { ...p, beatMatch: { ...p.beatMatch, state: 'late', reason: '切り替えが間に合わない', engine: null } }
+      inn.start(p.startCtx, p.inOffsetSec)
     }
     out.scheduleLanes(p.spec.out, p.startCtx, p.secPerBeat)
     if (p.spec.loopBars > 0 && p.loopToPos !== null) out.setLoop(p.outStartPos, p.loopToPos)

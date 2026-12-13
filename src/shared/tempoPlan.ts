@@ -92,10 +92,10 @@ export function tempoAtOut(plan: TempoPlan, outSec: number): number {
 
 /**
  * ビートマッチングするか。テンポ差に上限は設けない（つなぎの間は抜ける曲をいつも入る曲の BPM にする）。拍子が違うときだけしない。
- * tempo は抜ける曲（OUT）を何倍の速さにすれば入る曲（IN）の BPM になるか（IN ÷ OUT）
+ * tempo は src の曲を何倍の速さにすれば dst の曲の BPM になるか（dst ÷ src）。入る曲を抜ける曲に合わせるなら src = IN、dst = OUT
  */
-export function beatMatchAllowed(outBpm: number, inBpm: number, outBeatsPerBar: number, inBeatsPerBar: number): { ok: boolean; tempo: number; reason: string | null } {
-  const tempo = inBpm / outBpm
-  if (outBeatsPerBar !== inBeatsPerBar) return { ok: false, tempo, reason: '拍子が違う' }
+export function beatMatchAllowed(srcBpm: number, dstBpm: number, srcBeatsPerBar: number, dstBeatsPerBar: number): { ok: boolean; tempo: number; reason: string | null } {
+  const tempo = dstBpm / srcBpm
+  if (srcBeatsPerBar !== dstBeatsPerBar) return { ok: false, tempo, reason: '拍子が違う' }
   return { ok: true, tempo, reason: null }
 }

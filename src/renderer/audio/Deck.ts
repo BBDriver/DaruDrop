@@ -73,7 +73,8 @@ export class Deck {
    * ビートマッチング中：伸縮した音（stretched）を鳴らし、その後ろに元の音を続ける。
    * 位置は計画（plan）で伸縮後の時刻から曲内の位置へ直す
    */
-  private stretch: { plan: TempoPlan; tail: Voice; preCtx: number; preOffset: number } | null = null
+  /** ビートマッチングで伸縮した音を鳴らしている間の状態。tail は伸縮の範囲の後ろを鳴らす元の音（tailAt に鳴り始める） */
+  private stretch: { plan: TempoPlan; tail: Voice; tailAt: number; preCtx: number; preOffset: number } | null = null
 
   constructor(
     readonly id: DeckId,
@@ -231,9 +232,35 @@ export class Deck {
   }
 
   /**
+   * ビートマッチング（F-12）：入る曲を、when に伸縮した音から鳴らし始める（つなぎの間は抜ける曲の BPM、そのあと元のテンポへ戻す）。
+   * 伸縮の範囲（plan の頭から inEnd まで）が終わったら、元の音を続きの位置から鳴らす。
+   */
+  /*
    * ビートマッチング（F-12）：抜ける曲を、at（AudioContext 時刻）から伸縮した音に切り替える。
    * at の時点の曲内の位置は plan の頭（segments[0].inStart）。伸縮の範囲が終わったら、元の音を続きの位置から鳴らす。
    * 切り替えは短く重ねて行う（伸縮した音と元の音は細かいところが違うので、ぶつっと切り替えない）
+   */
+  startStretched(when: number, stretched: AudioBuffer, plan: TempoPlan): boolean {
+    if (!this.buffer) return false
+    const tailOff = plan.inEnd - this.bufStart
+    if (tailOff < 0 || tailOff > this.buffer.duration) return false
+    this.stopSource()
+    const at = this.frameTime(Math.max(when, this.ctx.currentTime))
+    const head = this.voice(stretched, at, 0, 0)
+    const tailAt = this.frameTime(at + stretched.length / stretched.sampleRate)
+    const tail = this.voice(this.buffer, tailAt, Math.min(tailOff, this.buffer.duration - 0.001), 0)
+    const from = plan.segments[0]?.inStart ?? 0
+    this.source = head
+    this.stretch = { plan, tail, tailAt, preCtx: at, preOffset: from }
+    this.loop = null
+    this.startCtxTime = at
+    this.startOffset = from
+    this.plannedStop = Infinity
+    return true
+  }
+
+  /**
+   * ビートマッチング（F-12）：抜ける曲を、at（AudioContext 時刻）から伸縮した音に切り替える（今は使っていない。入る曲を合わせる）。
    */
   switchStretched(at: number, stretched: AudioBuffer, plan: TempoPlan): boolean {
     if (!this.buffer || !this.source || this.stretch) return false
@@ -251,7 +278,7 @@ export class Deck {
     }
     this.source = head
     // 切り替えるまでは、今までどおりの位置の数え方を使う
-    this.stretch = { plan, tail, preCtx: this.startCtxTime, preOffset: this.startOffset }
+    this.stretch = { plan, tail, tailAt, preCtx: this.startCtxTime, preOffset: this.startOffset }
     this.loop = null
     this.startCtxTime = at
     this.startOffset = plan.segments[0]?.inStart ?? 0
@@ -377,12 +404,13 @@ export class Deck {
       this.bufStart = nextStart
       if (finished && nextStart === 0) this.fullDuration = null
     }
-    if (!old || this.stretch) {
-      // 鳴っていない・ビートマッチングで伸縮した音を鳴らしている：載せる音だけ替える
+    if (!old) {
+      // 鳴っていない：載せる音だけ替える
       replace()
-      if (!old) this.heldPosition = clamp(this.heldPosition, nextStart, this.available)
+      this.heldPosition = clamp(this.heldPosition, nextStart, this.available)
       return true
     }
+    if (this.stretch) return this.growTail(next, nextStart, replace, crossfade)
     const at = this.frameTime(Math.max(this.ctx.currentTime + 0.1, this.startCtxTime))
     if (at >= this.plannedStop) return false
     // 鳴らし始めも位置もサンプルちょうどなので、差し替えの位置もサンプルちょうどになる（丸めの誤差だけ消す）
@@ -408,6 +436,51 @@ export class Deck {
     this.source = v
     this.startCtxTime = at
     this.startOffset = pos
+    return true
+  }
+
+  /**
+   * ビートマッチングで伸縮した音を鳴らしている間の差し替え：伸縮の後ろを鳴らす元の音（tail）を新しい音で作り直す。
+   * tail がまだ鳴っていなければ同じ時刻に新しい音で予約し直し、鳴っていれば今の位置から新しい音に切り替える
+   */
+  private growTail(next: AudioBuffer, nextStart: number, replace: () => void, crossfade: boolean): boolean {
+    const st = this.stretch!
+    const now = this.ctx.currentTime
+    const tailPos = st.plan.inEnd
+    if (st.tailAt > now + 0.1) {
+      if (tailPos < nextStart || tailPos >= nextStart + next.duration) return false
+      replace()
+      const v = this.voice(next, st.tailAt, tailPos - nextStart, 0)
+      if (Number.isFinite(this.plannedStop)) v.node.stop(this.plannedStop)
+      const old = st.tail
+      old.node.onended = () => old.disconnect()
+      try {
+        old.node.stop()
+      } catch {
+        // すでに止まっている
+      }
+      st.tail = v
+      return true
+    }
+    const at = this.frameTime(now + 0.1)
+    if (at >= this.plannedStop) return false
+    const pos = this.frameOffset(tailPos + (at - st.tailAt))
+    if (pos < nextStart || pos >= nextStart + next.duration) return false
+    replace()
+    const v = this.voice(next, at, pos - nextStart, crossfade ? XFADE_SEC : 0)
+    if (Number.isFinite(this.plannedStop)) v.node.stop(this.plannedStop)
+    const old = st.tail
+    if (crossfade) this.fadeOut(old, at)
+    else {
+      old.node.onended = () => old.disconnect()
+      try {
+        old.node.stop(at)
+      } catch {
+        // すでに止まっている
+      }
+    }
+    st.tail = v
+    st.tailAt = at
     return true
   }
 
