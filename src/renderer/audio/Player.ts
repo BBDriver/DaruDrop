@@ -8,7 +8,7 @@ import { inStartSecOf, outStartSec } from '@shared/transitionEdit'
 import type { TempoEngine } from '@shared/types'
 import { stretchBuffer, stretchGrowing, type GrowingBuffer } from './stretch/stretcher'
 import type { StretchEngineId } from './stretch/engines'
-import { Deck, type DeckId } from './Deck'
+import { Deck, rmsDb, type DeckId } from './Deck'
 import { PlaybackQueue } from './PlaybackQueue'
 import { Analyzer } from './analysis'
 import { computeWaveform, type WaveformData } from './waveform'
@@ -409,6 +409,14 @@ export class Player {
     this.analyzer = new Analyzer(this.ctx, this.mixBus)
     this.analyzer.start()
     this.timer = window.setInterval(() => this.tick(), TICK_MS)
+    // 測る仕組みは先に用意しておく（つないだ直後は値が出ないため）
+    this.mon()
+    this.decks.A.levels()
+    this.decks.B.levels()
+    // Ctrl+Shift+D：今の状態をターミナルに出す（音が出ないときの手がかり）
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'd') this.report('[player] 状態（Ctrl+Shift+D）')
+    })
     // 鳴らしているのに AudioContext が止まった（OS の出力の切り替えなど）：動かし直す
     this.ctx.onstatechange = () => {
       if (this.status === 'playing' && this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
@@ -509,6 +517,65 @@ export class Player {
 
   private loadingSince: number | null = null
   private lastHeal = 0
+
+  /**
+   * 鳴らしているのに音が出ていない・AudioContext の時計が進まない：どこで音が消えているかをターミナルに出す。
+   * 1秒ごとに測り、3秒続いたら出す（同じことは30秒に1回まで）
+   */
+  private checkSilence(): void {
+    const wall = performance.now()
+    if (wall - this.silence.lastCheck < 1000) return
+    const dtWall = (wall - this.silence.lastCheck) / 1000
+    const dtCtx = this.ctx.currentTime - this.silence.lastCtx
+    this.silence.lastCheck = wall
+    this.silence.lastCtx = this.ctx.currentTime
+    if (this.status !== 'playing') {
+      this.silence.count = 0
+      return
+    }
+    const frozen = this.ctx.state === 'running' && dtWall > 0.5 && dtCtx < dtWall * 0.2
+    const out = rmsDb(this.mon().master)
+    const running = (['A', 'B'] as DeckId[]).some((id) => this.decks[id].isRunning)
+    if (!frozen && (out > -80 || !running)) {
+      this.silence.count = 0
+      return
+    }
+    this.silence.count++
+    if (this.silence.count < 3 || wall - this.silence.lastReport < 30000) return
+    this.silence.lastReport = wall
+    this.report(frozen ? '[player] 音の時計が進んでいない（出力デバイスが止まった？）' : '[player] 鳴らしているのに音が出ていない', { dtCtx: +dtCtx.toFixed(3), dtWall: +dtWall.toFixed(3) })
+  }
+
+  private mon(): { master: AnalyserNode; bus: AnalyserNode } {
+    if (!this.monitor) {
+      const m = this.ctx.createAnalyser()
+      const b = this.ctx.createAnalyser()
+      m.fftSize = b.fftSize = 2048
+      this.master.connect(m)
+      this.mixBus.connect(b)
+      this.monitor = { master: m, bus: b }
+    }
+    return this.monitor
+  }
+
+  /** 音の通り道の各所の音量と状態をターミナルに出す（Ctrl+Shift+D でも出せる） */
+  report(title = '[player] 状態', extra: Record<string, unknown> = {}): void {
+    const sink = (this.ctx as AudioContext & { sinkId?: unknown }).sinkId
+    console.warn(
+      title,
+      JSON.stringify({
+        levels: { master: rmsDb(this.mon().master), mixBus: rmsDb(this.mon().bus), A: this.decks.A.levels(), B: this.decks.B.levels() },
+        masterGain: +this.master.gain.value.toFixed(3),
+        eqTrim: +this.eqTrim.gain.value.toFixed(3),
+        sink: typeof sink === 'string' ? sink || 'default' : String(sink),
+        ctx: { state: this.ctx.state, rate: this.ctx.sampleRate, base: this.ctx.baseLatency, out: (this.ctx as AudioContext).outputLatency, ...extra },
+      }),
+      this.diagnose(),
+    )
+  }
+
+  private silence = { lastCheck: 0, lastCtx: 0, count: 0, lastReport: -Infinity }
+  private monitor: { master: AnalyserNode; bus: AnalyserNode } | null = null
 
   // ---- 購読 ----
 
@@ -1112,6 +1179,7 @@ export class Player {
   private tick(): void {
     if (this.syncTestStart !== null) this.scheduleSyncClicks(this.ctx.currentTime)
     this.checkHealth(this.ctx.currentTime)
+    this.checkSilence()
     if (this.status !== 'playing' || !this.queue) return
     const now = this.ctx.currentTime
     if (this.metronome) this.scheduleClicks(now)

@@ -101,6 +101,17 @@ function createControlWindow(): BrowserWindow {
   })
   // ファイルをウィンドウに落としたときに画面が遷移しないようにする
   win.webContents.on('will-navigate', (e) => e.preventDefault())
+  // 画面の警告・エラーをターミナルに出す（音が出なくなったときなどの手がかり）
+  win.webContents.on('console-message', (e) => {
+    const ev = e as unknown as { level?: string; message?: string }
+    if (ev.level !== 'warning' && ev.level !== 'error') return
+    const time = new Date().toLocaleTimeString('ja-JP')
+    console.log(`${time} [画面 ${ev.level === 'error' ? 'エラー' : '警告'}] ${ev.message ?? ''}`)
+  })
+  // 画面の処理が落ちた・固まった
+  win.webContents.on('render-process-gone', (_e, d) => console.log(`[画面] 処理が止まりました：${d.reason}（${d.exitCode}）`))
+  win.on('unresponsive', () => console.log('[画面] 応答しなくなりました'))
+  win.on('responsive', () => console.log('[画面] 応答が戻りました'))
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devUrl) {

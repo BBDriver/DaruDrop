@@ -144,6 +144,27 @@ export class Deck {
     }
   }
 
+  /** 音が消えた場所を探すための測定：鳴らした音そのもの（pre）と、線・フィルターを通った後（post）の音量（dB） */
+  private taps: { pre: AnalyserNode; post: AnalyserNode } | null = null
+  levels(): { pre: number; post: number; voices: number; gain: number; hp: number; lp: number } {
+    if (!this.taps) {
+      const pre = this.ctx.createAnalyser()
+      const post = this.ctx.createAnalyser()
+      pre.fftSize = post.fftSize = 2048
+      this.input.connect(pre)
+      this.volume.connect(post)
+      this.taps = { pre, post }
+    }
+    return {
+      pre: rmsDb(this.taps.pre),
+      post: rmsDb(this.taps.post),
+      voices: (this.source ? 1 : 0) + (this.stretch ? 1 : 0),
+      gain: +this.volume.gain.value.toFixed(3),
+      hp: Math.round(this.hp.frequency.value),
+      lp: Math.round(this.lp.frequency.value),
+    }
+  }
+
   get isRunning(): boolean {
     return this.source !== null
   }
@@ -614,4 +635,13 @@ function reverbImpulse(ctx: BaseAudioContext): AudioBuffer {
   }
   impulses.set(ctx, buf)
   return buf
+}
+
+/** 測った音の大きさ（dB。無音は -120） */
+export function rmsDb(a: AnalyserNode): number {
+  const x = new Float32Array(a.fftSize)
+  a.getFloatTimeDomainData(x)
+  let q = 0
+  for (let i = 0; i < x.length; i++) q += x[i] * x[i]
+  return Math.max(-120, Math.round(20 * Math.log10(Math.sqrt(q / x.length) + 1e-12)))
 }
