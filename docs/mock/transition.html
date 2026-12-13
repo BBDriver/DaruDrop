@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<title>DaruDrop — TRANSITION 改善案</title>
+<link rel="stylesheet" href="../../node_modules/@fontsource/space-grotesk/400.css" />
+<link rel="stylesheet" href="../../node_modules/@fontsource/space-grotesk/700.css" />
+<link rel="stylesheet" href="../../node_modules/@fontsource/ibm-plex-mono/400.css" />
+<link rel="stylesheet" href="../../node_modules/@fontsource/ibm-plex-mono/600.css" />
+<link rel="stylesheet" href="../../node_modules/@fontsource/noto-sans-jp/400.css" />
+<link rel="stylesheet" href="../../node_modules/@fontsource/noto-sans-jp/700.css" />
+<style>
+  :root {
+    --bg: #f5f5f2; --panel: #fff; --ink: #111; --ink-2: #555; --ink-3: #9a9a96;
+    --line: 1px solid var(--ink); --soft: #d9d9d4;
+    --a-outer: #bfd0f5; --a-mid: #3d6be0; --a-core: #0b1f66;
+    --b-outer: #fad2bc; --b-mid: #e5602f; --b-core: #5a1e0a;
+    --sans: 'Space Grotesk', 'Noto Sans JP', sans-serif;
+    --mono: 'IBM Plex Mono', 'Noto Sans JP', monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 20px; }
+  .win { width: 1440px; height: 900px; display: flex; flex-direction: column; overflow: hidden; }
+  .mono { font-family: var(--mono); }
+  .dim { color: var(--ink-3); }
+
+  /* タイトルバー（今のまま） */
+  .tb { height: 34px; flex: none; display: grid; grid-template-columns: auto auto 1fr auto auto; border-bottom: var(--line); font-family: var(--mono); font-size: 11px; letter-spacing: .05em; }
+  .tb > div { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-right: var(--line); line-height: 16px; }
+  .tb .k { color: var(--ink-3); }
+  .tb .drag { position: relative; justify-content: center; color: var(--ink-3); }
+  .tb .drag::before { content: ''; position: absolute; inset: 9px 12px; background: repeating-linear-gradient(135deg, transparent 0 5px, var(--soft) 5px 6px); }
+  .tb .drag span { position: relative; background: var(--bg); padding: 0 8px; }
+  .tb .wc { padding: 0; border: none; gap: 0; }
+  .tb .wc i { width: 44px; height: 100%; display: grid; place-items: center; font-style: normal; }
+  .tb .wc i + i { border-left: var(--line); }
+
+  /* ヘッダー（3行は「編集中のつなぎ」の内容にする） */
+  .hdr { flex: none; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 24px; padding: 10px 16px; border-bottom: var(--line); }
+  .logo { border: var(--line); background: var(--panel); padding: 6px 12px; display: flex; align-items: baseline; gap: 8px; }
+  .logo b { font-size: 18px; line-height: 24px; }
+  .logo span { font-family: var(--mono); font-size: 11px; }
+  .spec { font-family: var(--mono); font-size: 11px; line-height: 16px; }
+  .nav { display: flex; }
+  .nav span { font-family: var(--mono); font-size: 12px; line-height: 18px; letter-spacing: .06em; border: var(--line); padding: 6px 10px; }
+  .nav span + span { border-left: none; }
+  .nav span.on { background: var(--ink); color: #fff; }
+
+  .main { flex: 1; min-height: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+
+  /* 1. 上の操作の行 */
+  .bar1 { display: flex; align-items: center; gap: 10px; }
+  .btn { font-family: var(--mono); font-size: 12px; letter-spacing: .05em; height: 34px; padding: 0 14px; border: var(--line); background: transparent; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .btn.sq { width: 34px; padding: 0; justify-content: center; }
+  .btn.ink { background: var(--ink); color: #fff; }
+  .btn.off { color: var(--ink-3); border-color: var(--ink-3); }
+  .deck { display: inline-grid; place-items: center; width: 22px; height: 22px; color: #fff; font-family: var(--mono); font-size: 12px; }
+  .deck.a { background: var(--a-mid); } .deck.b { background: var(--b-mid); }
+  .pair { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .pair .t { font-weight: 700; font-size: 16px; }
+  .pair .m { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+  .grow { flex: 1; }
+  .state { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border: 1px solid var(--b-mid); color: var(--b-mid); }
+
+  /* 2. 大きな枠 */
+  .stage { position: relative; height: 470px; border: var(--line); background: var(--panel); }
+  .stage .cross { position: absolute; width: 22px; height: 22px; }
+  .plot { position: absolute; left: 40px; right: 40px; top: 42px; bottom: 34px; }
+  .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .lbl { position: absolute; font-family: var(--mono); font-size: 11px; line-height: 14px; }
+  .chip { position: absolute; transform: translateX(-50%); padding: 1px 8px; border: var(--line); background: var(--bg); font-family: var(--mono); font-size: 11px; line-height: 16px; white-space: nowrap; }
+  .ruler { position: absolute; left: 40px; right: 40px; top: 26px; height: 14px; font-family: var(--mono); font-size: 10px; color: var(--ink-2); }
+  .ruler span { position: absolute; transform: translateX(3px); }
+
+  /* 3. 枠の下の行 */
+  .bar2 { display: flex; align-items: center; gap: 22px; font-family: var(--mono); font-size: 12px; letter-spacing: .04em; }
+  .bar2 .k { color: var(--ink-3); }
+  .lg { display: inline-flex; align-items: center; gap: 8px; }
+  .sw { display: inline-block; width: 18px; border-top: 2.5px solid var(--ink); }
+  .sw.dash { border-top: 2px dashed var(--ink); }
+  .pm { display: inline-flex; align-items: center; gap: 0; }
+  .pm b { font-weight: 400; display: inline-grid; place-items: center; width: 24px; height: 24px; border: var(--line); }
+  .pm em { font-style: normal; padding: 0 10px; }
+  .dd { border-bottom: var(--line); padding-bottom: 1px; }
+  .dd::after { content: ' ▾'; }
+  .pos { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* 4. プリセットの帯 */
+  .presets { display: grid; grid-template-columns: repeat(8, 1fr) 1.1fr; border-top: var(--line); border-left: var(--line); }
+  .presets div { height: 46px; display: grid; place-items: center; border-right: var(--line); border-bottom: var(--line); font-size: 14px; }
+  .presets .on { background: var(--ink); color: #fff; font-weight: 700; }
+  .presets .custom { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; color: var(--ink-3); background: repeating-linear-gradient(135deg, transparent 0 5px, #ecece8 5px 6px); }
+
+  /* 5. カスタマイズメニュー */
+  .menu { display: grid; grid-template-columns: repeat(3, 1fr); border-top: var(--line); font-family: var(--mono); font-size: 13px; letter-spacing: .04em; }
+  .cell { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; height: 46px; padding: 0 14px; border-bottom: var(--line); position: relative; }
+  .cell + .cell { border-left: 1px solid var(--soft); }
+  .cell:nth-child(3n+1) { border-left: none; }
+  .cell .name { display: flex; align-items: center; gap: 10px; }
+  .cell .val { display: flex; align-items: center; gap: 10px; }
+  .cell .ab { display: inline-flex; gap: 3px; }
+  .cell .ab i { width: 8px; height: 8px; display: inline-block; }
+  .cell.edit { background: #fff; box-shadow: inset 3px 0 0 var(--ink); }
+  .cell.edit .name::after { content: 'EDITING'; font-size: 10px; padding: 1px 6px; background: var(--ink); color: #fff; letter-spacing: .08em; }
+  .cell .val .dd { min-width: 0; }
+
+  /* 説明 */
+  .notes { width: 1440px; padding: 28px 40px 48px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 48px; font-size: 13px; line-height: 21px; color: var(--ink-2); border-top: var(--line); }
+  .notes h3 { grid-column: 1 / -1; margin: 0 0 6px; color: var(--ink); font-size: 16px; }
+  .notes p { margin: 0; }
+  .notes b { color: var(--ink); font-family: var(--mono); font-size: 12px; margin-right: 6px; }
+  .num { display: inline-grid; place-items: center; width: 18px; height: 18px; background: var(--ink); color: #fff; font-family: var(--mono); font-size: 11px; margin-right: 6px; }
+  .tag { position: absolute; z-index: 5; }
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="tb">
+    <div><b>DARUDROP</b><span class="k">REV</span>0.1</div>
+    <div><span class="k">WINDOW</span>CONTROL <span class="k" style="margin-left:4px">VIEW</span>TRANSITION</div>
+    <div class="drag"><span>DRAG</span></div>
+    <div><span class="k">OUT</span>1920×1080 · 60FPS <span class="k" style="margin-left:4px">DECK</span>A ▶</div>
+    <div class="wc"><i>—</i><i>□</i><i>✕</i></div>
+  </div>
+  <div class="hdr">
+    <div class="logo"><b>DaruDrop</b><span>0.1</span></div>
+    <div class="spec">
+      <div>Edit: Transition 01 → 02 · [深夜作業用]</div>
+      <div>From: Second Tone — 128.0 BPM / 8A / 4/4</div>
+      <div>To: First Tone — 126.0 → 128.0 BPM / 9A / 4/4</div>
+    </div>
+    <div class="nav"><span>LIVE</span><span class="on">LIBRARY</span><span>TRACKS</span><span>SHADERS</span><span>SETTINGS</span></div>
+  </div>
+
+  <div class="main">
+    <!-- 1 -->
+    <div class="bar1">
+      <span class="btn">← 深夜作業用</span>
+      <span class="btn sq">◀</span>
+      <div class="pair">
+        <span class="deck a">A</span><span class="t">Second Tone</span><span class="m">128.0 · 8A</span>
+        <span class="mono">→</span>
+        <span class="deck b">B</span><span class="t">First Tone</span><span class="m">126.0→128.0 · 9A</span>
+      </div>
+      <span class="btn sq">▶</span>
+      <div class="grow"></div>
+      <span class="state">UNSAVED</span>
+      <span class="btn sq">↶</span>
+      <span class="btn sq">↷</span>
+      <span class="btn">▶ PREVIEW</span>
+      <span class="btn off">REVERT</span>
+      <span class="btn ink">SAVE &amp; BACK</span>
+    </div>
+
+    <!-- 2 -->
+    <div class="stage" id="stage">
+      <svg class="cross" style="left:8px;top:8px" viewBox="0 0 24 24" fill="none" stroke="#111"><circle cx="12" cy="12" r="6"/><path d="M0 12h24M12 0v24"/></svg>
+      <svg class="cross" style="right:8px;top:8px" viewBox="0 0 24 24" fill="none" stroke="#111"><circle cx="12" cy="12" r="6"/><path d="M0 12h24M12 0v24"/></svg>
+      <svg class="cross" style="left:8px;bottom:8px" viewBox="0 0 24 24" fill="none" stroke="#111"><circle cx="12" cy="12" r="6"/><path d="M0 12h24M12 0v24"/></svg>
+      <svg class="cross" style="right:8px;bottom:8px" viewBox="0 0 24 24" fill="none" stroke="#111"><circle cx="12" cy="12" r="6"/><path d="M0 12h24M12 0v24"/></svg>
+      <div class="ruler" id="ruler"></div>
+      <div class="plot"><svg id="plot" viewBox="0 0 1000 312" preserveAspectRatio="none"></svg></div>
+      <span class="lbl" style="left:44px;top:8px"><b style="color:var(--a-mid)">A ▸</b> OUT · BAR 81–96 · ⇆ ドラッグで位置</span>
+      <span class="lbl" style="left:44px;bottom:10px"><b style="color:var(--b-mid)">B ▹</b> IN · BAR 1–16 · ⇆ ドラッグで位置</span>
+      <span class="chip" style="left:50%;top:238px">BAR 9 — BASS SWAP</span>
+      <span class="lbl" style="right:44px;top:8px;color:var(--ink-3)">VOLUME：点をクリックで追加 · ドラッグで移動 · 右クリックで削除</span>
+    </div>
+
+    <!-- 3 -->
+    <div class="bar2">
+      <span class="lg"><span class="sw"></span>VOLUME</span>
+      <span class="lg"><span class="sw dash"></span>EQ LOW</span>
+      <span class="k">|</span>
+      <span class="pm"><span class="k" style="margin-right:8px">LENGTH</span><b>−</b><em>16 BARS</em><b>＋</b></span>
+      <span><span class="k">SNAP</span> <span class="dd">1 BEAT</span></span>
+      <span><span class="k">CURVE</span> <span class="dd">LINEAR</span></span>
+      <div class="grow"></div>
+      <span class="pos"><span class="deck a" style="width:18px;height:18px;font-size:11px">A</span><span class="k">OUT</span> −4 BEAT</span>
+      <span class="pos"><span class="deck b" style="width:18px;height:18px;font-size:11px">B</span><span class="k">IN</span> 0 BEAT</span>
+    </div>
+
+    <!-- 4 -->
+    <div class="presets">
+      <div>オート</div><div>フェード</div><div class="on">ベース入れ替え</div><div>フィルターライズ</div><div>エコーアウト</div><div>カット</div><div>ループアウト</div><div>なし</div>
+      <div class="custom">CUSTOM</div>
+    </div>
+
+    <!-- 5 -->
+    <div class="menu">
+      <div class="cell edit"><span class="name">VOLUME</span><span class="val"><span class="dd">EQUAL POWER</span></span></div>
+      <div class="cell"><span class="name">EQ L/M/H</span><span class="val"><span class="dd">LOW SWAP</span></span></div>
+      <div class="cell"><span class="name">FILTER</span><span class="val"><span class="dd">NONE</span></span></div>
+      <div class="cell"><span class="name">EFFECT</span><span class="val"><span class="dd">NONE</span></span></div>
+      <div class="cell"><span class="name">LOOP (A)</span><span class="val"><span class="dd">NONE</span></span></div>
+      <div class="cell"><span class="name">BEATMATCH</span><span class="val"><span class="dim" style="font-size:11px">126→128 · +1.6%</span><span>■ ON</span></span></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <h3>TRANSITION 改善案（画面イメージ案Bの構成に合わせる）</h3>
+  <p><span class="num">1</span><b>上の行</b>戻る（プレイリスト名）、◀ ▶ でとなりの組へ。A→B の曲名・BPM・キー。右に UNDO / REDO / PREVIEW / REVERT / SAVE &amp; BACK。</p>
+  <p><span class="num">2</span><b>大きな枠</b>上に A、下に B の波形。線は波形の上に直接重ねる（A の線は上半分、B の線は下半分）。音量を変えても波形は縮めない。波形を左右にドラッグでつなぎの位置（A の抜け始め・B の入り）を動かす。</p>
+  <p><span class="num">3</span><b>枠の下</b>凡例、LENGTH − / ＋、SNAP ▾（1 BAR / 1 BEAT / 1/2 / 1/4 / OFF）、CURVE ▾（選んだ点の線の形）。右に A OUT / B IN のずれ。</p>
+  <p><span class="num">4</span><b>プリセットの帯</b>8 つを大きなボタンで。オートは「この組の設定を消して自動にまかせる」。線を1か所でも編集すると右端の CUSTOM が点き、もとにしたプリセットには下線。</p>
+  <p><span class="num">5</span><b>カスタマイズ</b>6 つの欄で種類を選ぶ（例：FILTER は NONE / HPF / LPF、EFFECT は NONE / ECHO / REVERB、LOOP は NONE / 1 / 2 / 4 BAR）。欄をクリックすると、その線が上の枠で編集できる状態（EDITING）になり、ほかの線は薄くなる。</p>
+  <p><span class="num">✕</span><b>なくすもの</b>今の「レーン 7 本 × A/B の 2 段」、TYPE・LEN・LOOP・SNAP のボタンの行、左の見出しの列。</p>
+</div>
+
+<script>
+// 波形と線を描く（見本なので乱数で作る）
+const rnd = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+function wave(seed, n, beats, cy, h) {
+  const r = rnd(seed); let a = .5, b = .5, c = .5; const hi = [], mid = [], lo = []
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1)
+    a = a * .55 + r() * .45; b = b * .7 + r() * .3; c = c * .8 + r() * .2
+    const k = Math.pow(Math.max(0, Math.cos(t * Math.PI * 2 * beats)), 8)
+    hi.push(Math.min(1, .5 + .45 * a + .1 * k)); mid.push(.3 + .3 * b + .25 * k); lo.push(.1 + .4 * k + .12 * c)
+  }
+  const path = (amp) => { let d = `M0,${cy}`; amp.forEach((v, i) => d += ` L${(i / (n - 1) * 1000).toFixed(1)},${(cy - v * h).toFixed(1)}`); for (let i = n - 1; i >= 0; i--) d += ` L${(i / (n - 1) * 1000).toFixed(1)},${(cy + amp[i] * h).toFixed(1)}`; return d + ' Z' }
+  return { hi: path(hi), mid: path(mid), lo: path(lo) }
+}
+const svg = document.getElementById('plot')
+const NS = 'http://www.w3.org/2000/svg'
+const el = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); return e }
+// 表示：つなぎの 2 小節前〜2 小節後（全 20 小節。つなぎは 2〜18 小節目）
+const bars = 20, x0 = 2 / bars * 1000, x1 = 18 / bars * 1000
+el('rect', { x: x0, y: 0, width: x1 - x0, height: 150, fill: 'rgba(61,107,224,.05)' })
+el('rect', { x: x0, y: 162, width: x1 - x0, height: 150, fill: 'rgba(229,96,47,.05)' })
+for (let b = 0; b <= bars * 4; b++) {
+  const x = b / (bars * 4) * 1000
+  el('line', { x1: x, x2: x, y1: 0, y2: 312, stroke: b % 4 ? 'rgba(17,17,17,.07)' : 'rgba(17,17,17,.22)', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' })
+}
+const A = wave(11, 500, 80, 75, 62), B = wave(23, 500, 80, 237, 62)
+for (const [w, c] of [[A, ['#bfd0f5', '#3d6be0', '#0b1f66']], [B, ['#fad2bc', '#e5602f', '#5a1e0a']]]) {
+  el('path', { d: w.hi, fill: c[0] }); el('path', { d: w.mid, fill: c[1] }); el('path', { d: w.lo, fill: c[2] })
+}
+// 鳴っていないところを薄く（A はつなぎの後、B はつなぎの前）
+el('rect', { x: x1, y: 0, width: 1000 - x1, height: 150, fill: 'rgba(255,255,255,.72)' })
+el('rect', { x: 0, y: 162, width: x0, height: 150, fill: 'rgba(255,255,255,.72)' })
+el('line', { x1: 0, x2: 1000, y1: 156, y2: 156, stroke: '#111', 'stroke-dasharray': '4 4', 'vector-effect': 'non-scaling-stroke' })
+// 開始・終わりの線
+for (const x of [x0, x1]) el('line', { x1: x, x2: x, y1: -14, y2: 312, stroke: '#111', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' })
+const X = (bar) => x0 + bar / 16 * (x1 - x0)
+const yA = (v) => 12 + (1 - v) * 126, yB = (v) => 174 + (1 - v) * 126
+// 線：VOLUME（編集中・太い実線）、EQ LOW（破線・薄め）
+const vA = [[0, 1], [12, 1], [16, 0]], vB = [[0, 0], [4, 1], [16, 1]]
+const lA = [[0, 1], [8, 1], [8, 0], [16, 0]], lB = [[0, 0], [8, 0], [8, 1], [16, 1]]
+const pts = (arr, y) => arr.map(([b, v]) => `${X(b)},${y(v)}`).join(' ')
+el('polyline', { points: pts(lA, yA), fill: 'none', stroke: 'rgba(17,17,17,.45)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke' })
+el('polyline', { points: pts(lB, yB), fill: 'none', stroke: 'rgba(17,17,17,.45)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke' })
+el('polyline', { points: pts(vA, yA), fill: 'none', stroke: '#111', 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke' })
+el('polyline', { points: pts(vB, yB), fill: 'none', stroke: '#111', 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke' })
+// 点（編集中の線だけ）。選んでいる点は黒
+const stage = document.getElementById('stage')
+const plotBox = { l: 40, t: 42, w: 1440 - 32 - 80, h: 470 - 76 }
+function dot(b, y, sel) {
+  const d = document.createElement('span')
+  d.style.cssText = `position:absolute;width:9px;height:9px;border:1.5px solid #111;background:${sel ? '#111' : '#fff'};left:${plotBox.l + X(b) / 1000 * plotBox.w - 4.5}px;top:${plotBox.t + y / 312 * plotBox.h - 4.5}px`
+  stage.appendChild(d)
+}
+vA.forEach(([b, v], i) => dot(b, yA(v), i === 1)); vB.forEach(([b, v]) => dot(b, yB(v), false))
+// 小節番号
+const ruler = document.getElementById('ruler')
+for (let b = 0; b <= bars; b += 2) { const s = document.createElement('span'); s.style.left = (b / bars * 100) + '%'; s.textContent = b - 2 >= 0 ? b - 1 : b - 2; ruler.appendChild(s) }
+// 選んだ点の値
+const tip = document.createElement('span')
+tip.className = 'chip'
+tip.style.cssText += `left:${plotBox.l + X(12) / 1000 * plotBox.w}px;top:${plotBox.t + yA(1) / 312 * plotBox.h + 12}px`
+tip.textContent = 'A · VOLUME · 13 小節 1 拍 · 100%'
+stage.appendChild(tip)
+</script>
+</body>
+</html>
