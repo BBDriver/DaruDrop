@@ -70,7 +70,8 @@ Dec 12, 2026 · @Mr.BBD
 - `u_resolution`：出力解像度
 - `u_bass` / `u_mid` / `u_high`：各帯域の強さ（0〜1）
 - `u_level`：全体音量（0〜1）
-- v1で追加：`u_beat`（ビート直後に1になり減衰する値）、`u_beatPhase`（拍内の位置 0〜1）、`u_bpm`、`u_energy`（数十秒単位の盛り上がり：全体の大きさを、最近いちばん大きい音から18dB下までで0〜1にし、12秒でならす）、`u_hue`（色相のずれ 0〜1 周。オートVJが静かな区間で動かす。使うかはシェーダー次第）、`u_timeDelta`（前のフレームからの秒）、`u_frame`（フレーム数）、`u_date`（年・月・日・0時からの秒）、`u_spectrum`（512×2 の絵。1行目＝y 0.25：スペクトラム。20Hz〜16kHz を対数で 512 本、−100〜−30dB を 0〜1、上がりは速く下がりはゆっくり。2行目＝y 0.75：波形、0.5 が無音）、`u_prev`（前のフレームの絵。コードに u_prev か iChannel1 があるシェーダーだけ、画面の外の絵2枚（16bit、使えなければ 8bit）に交互に描く。シェーダーを切り替えたり大きさが変わったら黒に戻す）。Shadertoy 形式（mainImage）では iTime・iResolution・iTimeDelta・iFrame・iDate・iMouse（いつも 0）・iSampleRate（48000）・iChannel0（＝u_spectrum。Shadertoy で音を入れたときと同じ並び）・iChannel1（＝u_prev）の名前でも使える
+- v1で追加：`u_beat`（ビート直後に1になり減衰する値）、`u_beatPhase`（拍内の位置 0〜1）、`u_bpm`、`u_energy`（数十秒単位の盛り上がり：全体の大きさを、最近いちばん大きい音から18dB下までで0〜1にし、12秒でならす）、`u_hue`（色相のずれ 0〜1 周。オートVJが静かな区間で動かす。使うかはシェーダー次第）、`u_timeDelta`（前のフレームからの秒）、`u_frame`（フレーム数）、`u_date`（年・月・日・0時からの秒）、`u_spectrum`（512×2 の絵。1行目＝y 0.25：スペクトラム。20Hz〜16kHz を対数で 512 本、−100〜−30dB を 0〜1、上がりは速く下がりはゆっくり。2行目＝y 0.75：波形、0.5 が無音）、`u_mouse`（マウスの位置 px。プレビューの上のマウス、出力では真ん中）、`u_prev`（前のフレームの絵。コードに u_prev か iChannel1 があるシェーダーだけ、画面の外の絵2枚（16bit、使えなければ 8bit）に交互に描く。シェーダーを切り替えたり大きさが変わったら黒に戻す）。Shadertoy 形式（mainImage）では iTime・iResolution・iTimeDelta・iFrame・iDate・iMouse（いつも 0）・iSampleRate（48000）・iChannel0（＝u_spectrum。Shadertoy で音を入れたときと同じ並び）・iChannel1（＝u_prev）の名前でも使える。
+- ネットの例の互換（読み込むときに自動で直す。行の数は変えない）：アプリが渡す名前と同じ uniform の宣言は消す（The Book of Shaders など）。gl_FragColor → fragColor、texture2D / textureCube → texture、varying → in（GLSL ES 1.0 の書き方）。glslsandbox の time・resolution・mouse（0〜1）・backbuffer、KodeLife の spectrum（vec3）は、宣言されていればアプリの値につなぐ。自分で書いた `out vec4 名前;` は fragColor につなぐ。#version を書いたファイルは直さない
 
 **オートVJの切り替えルール（初期値・実機で調整）**
 

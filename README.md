@@ -74,6 +74,7 @@ tests/          単体テスト
 | `u_frame` | 描いたフレームの数（int） |
 | `u_date` | 今の日時（年, 月（0〜11）, 日, 0時からの秒） |
 | `u_spectrum` | 512×2 の絵（sampler2D）。`texture(u_spectrum, vec2(x, 0.25)).r` がスペクトラム（x：0＝20Hz〜1＝16kHz、対数）、`vec2(x, 0.75)` が波形（0.5 が無音） |
+| `u_mouse` | マウスの位置（px、左下が 0）。プレビューの上で動かすと変わる（離れても最後の位置のまま）。出力では真ん中 |
 | `u_prev` | 前のフレームの絵（sampler2D）。`texture(u_prev, gl_FragCoord.xy / u_resolution)` で読む。書いたシェーダーだけ前のフレームを残す（残像・にじみ） |
 
 拍の値は出力デバイスの遅延を差し引いた「耳に届いている拍」に合わせてある。ずれて見えるときは SETTINGS › AUDIO の A/V OFFSET で合わせる。
@@ -95,6 +96,16 @@ void mainImage(out vec4 c, in vec2 p) {
   c = vec4(p / iResolution.xy, 0.5 + 0.5 * sin(iTime), 1.0);
 }
 ```
+
+### ネットの例をそのまま貼る（互換）
+
+読み込むときにアプリが自動で直すので、入門サイトや別のツールの例をコピーして貼るだけで動く（行番号は変わらない）。
+
+- **The Book of Shaders・glslCanvas**：`uniform float u_time;` などの宣言は書いたままでよい（アプリが渡す名前と同じものは消す）。`gl_FragColor`・`texture2D()`（GLSL ES 1.0 の書き方）もそのまま使える
+- **glslsandbox**：`uniform float time;`・`uniform vec2 resolution;`・`uniform vec2 mouse;`（0〜1）・`uniform sampler2D backbuffer;`（前のフレーム）を宣言していれば、アプリの値につなぐ
+- **Shadertoy**：`mainImage` 形式。`iChannel0` は音（Shadertoy で音を入れたときと同じ 512×2）、`iChannel1` は前のフレーム。Buffer A〜D を使う作品は動かない
+- **KodeLife**：`uniform vec3 spectrum;` は低音・中音・高音につなぐ。自分で書いた `out vec4 名前;` もそのまま使える
+- `#version` を書いたファイルは何も直さない（宣言も全部自分で書く）
 
 同名の `.json` で名前・タグ・盛り上がりの範囲・パラメータを付けられる（無くてもよい）。お気に入り・除外・盛り上がりの範囲は画面から変えるとこの JSON に書き込まれる。
 

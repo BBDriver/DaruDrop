@@ -59,7 +59,7 @@ export interface ShaderUniforms {
 
 /** 前のフレームを使うシェーダーか（V-2）。使うものだけ、画面の外に絵を2枚用意する */
 export function usesPrevFrame(source: string): boolean {
-  return /\b(u_prev|iChannel1)\b/.test(source)
+  return /\b(u_prev|iChannel1)\b/.test(source) || /\buniform\s+sampler2D\s+backbuffer\b/.test(source)
 }
 
 /**
@@ -83,6 +83,7 @@ uniform float u_hue;
 uniform float u_timeDelta;
 uniform int u_frame;
 uniform vec4 u_date;
+uniform vec2 u_mouse;
 uniform sampler2D u_spectrum;
 uniform sampler2D u_prev;
 out vec4 fragColor;
@@ -112,9 +113,51 @@ void main() {
  * - `mainImage(out vec4, in vec2)` があれば Shadertoy 形式として main を足す
  * - それ以外は `void main()` で `fragColor` に書く形
  */
+/**
+ * ネットの例をそのまま動かすための置き換え（行の数は変えない。エラーの行番号がずれないように）。
+ * - 自分で書いた uniform の宣言のうち、アプリが渡すものと同じ名前は消す（2重の宣言でエラーになるため）
+ * - 別のツールの名前（glslsandbox・KodeLife の time / resolution / mouse / backbuffer / spectrum）を宣言していたら、アプリの値につなぐ
+ * - 昔の書き方（GLSL ES 1.0）：gl_FragColor → fragColor、texture2D / textureCube → texture、varying → in
+ * - 自分で書いた `out vec4 名前;` は、アプリの fragColor につなぐ
+ */
+export function adaptCommonGlsl(body: string): string {
+  const DECL = /^[ \t]*uniform\s+(?:(?:lowp|mediump|highp)\s+)?(\w+)\s+(\w+)\s*;[ \t]*(?:\/\/.*)?$/gm
+  const out = body.replace(DECL, (line, type: string, name: string) => {
+    if (OWN_UNIFORMS.has(name)) return ''
+    const alias = ALIASES[`${type} ${name}`]
+    return alias ? `#define ${name} ${alias}` : line
+  })
+  return out
+    .replace(/^[ \t]*(?:layout\s*\([^)]*\)\s*)?out\s+(?:(?:lowp|mediump|highp)\s+)?vec4\s+(\w+)\s*;[ \t]*(?:\/\/.*)?$/gm, (_l, name: string) =>
+      name === 'fragColor' ? '' : `#define ${name} fragColor`,
+    )
+    .replace(/\bgl_FragColor\b/g, 'fragColor')
+    .replace(/\b(texture2D|textureCube)\s*\(/g, 'texture(')
+    .replace(/^([ \t]*)varying\b/gm, '$1in')
+}
+
+/** アプリが渡している名前（自分で宣言していたら消す）。Shadertoy の名前はアプリが #define しているので同じ扱い */
+const OWN_UNIFORMS = new Set([
+  'u_time', 'u_resolution', 'u_bass', 'u_mid', 'u_high', 'u_level', 'u_beat', 'u_beatPhase', 'u_bpm', 'u_energy', 'u_hue',
+  'u_timeDelta', 'u_frame', 'u_date', 'u_mouse', 'u_spectrum', 'u_prev',
+  'iTime', 'iResolution', 'iTimeDelta', 'iFrame', 'iDate', 'iMouse', 'iSampleRate', 'iChannel0', 'iChannel1',
+])
+
+/** 別のツールの名前（「型 名前」で宣言されていたときだけつなぐ。ふつうの変数名とぶつからないように） */
+const ALIASES: Record<string, string> = {
+  // glslsandbox（mouse は 0〜1、backbuffer は前のフレーム）・KodeLife
+  'float time': 'u_time',
+  'vec2 resolution': 'u_resolution',
+  'vec3 resolution': 'vec3(u_resolution, 1.0)',
+  'vec2 mouse': '(u_mouse / u_resolution)',
+  'sampler2D backbuffer': 'u_prev',
+  // KodeLife の spectrum（低音・中音・高音）
+  'vec3 spectrum': 'vec3(u_bass, u_mid, u_high)',
+}
+
 export function buildFragmentSource(source: string): string {
   if (/^\s*#version/m.test(source)) return source
-  const body = source.replace(/^﻿/, '')
+  const body = adaptCommonGlsl(source.replace(/^﻿/, ''))
   if (/\bvoid\s+mainImage\s*\(/.test(body) && !/\bvoid\s+main\s*\(/.test(body)) {
     return HEADER + body + MAIN_IMAGE_FOOTER
   }

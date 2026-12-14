@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildFragmentSource, formatGlslErrors, parseGlslLog } from '../src/shared/shader'
+import { adaptCommonGlsl, buildFragmentSource, formatGlslErrors, parseGlslLog, usesPrevFrame } from '../src/shared/shader'
 
 describe('buildFragmentSource', () => {
   it('main 形式には宣言を前に付け、#line 1 で行番号を合わせる', () => {
@@ -37,5 +37,46 @@ describe('parseGlslLog', () => {
 
   it('行番号のないログもそのまま残す', () => {
     expect(parseGlslLog('link failed')).toEqual([{ line: null, message: 'link failed' }])
+  })
+})
+
+describe('adaptCommonGlsl（ネットの例の互換）', () => {
+  it('The Book of Shaders 風：自分の uniform の宣言を消し、gl_FragColor を置き換える（行の数はそのまま）', () => {
+    const src = [
+      '#ifdef GL_ES',
+      'precision mediump float;',
+      '#endif',
+      'uniform vec2 u_resolution;',
+      'uniform float u_time; // 時間',
+      'uniform vec2 u_mouse;',
+      'uniform float u_rings;',
+      'void main() {',
+      '  vec2 st = gl_FragCoord.xy / u_resolution;',
+      '  gl_FragColor = texture2D(u_prev, st) + vec4(st, abs(sin(u_time)), 1.0);',
+      '}',
+    ].join('\n')
+    const out = adaptCommonGlsl(src)
+    expect(out.split('\n').length).toBe(src.split('\n').length)
+    expect(out).not.toMatch(/uniform vec2 u_resolution/)
+    expect(out).not.toMatch(/uniform float u_time/)
+    expect(out).toContain('uniform float u_rings;')
+    expect(out).toContain('  fragColor = texture(u_prev, st)')
+    expect(out).toContain('precision mediump float;')
+  })
+  it('glslsandbox 風：time / resolution / mouse / backbuffer をアプリの値につなぐ', () => {
+    const out = adaptCommonGlsl('uniform float time;\nuniform vec2 mouse;\nuniform vec2 resolution;\nuniform sampler2D backbuffer;\nvarying vec2 surfacePosition;')
+    expect(out).toBe('#define time u_time\n#define mouse (u_mouse / u_resolution)\n#define resolution u_resolution\n#define backbuffer u_prev\nin vec2 surfacePosition;')
+    expect(usesPrevFrame('uniform sampler2D backbuffer;')).toBe(true)
+  })
+  it('宣言されていなければ、ふつうの変数名の time は置き換えない', () => {
+    const src = 'void main(){ float time = 1.0; fragColor = vec4(time); }'
+    expect(adaptCommonGlsl(src)).toBe(src)
+  })
+  it('自分で書いた out vec4 はアプリの fragColor につなぐ', () => {
+    expect(adaptCommonGlsl('out vec4 outColor;\nvoid main(){ outColor = vec4(1.0); }')).toBe('#define outColor fragColor\nvoid main(){ outColor = vec4(1.0); }')
+    expect(adaptCommonGlsl('out vec4 fragColor;')).toBe('')
+  })
+  it('Shadertoy の名前を uniform で宣言していても消す', () => {
+    expect(adaptCommonGlsl('uniform vec3 iResolution;\nuniform float iTime;')).toBe('\n')
   })
 })

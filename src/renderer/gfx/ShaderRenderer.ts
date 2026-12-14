@@ -44,6 +44,7 @@ const UNIFORM_KEYS = [
   'u_timeDelta',
   'u_frame',
   'u_date',
+  'u_mouse',
   'u_spectrum',
   'u_prev',
 ] as const
@@ -208,6 +209,8 @@ export class ShaderRenderer {
   private lastTime: number | null = null
   private timeDelta = 0
   private date: [number, number, number, number] = [0, 0, 0, 0]
+  /** マウスの位置（0〜1、左下が 0。glslCanvas の u_mouse と同じ向き）。null なら真ん中 */
+  mouse: [number, number] | null = null
 
   render(u: Omit<ShaderUniforms, 'width' | 'height'>): void {
     if (this.lost) return
@@ -367,6 +370,7 @@ export class ShaderRenderer {
     gl.uniform1f(loc.u_timeDelta, this.timeDelta)
     gl.uniform1i(loc.u_frame, this.frameNo)
     gl.uniform4f(loc.u_date, this.date[0], this.date[1], this.date[2], this.date[3])
+    gl.uniform2f(loc.u_mouse, (this.mouse?.[0] ?? 0.5) * w, (this.mouse?.[1] ?? 0.5) * h)
     gl.uniform1i(loc.u_spectrum, UNIT_SPECTRUM)
     gl.uniform1i(loc.u_prev, UNIT_PREV)
     for (const [name, v] of Object.entries(p.params)) {

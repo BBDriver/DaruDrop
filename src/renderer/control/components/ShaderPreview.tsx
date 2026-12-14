@@ -83,6 +83,18 @@ export function ShaderPreview({
     const unsubLib = useLibrary.subscribe((st, prev) => {
       if (st.settings.shaderParams !== prev.settings.shaderParams) apply()
     })
+    // u_mouse：プレビューの上のマウスの位置（離れても最後の位置のまま。glslCanvas と同じ）。
+    // エディタではコードが上に重なるので、canvas ではなく親で受ける
+    const area = host.parentElement ?? host
+    const onMove = (e: PointerEvent): void => {
+      const r = canvas.getBoundingClientRect()
+      if (r.width <= 0 || r.height <= 0) return
+      const x = (e.clientX - r.left) / r.width
+      const y = 1 - (e.clientY - r.top) / r.height
+      if (x < 0 || x > 1 || y < 0 || y > 1) return
+      renderer.mouse = [x, y]
+    }
+    area.addEventListener('pointermove', onMove)
     let time = 0
     let lastReset = want.current.resetKey
     let hue = 0
@@ -116,6 +128,7 @@ export function ShaderPreview({
       cancelAnimationFrame(raf)
       unsub()
       unsubLib()
+      area.removeEventListener('pointermove', onMove)
       renderer.dispose()
       canvas.remove()
     }
