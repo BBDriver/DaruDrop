@@ -1,0 +1,11 @@
+{
+  "name": "SEVENTH HAVEN",
+  "tags": ["intense", "text", "glitch"],
+  "energyRange": [0.45, 1],
+  "params": [
+    { "name": "u_speed", "type": "float", "min": 0, "max": 2, "default": 0.6 },
+    { "name": "u_glitch", "type": "float", "min": 0, "max": 1, "default": 0.8 },
+    { "name": "u_trail", "type": "float", "min": 0, "max": 0.9, "default": 0.7 },
+    { "name": "u_tint", "type": "color", "default": [1, 0.18, 0.12] }
+  ]
+}
