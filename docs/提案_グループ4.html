@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaruDrop グループ4の提案</title>
+<meta name="claude:search" content="DaruDrop に、ライブコーディングVJのような 3D の映像を作るための仕組み（描く解像度・複数のパス・拍で進む値・3D の見本・パラメータを拍で動かす・本番中のライブコーディング）を足す提案書。どれも動く WebGL の見本付き。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+JP:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121314);--ink:light-dark(#111,#eee);--ink2:light-dark(#555,#aaa);--line:light-dark(#111,#ddd);--soft:light-dark(#f4f4f2,#1c1d1f);--a:#3160dc;--b:#e2562b;--hl:light-dark(#fff3a8,#5a4d00);--err:#d8261c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "IBM Plex Sans JP","Hiragino Sans","Yu Gothic UI",sans-serif;overflow-x:clip}
+.mono,code,pre,button,select,textarea,input,.label{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:600 clamp(30px,4.4vw,48px)/1.1 "IBM Plex Sans JP",sans-serif;margin:0 0 14px}
+h2{font-size:clamp(22px,2.6vw,30px);line-height:1.25;margin:0 0 6px}
+h3{font-size:17px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.label{font-size:13px;letter-spacing:0;color:var(--ink2)}
+.tag{display:inline-block;font:600 13px "IBM Plex Mono",monospace;border:1.5px solid var(--line);padding:0 8px;margin-right:8px;vertical-align:3px}
+.tag.a{background:var(--a);border-color:var(--a);color:#fff}.tag.b{background:var(--b);border-color:var(--b);color:#fff}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-block:1.5px solid var(--line);background:var(--bg)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+nav a{flex:none;color:var(--ink);text-decoration:none;border:1.5px solid var(--line);padding:6px 12px;font:14px "IBM Plex Mono",monospace}
+nav a:hover,nav a:focus-visible{background:var(--ink);color:var(--bg)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(18px,3vw,40px);align-items:center}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+.frame{position:relative;border:1.5px solid var(--line);background:#000}
+.frame::before,.frame::after{content:"";position:absolute;width:14px;height:14px;border:2px solid var(--line);pointer-events:none}
+.frame::before{left:-6px;top:-6px;border-right:0;border-bottom:0}.frame::after{right:-6px;bottom:-6px;border-left:0;border-top:0}
+canvas{display:block;width:100%;height:100%}
+.ar{aspect-ratio:16/9}
+.corner{position:absolute;font:13px "IBM Plex Mono",monospace;color:#fff;opacity:.8;padding:6px 10px;pointer-events:none;text-shadow:0 0 4px #000}
+.tl{left:0;top:0}.tr{right:0;top:0}.bl{left:0;bottom:0}.br{right:0;bottom:0}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1.5px solid var(--line);margin-top:18px}
+.steps div{padding:10px 12px;border-left:1.5px solid var(--line)}.steps div:first-child{border-left:0}
+.steps b{display:block;font:600 15px "IBM Plex Mono",monospace}.steps span{font-size:14px;color:var(--ink2)}
+@media(max-width:620px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.steps div:nth-child(3){border-left:0}.steps div:nth-child(n+3){border-top:1.5px solid var(--line)}}
+section.band{border-top:1.5px solid var(--line)}
+section.band:nth-of-type(even){background:var(--soft)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);margin-top:16px}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+.ba{display:grid;grid-template-columns:5em minmax(0,1fr);gap:4px 12px;margin:10px 0 14px}
+.ba dt{font:600 14px "IBM Plex Mono",monospace;padding-top:2px}.ba dd{margin:0}
+.ba dt.now{color:var(--ink2)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+button,.btn{font-size:14px;min-height:44px;padding:0 14px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.on{background:var(--ink);color:var(--bg)}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+.strip{height:44px;border:1.5px solid var(--line);margin-top:10px;background:#000}
+.decide{border:1.5px solid var(--line);background:var(--bg);margin-top:16px}
+.decide h4{margin:0;padding:8px 12px;border-bottom:1.5px solid var(--line);font:600 14px "IBM Plex Mono",monospace;background:var(--hl);color:var(--ink)}
+.decide ul{margin:0;padding:10px 12px 10px 30px}.decide li{margin:4px 0}
+.rec{font:600 13px "IBM Plex Mono",monospace;color:var(--a);white-space:nowrap}
+pre{background:var(--soft);border:1.5px solid var(--line);padding:10px 12px;font-size:13px;line-height:1.55;margin:8px 0 0}
+section.band:nth-of-type(even) pre{background:var(--bg)}
+/* SHADERS 画面のモック */
+.app{border:1.5px solid var(--line);background:var(--bg);margin-top:16px}
+.appbar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1.5px solid var(--line);font:13px "IBM Plex Mono",monospace}
+.appbar .out{color:var(--ink2)}
+.shaders{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+@media(max-width:820px){.shaders{grid-template-columns:minmax(0,1fr)}}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;padding:12px;align-content:start;border-right:1.5px solid var(--line)}
+@media(max-width:820px){.cards{border-right:0;border-bottom:1.5px solid var(--line)}}
+.card{border:1.5px solid var(--line);padding:0;text-align:left;min-height:0;background:var(--bg)}
+.card i{display:block;aspect-ratio:16/9;border-bottom:1.5px solid var(--line)}
+.card span{display:flex;justify-content:space-between;gap:6px;padding:4px 8px;font-size:13px}
+.card.sel{outline:3px solid var(--hl);outline-offset:-1px;background:var(--hl)}
+.card em{font-style:normal;font-size:12px;border:1px solid currentColor;padding:0 4px}
+.detail{padding:12px;display:grid;gap:10px;align-content:start}
+.row{display:grid;grid-template-columns:7em minmax(0,1fr) 3.5em;gap:8px;align-items:center;font:13px "IBM Plex Mono",monospace}
+input[type=range]{width:100%;accent-color:var(--a);height:28px}
+/* エディタ：映像の上にコードを重ね、右に欄を並べる */
+.ked{display:grid;grid-template-columns:minmax(0,1fr) 320px}
+@media(max-width:960px){.ked{grid-template-columns:minmax(0,1fr)}}
+.ktabs{display:flex;border-bottom:1.5px solid var(--line);font:13px "IBM Plex Mono",monospace;overflow-x:auto}
+.ktabs button{min-height:36px;border:0;border-right:1.5px solid var(--line);padding:0 14px;font-size:13px}
+.ktabs .sp{flex:1}
+.ktabs label{display:flex;gap:6px;align-items:center;padding:0 12px;border-left:1.5px solid var(--line);white-space:nowrap}
+.stage{position:relative;height:520px;background:#000;overflow:hidden}
+@media(max-width:960px){.stage{height:440px}}
+.stage canvas{position:absolute;inset:0}
+.ov{position:absolute;inset:0;display:grid;grid-template-columns:3.4em minmax(0,1fr);font:13px/20px "IBM Plex Mono",monospace}
+.ov.hide{display:none}
+.ln{overflow:hidden;padding:10px 0;text-align:right}
+.ln div{height:20px;padding-right:8px}
+.ln span{background:rgba(255,255,255,var(--chip));color:#666;padding:1px 4px}
+.ln .bad span{background:var(--err);color:#fff}
+.box{position:relative;overflow:hidden}
+#mir{position:absolute;left:0;top:0;margin:0;padding:10px 12px;border:0;background:none;font:inherit;white-space:pre;color:transparent;pointer-events:none}
+.mir span{background:rgba(255,255,255,var(--chip));padding:1px 0;box-shadow:4px 0 0 rgba(255,255,255,var(--chip)),-4px 0 0 rgba(255,255,255,var(--chip))}
+.mir span.bad{background:#ffd3cf;box-shadow:4px 0 0 #ffd3cf,-4px 0 0 #ffd3cf}
+.mir span.cur{background:var(--hl);box-shadow:4px 0 0 var(--hl),-4px 0 0 var(--hl)}
+textarea#src{position:absolute;inset:0;width:100%;height:100%;border:0;resize:none;margin:0;padding:10px 12px;font:inherit;background:transparent;color:#111;caret-color:var(--b);white-space:pre;overflow:auto;tab-size:2}
+textarea#src::selection{background:rgba(49,96,220,.35)}
+.err{position:absolute;left:12px;right:12px;bottom:12px;background:var(--err);color:#fff;font:13px/1.5 "IBM Plex Mono",monospace;padding:6px 10px;white-space:pre-wrap}
+.err[hidden]{display:none}
+.insp{border-left:1.5px solid var(--line);background:var(--bg);max-height:557px;overflow:auto}
+@media(max-width:960px){.insp{border-left:0;border-top:1.5px solid var(--line);max-height:none}}
+.insp details{border-bottom:1.5px solid var(--line)}
+.insp summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;padding:6px 10px;font:600 13px "IBM Plex Mono",monospace;background:var(--soft);list-style:none;min-height:36px}
+.insp summary::-webkit-details-marker{display:none}
+.insp summary::before{content:"▸";margin-right:4px}.insp details[open] summary::before{content:"▾"}
+.insp summary span{flex:1}.insp summary i{font-style:normal;font-weight:400;color:var(--ink2)}
+.kv{display:grid;grid-template-columns:6.5em minmax(0,1fr) auto;gap:6px 8px;align-items:center;padding:8px 10px;font:13px "IBM Plex Mono",monospace}
+.kv b{font-weight:400;color:var(--ink2)}
+.kv button{min-height:32px;font-size:13px;padding:0 8px}
+.kv input[type=text]{font:13px "IBM Plex Mono",monospace;border:1.5px solid var(--line);padding:4px 6px;background:var(--bg);color:var(--ink);min-height:32px}
+.graph{display:block;width:100%;height:84px;background:#000}
+.lv{height:8px;background:var(--a)}
+.lv.o{background:var(--b)}
+.snips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px}
+.snips button{min-height:34px;font-size:13px;padding:0 10px}
+.note{font-size:13px;color:var(--ink2)}
+footer{border-top:1.5px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td,th{border:1.5px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);font:600 14px "IBM Plex Mono",monospace}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<style>
+.hud{position:absolute;left:0;right:0;bottom:0;display:flex;gap:18px;padding:6px 10px;font:13px "IBM Plex Mono",monospace;color:#fff;text-shadow:0 0 4px #000;pointer-events:none}
+.hud b{font-weight:600;color:#ffd84d}
+.pix canvas{image-rendering:pixelated}
+.vals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1.5px solid var(--line);margin-top:12px;background:var(--bg)}
+.vals div{padding:8px 10px;border-left:1.5px solid var(--line)}.vals div:first-child{border-left:0}
+.vals b{display:block;font:600 20px "IBM Plex Mono",monospace}.vals span{font:12px "IBM Plex Mono",monospace;color:var(--ink2)}
+@media(max-width:620px){.vals{grid-template-columns:repeat(2,minmax(0,1fr))}.vals div:nth-child(3){border-left:0}.vals div:nth-child(n+3){border-top:1.5px solid var(--line)}}
+.bars{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));border:1.5px solid var(--line);margin-top:10px;height:34px;background:var(--bg)}
+.bars i{border-left:1px solid color-mix(in srgb,var(--line) 20%,transparent)}
+.bars i.p{border-left:1.5px solid var(--line)}
+.bars i.now{background:var(--hl)}
+.ptabs{display:flex;border:1.5px solid var(--line);border-bottom:0;margin-top:16px;overflow-x:auto}
+.ptabs button{min-height:36px;border:0;border-right:1.5px solid var(--line);font-size:13px}
+.ptabs .sp{flex:1}
+.pass{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border:1.5px solid var(--line)}
+@media(max-width:860px){.pass{grid-template-columns:minmax(0,1fr)}}
+.pass pre{margin:0;border:0;border-right:1.5px solid var(--line);max-height:380px;overflow:auto}
+@media(max-width:860px){.pass pre{border-right:0;border-bottom:1.5px solid var(--line)}}
+.inputs{display:grid;grid-template-columns:6em minmax(0,1fr);gap:4px 10px;padding:10px 12px;border-top:1.5px solid var(--line);font:13px "IBM Plex Mono",monospace;background:var(--bg)}
+.inputs select{font:13px "IBM Plex Mono",monospace;min-height:32px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.seq{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin-top:10px}
+.seq label{display:grid;gap:4px;justify-items:center;border:1.5px solid var(--line);padding:6px 2px;font:13px "IBM Plex Mono",monospace;background:var(--bg)}
+.seq label.now{background:var(--hl)}
+.seq input{width:100%;text-align:center;font:600 16px "IBM Plex Mono",monospace;border:0;background:transparent;color:var(--ink)}
+.live{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0;border:1.5px solid var(--line);margin-top:16px;background:var(--bg)}
+@media(max-width:900px){.live{grid-template-columns:minmax(0,1fr)}}
+.live textarea{width:100%;height:100%;min-height:340px;border:0;border-right:1.5px solid var(--line);resize:vertical;padding:10px 12px;font:13px/20px "IBM Plex Mono",monospace;background:var(--soft);color:var(--ink);tab-size:2}
+@media(max-width:900px){.live textarea{border-right:0;border-bottom:1.5px solid var(--line)}}
+.live .outs{display:grid;grid-template-rows:auto auto auto;gap:0}
+.live .outs .frame{border-left:0;border-right:0}
+.live .stat{padding:6px 10px;font:13px "IBM Plex Mono",monospace;border-top:1.5px solid var(--line);min-height:36px}
+.live .stat.bad{background:var(--b);color:#fff}
+.live.on{outline:3px solid var(--b);outline-offset:2px}
+.tlm{border:1.5px solid var(--line);margin-top:12px;background:var(--bg)}
+.tlm .lane{position:relative;height:46px;background:repeating-linear-gradient(90deg,transparent 0 calc(100%/32 - 1px),color-mix(in srgb,var(--line) 15%,transparent) calc(100%/32 - 1px) calc(100%/32))}
+.tlm .seg{position:absolute;top:6px;bottom:6px;border:1.5px solid var(--line);font:12px "IBM Plex Mono",monospace;padding:2px 6px;overflow:hidden;white-space:nowrap}
+.tlm .seg.a{background:#c9d6fb;color:#111}.tlm .seg.b{background:#fbd0c0;color:#111}.tlm .seg.auto{background:transparent;border-style:dashed;color:var(--ink2)}
+.tlm .ruler{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));font:12px "IBM Plex Mono",monospace;border-bottom:1.5px solid var(--line)}
+.tlm .ruler span{padding:2px 6px;border-left:1.5px solid var(--line)}.tlm .ruler span:first-child{border-left:0}
+</style>
+</head>
+<body>
+
+<header class="band"><div class="wrap hero">
+  <div>
+    <p class="label">DaruDrop · 改善案 グループ4 · 提案</p>
+    <h1>3D の空間を飛び、拍で場面とカメラが切り替わる映像を、自分で書けるようにする</h1>
+    <p>ライブコーディングVJ（GLSL をその場で書いて映像を出すVJ）のような映像を、DaruDrop のエディタで書けるようにします。書くこと自体は今もできますが、重い 3D を 60fps で動かす仕組みや、拍に合わせて場面を切り替えるための値が足りません。</p>
+    <p>右の映像は、このグループで足す仕組みを使って書いた見本です。拍で進む値（G-3）を使って、8小節ごとに場面（SCN）、4拍ごとにカメラ（CAM）を切り替えています。重さに合わせて描く解像度を自動で下げています（G-1）。音は見本用の作りものの 150 BPM です。</p>
+    <div class="steps">
+      <div><b>G-1 ★</b><span>描く解像度<br>約半日</span></div>
+      <div><b>G-2 ★</b><span>複数のパス<br>約1日半</span></div>
+      <div><b>G-3 ★</b><span>拍で進む値<br>約半日</span></div>
+      <div><b>G-5〜7</b><span>見本・拍で動かす・本番で書く<br>約2日半</span></div>
+    </div>
+  </div>
+  <div class="frame ar"><canvas id="hero"></canvas>
+    <span class="corner tl">G-5 の見本 · NEON CITY</span><span class="corner tr" id="heroScale"></span>
+    <div class="hud" id="heroHud"></div></div>
+</div></header>
+
+<nav class="scroll" aria-label="この提案の項目">
+  <a href="#g3">G-3 拍で進む値</a><a href="#g1">G-1 解像度</a><a href="#g2">G-2 複数のパス</a><a href="#g5">G-5 3D の見本</a><a href="#g6">G-6 拍で動かす</a><a href="#g7">G-7 本番で書く</a><a href="#g4">G-4 シーンを拍で</a><a href="#care">気をつけること</a><a href="#decide">決めてほしいこと</a>
+</nav>
+
+<main>
+<section class="band" id="g3"><div class="wrap">
+  <h2><span class="tag a">G-3</span>拍で進む値：シェーダーの中で「8小節ごとに場面を変える」を書く</h2>
+  <p>今のシェーダーに渡している拍の値は、拍の瞬間に光る <code>u_beat</code> と、拍の中の位置 <code>u_beatPhase</code> だけです。「今が曲の何拍目か」が分からないので、場面やカメラを拍に合わせて切り替えることができません。</p>
+  <p>そこで、曲の1拍目（TRACKS の拍グリッドの 0）から数えた拍と小節を、止まらずに滑らかに増える数として渡します。整数の部分が「何拍目か」、小数の部分が「その拍のどこか」です。BPM を変えて鳴らしている曲でも、拍グリッドに合わせて進みます。</p>
+  <div class="vals" aria-live="off">
+    <div><b id="vBeat">0.00</b><span>u_beatTime（拍）</span></div>
+    <div><b id="vBar">0.00</b><span>u_barTime（小節）</span></div>
+    <div><b id="vScn">0</b><span>SCN = floor(u_barTime / 8.)</span></div>
+    <div><b id="vCam">0</b><span>CAM = floor(u_beatTime / 4.)</span></div>
+  </div>
+  <div class="bars" id="bars" aria-hidden="true"></div>
+  <p class="note">32 小節ぶん。太い線は 8 小節（フレーズ）の区切り、黄色が今の小節です。</p>
+  <div class="two">
+    <div>
+      <h3>渡す値</h3>
+      <table class="stack"><thead><tr><th>名前</th><th>中身</th></tr></thead><tbody>
+        <tr><td><code>u_beatTime</code></td><td>曲の1拍目から数えた拍（float。例：37.42 は 38 拍目の 4 割のところ）</td></tr>
+        <tr><td><code>u_barTime</code></td><td>同じく小節（float）。拍子が途中で変わる曲でも、TRACKS の拍子のとおりに数える</td></tr>
+        <tr><td><code>u_beatsPerBar</code></td><td>今の小節の拍数（float。4 拍子なら 4.0）</td></tr>
+      </tbody></table>
+      <p class="note">止まっているときは止まった位置のまま。1拍目より前（イントロの頭など）はマイナスになります。曲のつなぎでは、今の LIVE の拍の表示と同じように、つなぎの真ん中で入る曲の値に切り替わります。</p>
+    </div>
+    <div>
+      <h3>シェーダーではこう書く</h3>
+<pre><code>// 8 小節ごとに場面、4 拍ごとにカメラ
+float scn = mod(floor(u_barTime / 8.0), 3.0);
+float cam = mod(floor(u_beatTime / 4.0), 4.0);
+
+// 拍の頭で 0 → 1 に跳ねて、すぐ戻る動き
+float kick = exp(-fract(u_beatTime) * 6.0);
+
+// 1 小節かけて 1 周する回転
+float a = fract(u_barTime) * 6.2831853;</code></pre>
+      <p class="note">SCN・CAM のような書き方は、エディタのスニペットにも入れます。名前はほかのツールにも決まったものがないので独自ですが、エディタの候補に説明を出します。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="g1"><div class="wrap">
+  <h2><span class="tag a">G-1</span>描く解像度を下げる：重い 3D でも 60fps を保つ</h2>
+  <p>3D の映像（レイマーチング）は、画面の1つ1つの点ごとに何十回も計算するので重くなります。半分の解像度で描くと、計算の量は約 4 分の 1 になります。描いたあとで引き伸ばすので、見た目は少しぼやけるだけです。</p>
+  <p>今も SETTINGS › OUTPUT の解像度で全体を下げられますが、全部のシェーダーが下がってしまいます。これを、シェーダーごとに決められるようにし、さらに FPS が落ちたら自動で下げるようにします。</p>
+  <div class="two">
+    <div>
+      <div class="frame ar" id="g1frame"><canvas id="g1c"></canvas>
+        <span class="corner tl" id="g1info"></span><span class="corner br" id="g1fps"></span></div>
+      <div class="ctl" id="g1btns" role="group" aria-label="描く解像度">
+        <button data-s="1">1×</button><button data-s="0.75">0.75×</button><button data-s="0.5">0.5×</button><button data-s="0.35">0.35×</button><button data-s="auto" class="on">AUTO</button>
+        <button id="g1pix" aria-pressed="false">ドットのまま</button>
+      </div>
+    </div>
+    <div>
+      <h3>決め方</h3>
+      <dl class="ba">
+        <dt>全体</dt><dd>SETTINGS › OUTPUT の解像度（今と同じ）。下の 2 つにかけ算する</dd>
+        <dt>ごと</dt><dd>シェーダーの .json に <code>"renderScale": 0.5</code>。重いシェーダーだけ下げる</dd>
+        <dt>AUTO</dt><dd>出力の FPS が 2 秒続けて 55 を下回ったら、1 → 0.75 → 0.5 と 1 段ずつ下げる（下げ止まりは SETTINGS で決める。既定 0.5）。シェーダーが変わったら元に戻して測り直す</dd>
+      </dl>
+      <p>今の解像度は、タイトルバーの OUT と LIVE のプレビューの隅に出します（例：<code>1920×1080 · ×0.5</code>）。</p>
+      <p class="note">「ドットのまま」は、引き伸ばすときにぼかさない描き方です。ドット絵のような見た目にしたいシェーダー用に、.json の <code>"upscale": "nearest"</code> で選べるようにします。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="g2"><div class="wrap">
+  <h2><span class="tag a">G-2</span>複数のパス：絵を作るパスと仕上げのパスに分けて書く</h2>
+  <p>凝った映像は、1回で描かずに何段階かに分けて作ります。たとえば「粒の軌跡を描きためるパス（Buffer A）」と「それを光らせて仕上げるパス（Image）」です。Buffer A は、前のフレームの自分を読めるので、描いたものが残っていきます。Shadertoy の Buffer A〜D と同じ考え方で、Buffer を使う作品も動くようになります。</p>
+  <div class="ptabs" role="tablist" aria-label="パス">
+    <button class="on" data-p="img" role="tab" aria-selected="true">Image</button><button data-p="a" role="tab" aria-selected="false">Buffer A</button><button data-p="common" role="tab" aria-selected="false">Common</button><span class="sp"></span>
+    <button id="g2view">見ている絵：Image</button>
+  </div>
+  <div class="pass">
+    <pre id="g2code"></pre>
+    <div>
+      <div class="frame ar" style="border:0"><canvas id="g2c"></canvas><span class="corner tl" id="g2lab">Image（仕上げ）</span></div>
+      <div class="inputs" id="g2in"></div>
+    </div>
+  </div>
+  <div class="two">
+    <div>
+      <h3>ファイル</h3>
+<pre><code>shaders/
+  trails.frag          … Image（いちばん最後。画面に出る）
+  trails.bufferA.frag  … Buffer A（B〜D も同じ名前の付け方）
+  trails.common.frag   … Common（全部のパスの頭に付ける関数）
+  trails.json          … パラメータ・タグ・入力のつなぎ方</code></pre>
+      <p class="note">.json の <code>"passes"</code> に、各パスの iChannel0〜3 に何をつなぐかを書きます（エディタでは上の欄で選べます）。書かなければ今までどおり iChannel0 は音、iChannel1 は前のフレームです。</p>
+    </div>
+    <div>
+      <h3>iChannel につなげるもの</h3>
+      <table class="stack"><thead><tr><th>選べるもの</th><th>中身</th></tr></thead><tbody>
+        <tr><td>Buffer A〜D</td><td>そのパスの絵。自分自身をつなぐと、前のフレームの自分</td></tr>
+        <tr><td>音</td><td>スペクトラムと波形（今の u_spectrum）</td></tr>
+        <tr><td>画像</td><td>シーンのレイヤー（今の u_tex0〜3）</td></tr>
+      </tbody></table>
+      <p class="note">描く順番は Buffer A → B → C → D → Image。Buffer の絵は 16bit の小数で持つので、ゆっくり消える残像でも色の段差が出ません。Buffer の解像度は、G-1 で決まった描く解像度と同じです。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="g5"><div class="wrap">
+  <h2><span class="tag a">G-5</span>3D の見本と部品</h2>
+  <p>いちばん上の映像（NEON CITY）が、見本の1本目です。3 つの場面（輪のトンネル・箱の街・折りたたみのフラクタル）を、8 小節ごとに切り替えています。見本は同梱シェーダーとして入れ、そのまま書き換えて自分の映像の出発点にできるようにします。</p>
+  <div class="two">
+    <div>
+      <h3>見本（同梱シェーダーに足す）</h3>
+      <table class="stack"><thead><tr><th>名前</th><th>中身</th></tr></thead><tbody>
+        <tr><td>NEON CITY</td><td>上の映像。3 つの場面 × 4 つのカメラ。G-3 の値の使い方の見本</td></tr>
+        <tr><td>BOX TUNNEL</td><td>箱が並んだトンネルを、低音で速く飛ぶ。G-1 で 0.5× の見本</td></tr>
+        <tr><td>FRACTAL BLOOM</td><td>フラクタルを Buffer A に描いて、Image で光らせる。G-2 の見本</td></tr>
+      </tbody></table>
+    </div>
+    <div>
+      <h3>エディタのスニペット（部品）に足すもの</h3>
+      <table class="stack"><thead><tr><th>部品</th><th>中身</th></tr></thead><tbody>
+        <tr><td>レイマーチング</td><td>光線を飛ばして形に当たるまで進める、いちばん基本の形</td></tr>
+        <tr><td>カメラ</td><td>位置と見る先からカメラを作る（lookAt）、拍で切り替えるカメラ</td></tr>
+        <tr><td>形（距離関数）</td><td>球・箱・輪・円柱と、くり返し・回転・折りたたみ</td></tr>
+        <tr><td>光と霧</td><td>面の向き（法線）、光の当たり方、遠くを暗くする霧、ネオンのにじみ</td></tr>
+      </tbody></table>
+      <p class="note">名前と書き方は Inigo Quilez の記事（iquilezles.org）と Shadertoy で広く使われているものに合わせます（<code>sdBox</code>・<code>sdTorus</code>・<code>opRep</code> など）。ネットで学んだ書き方がそのまま使えます。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="g6"><div class="wrap">
+  <h2><span class="tag a">G-6</span>パラメータを拍で動かす：コードを書かずに場面を変える</h2>
+  <p>エディタの PARAMS（スライダー）に「拍で動かす」を付けます。値を何段か並べておくと、決めた間隔ごとに次の値へ進みます。コードを書き換えずに「1 拍ごとに形を変える」「1 小節ごとにカメラを動かす」ができます。下の見本は、<code>sides</code>（角の数）を 8 段で動かし、<code>hue</code>（色）を波で動かしています。</p>
+  <div class="two">
+    <div>
+      <div class="frame ar"><canvas id="g6c"></canvas><span class="corner tl" id="g6info"></span></div>
+    </div>
+    <div>
+      <h3>sides：段で動かす</h3>
+      <div class="ctl" role="group" aria-label="次の段へ進む間隔">
+        <span class="label">間隔</span>
+        <button data-e="1" class="on">1 拍</button><button data-e="2">2 拍</button><button data-e="4">1 小節</button>
+        <button id="g6smooth" aria-pressed="false">なめらかに</button>
+      </div>
+      <div class="seq" id="g6seq"></div>
+      <h3>hue：波で動かす</h3>
+      <div class="ctl" role="group" aria-label="波の形">
+        <span class="label">形</span>
+        <button data-w="off">なし</button><button data-w="sin" class="on">サイン</button><button data-w="saw">のこぎり</button>
+        <span class="label">1 周</span>
+        <button data-r="4">1 小節</button><button data-r="16" class="on">4 小節</button>
+      </div>
+      <p class="note">設定は、パラメータの値と同じ所（シェーダーなら .json、シーンならシーン）に保存します。オートVJの「色・速さだけ変える」と重なったときは、拍で動かす方を優先します。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="g7"><div class="wrap">
+  <h2><span class="tag b">G-7</span>本番中のライブコーディング：書いたものを、そのまま出力に出す</h2>
+  <p>今のエディタは、出力に出すときに ON AIR を押します。これを、エディタを出力に直接つなぐモード（LIVE CODE）にします。入ると、エディタの枠が赤くなり、オートVJは HOLD になります（勝手に切り替わらないように）。</p>
+  <p>下で試せます。左のコードを書き換えると、上の「試し見」はすぐ変わります。LIVE CODE に入ってから Ctrl+Enter（または SEND）を押すと、下の「出力」にも出ます。書き間違えてエラーになっても、出力は直前の映像のまま止まりません。</p>
+  <div class="ctl">
+    <button id="g7live" aria-pressed="false">● LIVE CODE に入る</button>
+    <button id="g7send" disabled>SEND（Ctrl+Enter）</button>
+    <button id="g7auto" aria-pressed="false" disabled>止まったら自動で送る</button>
+    <button id="g7err">わざとエラー</button>
+  </div>
+  <div class="live" id="g7box">
+    <textarea id="g7src" spellcheck="false" aria-label="GLSL のコード"></textarea>
+    <div class="outs">
+      <div class="frame ar"><canvas id="g7a"></canvas><span class="corner tl">試し見（打つたびに）</span></div>
+      <div class="frame ar"><canvas id="g7b"></canvas><span class="corner tl" id="g7olab">出力（ON AIR 中のシェーダー）</span></div>
+      <div class="stat" id="g7stat">LIVE CODE に入っていません。出力は変わりません。</div>
+    </div>
+  </div>
+  <p class="note">LIVE CODE を抜けるときに、保存するか・捨てるかを聞きます。捨てても、出力は次に切り替わるまで最後に送った映像のままです。送った内容は、保存しなくてもアプリのデータフォルダに書きためておき、落ちても戻せるようにします。</p>
+</div></section>
+
+<section class="band" id="g4"><div class="wrap">
+  <h2><span class="tag">G-4</span>シーンを拍で切り替える：ほぼできている</h2>
+  <p>前回のシーンとタイムラインで、ほとんどできました。オートVJはシーンをフレーズの頭（8 小節の区切り）で選び、タイムラインでは小節を決めて並べられます。残りは、タイムラインを埋める手間を減らす「FILL」だけです。</p>
+  <div class="tlm">
+    <div class="ruler"><span>1</span><span>9</span><span>17</span><span>25</span></div>
+    <div class="lane" id="g4lane"></div>
+  </div>
+  <div class="ctl">
+    <button id="g4fill">FILL：空いている所を 8 小節ごとに A・B 交互で埋める</button>
+    <button id="g4reset">元に戻す</button>
+  </div>
+  <p class="note">FILL は、選んだシーン・シェーダー（2〜4 個）を、決めた長さ（4・8・16 小節）ごとに順番に並べます。空いている所だけ埋め、手で置いた区間はそのままです。</p>
+</div></section>
+
+<section class="band" id="care"><div class="wrap">
+  <h2>気をつけること</h2>
+  <div class="two">
+    <div>
+      <h3>重さ</h3>
+      <p>Buffer を使うシェーダーは、パスの数だけ描くので重くなります。G-1 の AUTO と一緒に入れて、60fps を保てるようにします。SHADERS の一覧に、シェーダーごとの重さ（1 フレームの描画時間）も出します（改善案の S-7）。</p>
+      <h3>音を止めない</h3>
+      <p>どれも描画の中だけの話なので、音の処理には触りません。拍の値は、今の LIVE の拍の表示と同じところから取ります。</p>
+    </div>
+    <div>
+      <h3>他人の作品</h3>
+      <p>Shadertoy の作品は、多くが CC BY-NC-SA（営利で使わない・作者名を残す）です。自分で使う範囲にとどめ、コードの頭に作者と URL を残してください。見本の3本は、この提案のために書き下ろします。</p>
+      <h3>パッケージ</h3>
+      <p>新しいパッケージは要りません。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="decide"><div class="wrap">
+  <h2>決めてほしいこと（おすすめのままでよければ「おすすめで」の一言で進めます）</h2>
+  <div class="decide"><h4>1. 複数のパスのファイルの持ち方（G-2）</h4><ul>
+    <li><span class="rec">おすすめ</span> パスごとに別のファイル（<code>name.bufferA.frag</code>・<code>name.common.frag</code>）。エディタはタブで切り替え。Shadertoy の作品は、タブごとに貼るだけで済む</li>
+    <li>1 つのファイルに <code>// @pass bufferA</code> のような区切りを書いて分ける（ファイルは増えないが、独自の書き方になる）</li></ul></div>
+  <div class="decide"><h4>2. 拍で進む値の、曲のつなぎでの扱い（G-3）</h4><ul>
+    <li><span class="rec">おすすめ</span> 曲ごとに 1 拍目から数える（場面の区切りが曲のフレーズと合う。つなぎの真ん中で値が飛ぶ）</li>
+    <li>再生を始めてからずっと数え続ける（値は飛ばないが、曲のフレーズとはずれる）</li></ul></div>
+  <div class="decide"><h4>3. AUTO で下げる解像度（G-1）</h4><ul>
+    <li><span class="rec">おすすめ</span> 既定で ON、下げ止まりは 0.5×（SETTINGS で 0.35〜1 を選べる）</li>
+    <li>既定で OFF（自分で下げる）</li></ul></div>
+  <div class="decide"><h4>4. LIVE CODE で出力へ送るタイミング（G-7）</h4><ul>
+    <li><span class="rec">おすすめ</span> Ctrl+Enter で送る（打ちかけの変な映像が出ない）。「止まったら自動で送る」も選べる</li>
+    <li>打つのを止めたら毎回送る（今のエディタの試し見と同じ）</li></ul></div>
+  <div class="decide"><h4>5. どこまで作るか</h4><ul>
+    <li><span class="rec">おすすめ</span> 全部（G-1 → G-3 → G-2 → G-5 → G-6 → G-7 → G-4 の FILL の順。約 5 日）</li>
+    <li>★ の 3 つ（G-1・G-2・G-3）だけ先に作り、残りはそのあと決める（約 2 日半）</li></ul></div>
+</div></section>
+</main>
+
+<footer class="band"><div class="wrap"><p class="note">DaruDrop · 改善案 グループ4 · 見本の映像はどれもこのページの中で動く WebGL です（アプリに入れるときと同じ書き方）。</p></div></footer>
+<script>
+{
+/* ---- 見本の音（150 BPM の作りもの）と、拍で進む値（G-3） ---- */
+const BL = 60 / 150;
+const A = { time: 0, beatTime: 0, barTime: 0, beat: 0, bass: 0 };
+const t0 = performance.now();
+function audio(now){
+  const t = (now - t0) / 1000;
+  A.time = t; A.beatTime = t / BL; A.barTime = A.beatTime / 4;
+  const ph = A.beatTime - Math.floor(A.beatTime);
+  A.beat = Math.exp(-ph * 5.5); A.bass = 0.25 + 0.7 * A.beat;
+}
+
+/* ---- WebGL の小道具（アプリと同じく、mainImage の形で書いたコードを包んで動かす） ---- */
+const VS = `#version 300 es
+void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position = vec4(p*2.0-1.0,0,1); }`;
+const HEAD = `#version 300 es
+precision highp float;
+uniform vec3 iResolution; uniform float iTime; uniform sampler2D iChannel0; uniform sampler2D iChannel1;
+uniform float u_time, u_beatTime, u_barTime, u_beatsPerBar, u_beat, u_bass;
+out vec4 o_;
+`;
+const TAIL = `
+void main(){ vec4 c = vec4(0.0, 0.0, 0.0, 1.0); mainImage(c, gl_FragCoord.xy); o_ = vec4(c.rgb, 1.0); }`;
+const wrap = (src, extra = '') => HEAD + extra + '\n#line 1\n' + src + TAIL;
+
+function makeGL(canvas){
+  const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: false });
+  if (!gl) return null;
+  const vs = gl.createShader(gl.VERTEX_SHADER); gl.shaderSource(vs, VS); gl.compileShader(vs);
+  const prog = (fs) => {
+    const s = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(s, fs); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)){ const e = gl.getShaderInfoLog(s); gl.deleteShader(s); return { error: e }; }
+    const p = gl.createProgram(); gl.attachShader(p, vs); gl.attachShader(p, s); gl.linkProgram(p); gl.deleteShader(s);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return { error: gl.getProgramInfoLog(p) };
+    const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++){ const nm = gl.getActiveUniform(p, i).name; u[nm] = gl.getUniformLocation(p, nm); }
+    return { p, u };
+  };
+  const draw = (P, w, h, extra = {}, target = null) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(0, 0, w, h); gl.useProgram(P.p);
+    const set = (k, v) => { const l = P.u[k]; if (!l) return; if (typeof v === 'number') gl.uniform1f(l, v); else if (v.length === 2) gl.uniform2f(l, v[0], v[1]); else gl.uniform3f(l, v[0], v[1], v[2]); };
+    set('iResolution', [w, h, 1]); set('iTime', A.time); set('u_time', A.time); set('u_beatTime', A.beatTime); set('u_barTime', A.barTime);
+    set('u_beatsPerBar', 4); set('u_beat', A.beat); set('u_bass', A.bass);
+    for (const [k, v] of Object.entries(extra)) set(k, v);
+    if (P.u.iChannel0) gl.uniform1i(P.u.iChannel0, 0);
+    if (P.u.iChannel1) gl.uniform1i(P.u.iChannel1, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  return { gl, prog, draw };
+}
+const firstError = (e) => (e || '').split('\n').find((l) => l.trim()) || 'エラー';
+
+/* ---- 見えているときだけ描く ---- */
+const visible = new Map();
+const io = new IntersectionObserver((es) => { for (const e of es) visible.set(e.target, e.isIntersecting); });
+const watch = (el) => { visible.set(el, false); io.observe(el); };
+function sizeOf(canvas, scale){
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  const w = Math.max(16, Math.round(canvas.clientWidth * dpr * scale)), h = Math.max(9, Math.round(canvas.clientHeight * dpr * scale));
+  if (canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+  return [w, h];
+}
+/* 解像度の AUTO（G-1）：2 秒続けて 50fps を下回ったら 1 段下げ、余裕が続いたら 1 段戻す */
+const STEPS = [1, 0.75, 0.5, 0.35];
+function autoScaler(min = 0.35){
+  let i = 0, lowSince = null, okSince = null, fps = 60, last = 0;
+  return {
+    get scale(){ return STEPS[i]; }, get fps(){ return fps; },
+    tick(now){
+      if (last){ const dt = now - last; if (dt < 250) fps = fps * 0.9 + (1000 / dt) * 0.1; }
+      last = now;
+      if (fps < 50){ okSince = null; lowSince ??= now; if (now - lowSince > 2000 && STEPS[i + 1] >= min){ i++; lowSince = null; } }
+      else { lowSince = null; if (fps > 58){ okSince ??= now; if (now - okSince > 8000 && i > 0){ i--; okSince = null; } } else okSince = null; }
+    },
+    reset(){ i = 0; lowSince = okSince = null; },
+  };
+}
+
+/* ---- G-5 の見本：NEON CITY（3 つの場面 × 4 つのカメラ） ---- */
+const CITY = `// NEON CITY：8 小節ごとに場面（SCN）、4 拍ごとにカメラ（CAM）
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+float sdBox(vec3 p, vec3 b){ vec3 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0); }
+float sdTorus(vec3 p, vec2 t){ vec2 q = vec2(length(p.xy) - t.x, p.z); return length(q) - t.y; }
+float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+vec3 pal(float t){ return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }
+float SCN;
+float map(vec3 p){
+  if (SCN < 0.5){            // 輪のトンネル
+    vec3 q = p; float k = floor(q.z / 1.5); q.z = mod(q.z, 1.5) - 0.75;
+    q.xy *= rot(k * 0.4 + u_barTime * 0.2);
+    return min(sdTorus(q, vec2(2.0, 0.05)), sdBox(q, vec3(2.0, 0.03, 0.03)));
+  } else if (SCN < 1.5){     // 箱の街
+    vec2 id = floor(p.xz / 2.0); vec3 q = p; q.xz = mod(q.xz, 2.0) - 1.0;
+    float h = (0.3 + 2.2 * hash(id)) * step(1.0, abs(id.x + 0.5));
+    return min(sdBox(q - vec3(0.0, -1.5 + h * 0.5, 0.0), vec3(0.55, h * 0.5 + 0.001, 0.55)), p.y + 1.5);
+  }
+  vec3 q = p; q.z = mod(q.z, 3.0) - 1.5;  // 折りたたみのフラクタル
+  float s = 1.0;
+  for (int i = 0; i < 4; i++){ q = abs(q) - vec3(0.7, 0.5, 0.4); q.xy *= rot(0.5 + 0.1 * sin(u_barTime)); q.xz *= rot(0.3); q *= 1.6; s *= 1.6; }
+  return sdBox(q, vec3(0.25, 0.25, 0.9)) / s;
+}
+void mainImage(out vec4 c, vec2 f){
+  vec2 uv = (f - 0.5 * iResolution.xy) / iResolution.y;
+  SCN = mod(floor(u_barTime / 8.0), 3.0);
+  float CAM = mod(floor(u_beatTime / 4.0), 4.0);
+  float z = u_time * 3.0;
+  vec3 ro = vec3(0.0, 0.0, z), ta = vec3(0.0, 0.0, z + 3.0);
+  if (CAM == 1.0){ ro.x += 0.8; ta.x -= 0.4; }
+  else if (CAM == 2.0){ ro.y -= 0.9; ta.y += 0.8; }
+  else if (CAM == 3.0){ ro += vec3(-0.9, 0.5, 0.0); ta += vec3(0.6, -0.3, 0.0); }
+  vec3 fw = normalize(ta - ro), rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw)), up = cross(fw, rt);
+  uv *= rot(CAM == 1.0 ? 0.25 : CAM == 3.0 ? -0.2 : 0.0);
+  vec3 rd = normalize(uv.x * rt + uv.y * up + 1.4 * fw);
+  float t = 0.0, glow = 0.0, d = 1.0;
+  for (int i = 0; i < 70; i++){ vec3 p = ro + rd * t; d = map(p); glow += 0.012 / (0.03 + abs(d)); if (d < 0.002 || t > 30.0) break; t += d * 0.8; }
+  vec3 base = pal(SCN * 0.3 + t * 0.02 + u_barTime * 0.01);
+  vec3 col = base * glow * 0.05 * (0.6 + 1.2 * u_beat);
+  if (d < 0.01){
+    vec3 p = ro + rd * t; vec2 e = vec2(0.002, 0.0);
+    vec3 n = normalize(vec3(map(p + e.xyy) - map(p - e.xyy), map(p + e.yxy) - map(p - e.yxy), map(p + e.yyx) - map(p - e.yyx)));
+    col += base * (0.15 + 0.5 * clamp(dot(n, normalize(vec3(0.4, 0.8, -0.5))), 0.0, 1.0)) * exp(-t * 0.08);
+    if (SCN > 0.5 && SCN < 1.5){ vec3 w = fract(p * vec3(4.0, 6.0, 4.0)); col += pal(0.8 + hash(floor(p.xz * 4.0))) * step(0.8, w.y) * step(0.5, hash(floor(p.xy * 6.0) + floor(p.z * 4.0))) * (0.4 + 0.6 * u_bass); }
+  }
+  col = mix(col, vec3(0.02, 0.0, 0.05), 1.0 - exp(-t * 0.06));
+  col += exp(-fract(u_beatTime) * 12.0) * 0.12 * step(3.0, mod(u_beatTime, 4.0));
+  c = vec4(pow(col, vec3(0.4545)), 1.0);
+}`;
+
+const views = [];
+function cityView(canvasId, opts){
+  const canvas = document.getElementById(canvasId); const G = makeGL(canvas); if (!G) return;
+  const P = G.prog(wrap(CITY)); if (P.error){ console.error(P.error); return; }
+  watch(canvas);
+  const v = { canvas, auto: autoScaler(0.35), mode: 'auto',
+    draw(now){ this.auto.tick(now); const s = this.mode === 'auto' ? this.auto.scale : this.mode; const [w, h] = sizeOf(canvas, s); G.draw(P, w, h); opts.info?.(s, w, h, this.auto.fps); } };
+  views.push(v); return v;
+}
+
+/* ヒーロー */
+const hud = document.getElementById('heroHud'), heroScale = document.getElementById('heroScale');
+cityView('hero', { info(s, w, h){
+  heroScale.textContent = `${w}×${h} · ×${s}`;
+  hud.innerHTML = `<span>BEAT <b>${Math.floor(A.beatTime) + 1}</b></span><span>BAR <b>${Math.floor(A.barTime) + 1}</b></span><span>SCN <b>${Math.floor(A.barTime / 8) % 3}</b></span><span>CAM <b>${Math.floor(A.beatTime / 4) % 4}</b></span>`;
+} });
+
+/* G-1 */
+const g1info = document.getElementById('g1info'), g1fps = document.getElementById('g1fps');
+const g1 = cityView('g1c', { info(s, w, h, fps){ g1info.textContent = `${w}×${h} · ×${s}${g1.mode === 'auto' ? ' · AUTO' : ''}`; g1fps.textContent = `${Math.round(fps)} FPS`; } });
+document.getElementById('g1btns').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-s]'); if (!b || !g1) return;
+  g1.mode = b.dataset.s === 'auto' ? 'auto' : Number(b.dataset.s); g1.auto.reset();
+  for (const x of document.querySelectorAll('#g1btns button[data-s]')) x.classList.toggle('on', x === b);
+});
+document.getElementById('g1pix').addEventListener('click', (e) => {
+  const on = document.getElementById('g1frame').classList.toggle('pix'); e.currentTarget.classList.toggle('on', on); e.currentTarget.setAttribute('aria-pressed', String(on));
+});
+
+/* ---- G-3：値の表と小節の帯 ---- */
+const bars = document.getElementById('bars');
+for (let i = 0; i < 32; i++){ const c = document.createElement('i'); if (i % 8 === 0) c.className = 'p'; bars.appendChild(c); }
+const vBeat = document.getElementById('vBeat'), vBar = document.getElementById('vBar'), vScn = document.getElementById('vScn'), vCam = document.getElementById('vCam');
+let lastBar = -1;
+function drawVals(){
+  vBeat.textContent = A.beatTime.toFixed(2); vBar.textContent = A.barTime.toFixed(2);
+  vScn.textContent = Math.floor(A.barTime / 8); vCam.textContent = Math.floor(A.beatTime / 4);
+  const b = Math.floor(A.barTime) % 32;
+  if (b !== lastBar){ bars.children[lastBar]?.classList.remove('now'); bars.children[b].classList.add('now'); lastBar = b; }
+}
+
+/* ---- G-2：Buffer A（自分の前のフレームを読む）→ Image ---- */
+const COMMON = `// Common：全部のパスの頭に付く
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+vec3 pal(float t){ return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }`;
+const BUFA = `// Buffer A：光る粒の軌跡を描きためる
+// iChannel0 = Buffer A（自分の、前のフレーム）
+void mainImage(out vec4 c, vec2 f){
+  vec2 uv = f / iResolution.xy;
+  vec2 p = (f - 0.5 * iResolution.xy) / iResolution.y;
+  // 前のフレームを少し回して少し縮めて読む → 渦になって残る
+  vec2 q = (uv - 0.5) * rot(0.004) * 0.995 + 0.5;
+  vec3 prev = texture(iChannel0, q).rgb * 0.94;
+  vec3 add = vec3(0.0);
+  for (int i = 0; i < 6; i++){
+    float fi = float(i);
+    vec2 o = vec2(cos(iTime * (0.6 + fi * 0.13) + fi * 1.7),
+                  sin(iTime * (0.8 + fi * 0.11) + fi * 2.3)) * (0.25 + 0.15 * u_bass);
+    add += pal(fi / 6.0 + iTime * 0.05) * 0.00006 / (dot(p - o, p - o) + 0.0002) * (0.4 + u_beat);
+  }
+  c = vec4(prev + add, 1.0);
+}`;
+const IMG = `// Image：Buffer A を光らせて仕上げる（画面に出る）
+// iChannel0 = Buffer A
+void mainImage(out vec4 c, vec2 f){
+  vec2 uv = f / iResolution.xy, px = 1.0 / iResolution.xy;
+  vec3 a = texture(iChannel0, uv).rgb;
+  vec3 b = vec3(0.0);                      // 周りをぼかして足す（にじみ）
+  for (int i = -3; i <= 3; i++)
+    for (int j = -3; j <= 3; j++) b += texture(iChannel0, uv + vec2(i, j) * px * 3.0).rgb;
+  vec3 col = a + b / 49.0 * 0.8;
+  col = 1.0 - exp(-col * 1.2);             // 明るすぎる所を丸める
+  col *= 0.92 + 0.08 * sin(f.y * 3.14159); // 走査線
+  c = vec4(col, 1.0);
+}`;
+{
+  const canvas = document.getElementById('g2c'); const G = makeGL(canvas);
+  if (G){
+    const { gl } = G;
+    const half = !!gl.getExtension('EXT_color_buffer_float');
+    const PA = G.prog(wrap(BUFA, COMMON + '\n')), PI = G.prog(wrap(IMG, COMMON + '\n'));
+    const PV = G.prog(wrap(`void mainImage(out vec4 c, vec2 f){ vec3 a = texture(iChannel0, f / iResolution.xy).rgb; c = vec4(a / (1.0 + a), 1.0); }`));
+    if (PA.error) console.error(PA.error); if (PI.error) console.error(PI.error);
+    const black = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, black); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    let fb = null;
+    const makeFb = (w, h) => {
+      if (fb) for (const x of fb.items){ gl.deleteTexture(x.tex); gl.deleteFramebuffer(x.fbo); }
+      const items = [0, 1].map(() => {
+        const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+        if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        return { tex, fbo };
+      });
+      fb = { items, i: 0, w, h };
+    };
+    const state = { tab: 'img', view: 'img', imgIn: 'a', aIn: 'a' };
+    watch(canvas);
+    views.push({ canvas, draw(){
+      const [w, h] = sizeOf(canvas, 0.75);
+      if (!fb || fb.w !== w || fb.h !== h) makeFb(w, h);
+      if (PA.error || PI.error) return;
+      const cur = fb.items[fb.i], nxt = fb.items[1 - fb.i];
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, state.aIn === 'a' ? cur.tex : black);
+      G.draw(PA, w, h, {}, nxt.fbo);
+      fb.i = 1 - fb.i;
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, state.imgIn === 'a' ? nxt.tex : black);
+      G.draw(state.view === 'img' ? PI : PV, w, h);
+    } });
+    const code = document.getElementById('g2code'), lab = document.getElementById('g2lab'), inp = document.getElementById('g2in'), vbtn = document.getElementById('g2view');
+    const sel = (key, label) => `<label for="g2-${key}">iChannel0</label><select id="g2-${key}" data-k="${key}"><option value="a">${label}</option><option value="none">なし（黒）</option></select>`;
+    const showTab = () => {
+      code.textContent = state.tab === 'img' ? IMG : state.tab === 'a' ? BUFA : COMMON;
+      for (const b of document.querySelectorAll('.ptabs [data-p]')){ const on = b.dataset.p === state.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
+      inp.innerHTML = state.tab === 'img' ? sel('imgIn', 'Buffer A') : state.tab === 'a' ? sel('aIn', 'Buffer A（自分・前のフレーム）') + '<span></span><span class="note">「なし」にすると前のフレームが読めず、軌跡が残らなくなります</span>' : '<span class="note" style="grid-column:1/-1">Common には入力はありません。ここに書いた関数は、全部のパスで使えます。</span>';
+      const s = inp.querySelector('select'); if (s){ s.value = state[s.dataset.k]; s.addEventListener('change', () => { state[s.dataset.k] = s.value; }); }
+    };
+    document.querySelector('.ptabs').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b){ state.tab = b.dataset.p; showTab(); } });
+    vbtn.addEventListener('click', () => { state.view = state.view === 'img' ? 'a' : 'img'; vbtn.textContent = `見ている絵：${state.view === 'img' ? 'Image' : 'Buffer A'}`; lab.textContent = state.view === 'img' ? 'Image（仕上げ）' : 'Buffer A（描きためた絵）'; });
+    showTab();
+  }
+}
+
+/* ---- G-6：パラメータを拍で動かす ---- */
+const POLY = `vec3 pal(float t){ return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }
+void mainImage(out vec4 c, vec2 f){
+  vec2 p = (f - 0.5 * iResolution.xy) / iResolution.y;
+  float a = atan(p.y, p.x) + u_barTime * 0.5, r = length(p);
+  float k = 6.2831853 / sides;
+  float d = cos(floor(0.5 + a / k) * k - a) * r;
+  vec3 col = vec3(0.0);
+  for (int i = 0; i < 4; i++){
+    float fi = float(i), rr = 0.12 + fi * 0.09 + 0.03 * u_beat;
+    col += pal(hue + fi * 0.08) * 0.004 / (abs(d - rr) + 0.0005) * (0.6 + 0.4 * u_beat);
+  }
+  c = vec4(1.0 - exp(-col), 1.0);
+}`;
+{
+  const canvas = document.getElementById('g6c'); const G = makeGL(canvas);
+  const seqEl = document.getElementById('g6seq'), info = document.getElementById('g6info');
+  const steps = [3, 4, 5, 6, 3, 8, 4, 12];
+  const st = { every: 1, smooth: false, wave: 'sin', rate: 16 };
+  seqEl.innerHTML = steps.map((v, i) => `<label><span>${i + 1}</span><input type="number" min="3" max="16" value="${v}" data-i="${i}" aria-label="${i + 1} 段目の角の数"></label>`).join('');
+  seqEl.addEventListener('input', (e) => { const i = Number(e.target.dataset.i); const v = Math.round(Number(e.target.value)); if (v >= 3 && v <= 16) steps[i] = v; });
+  for (const b of document.querySelectorAll('#g6 [data-e]')) b.addEventListener('click', () => { st.every = Number(b.dataset.e); for (const x of document.querySelectorAll('#g6 [data-e]')) x.classList.toggle('on', x === b); });
+  for (const b of document.querySelectorAll('#g6 [data-w]')) b.addEventListener('click', () => { st.wave = b.dataset.w; for (const x of document.querySelectorAll('#g6 [data-w]')) x.classList.toggle('on', x === b); });
+  for (const b of document.querySelectorAll('#g6 [data-r]')) b.addEventListener('click', () => { st.rate = Number(b.dataset.r); for (const x of document.querySelectorAll('#g6 [data-r]')) x.classList.toggle('on', x === b); });
+  document.getElementById('g6smooth').addEventListener('click', (e) => { st.smooth = !st.smooth; e.currentTarget.classList.toggle('on', st.smooth); e.currentTarget.setAttribute('aria-pressed', String(st.smooth)); });
+  if (G){
+    const P = G.prog(wrap(POLY, 'uniform float sides, hue;\n')); if (P.error) console.error(P.error);
+    watch(canvas); let lastI = -1;
+    views.push({ canvas, draw(){
+      if (P.error) return;
+      const pos = A.beatTime / st.every, i = Math.floor(pos) % 8, fr = pos - Math.floor(pos);
+      let sides = steps[i];
+      if (st.smooth){ const nx = steps[(i + 1) % 8]; const e = fr < 0.75 ? 0 : (fr - 0.75) / 0.25; sides = sides + (nx - sides) * e * e * (3 - 2 * e); }
+      const ph = A.beatTime / st.rate; const hue = st.wave === 'off' ? 0.6 : st.wave === 'sin' ? 0.5 + 0.5 * Math.sin(ph * 6.2831853) : ph - Math.floor(ph);
+      const [w, h] = sizeOf(canvas, 1); G.draw(P, w, h, { sides, hue });
+      info.textContent = `sides ${sides.toFixed(st.smooth ? 1 : 0)} · hue ${hue.toFixed(2)}`;
+      if (i !== lastI){ seqEl.children[lastI]?.classList.remove('now'); seqEl.children[i].classList.add('now'); lastI = i; }
+    } });
+  }
+}
+
+/* ---- G-7：LIVE CODE ---- */
+const LIVE_SRC = `vec3 pal(float t){ return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }
+
+void mainImage(out vec4 c, vec2 f){
+  vec2 p = (f - 0.5 * iResolution.xy) / iResolution.y;
+  float r = length(p);
+  // 拍に合わせて外へ広がる輪（24.0 や 6.0 を書き換えてみてください）
+  float w = sin(r * 24.0 - u_beatTime * 3.14159) * 0.5 + 0.5;
+  vec3 col = pal(r + u_barTime * 0.1) * pow(w, 6.0) * (0.5 + u_beat);
+  c = vec4(col, 1.0);
+}`;
+{
+  const ta = document.getElementById('g7src'); ta.value = LIVE_SRC;
+  const ca = document.getElementById('g7a'), cb = document.getElementById('g7b');
+  const Ga = makeGL(ca), Gb = makeGL(cb);
+  const stat = document.getElementById('g7stat'), box = document.getElementById('g7box'), olab = document.getElementById('g7olab');
+  const bLive = document.getElementById('g7live'), bSend = document.getElementById('g7send'), bAuto = document.getElementById('g7auto');
+  let live = false, autoSend = false, timer = 0, previewErr = null;
+  let Pa = Ga?.prog(wrap(LIVE_SRC)), Pb = Gb?.prog(wrap(LIVE_SRC));
+  const setStat = (txt, bad = false) => { stat.textContent = txt; stat.classList.toggle('bad', bad); };
+  const send = () => {
+    if (!live || !Gb) return;
+    const P = Gb.prog(wrap(ta.value));
+    if (P.error) setStat(`送れませんでした（出力は直前の映像のまま）：${firstError(P.error)}`, true);
+    else { Pb = P; setStat(`出力に送りました（${new Date().toLocaleTimeString()}）`); }
+  };
+  const compilePreview = () => {
+    if (!Ga) return;
+    const P = Ga.prog(wrap(ta.value));
+    if (P.error){ previewErr = firstError(P.error); if (!live) setStat(`試し見：${previewErr}（映像は直前のまま）`, true); else setStat(`エラー：${previewErr}　出力は直前の映像のまま`, true); return; }
+    previewErr = null; Pa = P;
+    if (live && autoSend) send();
+    else setStat(live ? '試し見を更新しました。Ctrl+Enter で出力に送ります。' : 'LIVE CODE に入っていません。出力は変わりません。');
+  };
+  ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(compilePreview, 300); });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); compilePreview(); if (!autoSend) send(); } });
+  bLive.addEventListener('click', () => {
+    live = !live; box.classList.toggle('on', live); bLive.classList.toggle('on', live); bLive.setAttribute('aria-pressed', String(live));
+    bLive.textContent = live ? '■ LIVE CODE を抜ける' : '● LIVE CODE に入る';
+    bSend.disabled = bAuto.disabled = !live;
+    olab.textContent = live ? '出力（LIVE CODE · オートVJは HOLD）' : '出力（ON AIR 中のシェーダー）';
+    setStat(live ? 'LIVE CODE 中です。Ctrl+Enter（または SEND）で出力に送ります。' : 'LIVE CODE を抜けました。出力は最後に送った映像のままです。');
+  });
+  bSend.addEventListener('click', () => { compilePreview(); if (!autoSend) send(); });
+  bAuto.addEventListener('click', () => { autoSend = !autoSend; bAuto.classList.toggle('on', autoSend); bAuto.setAttribute('aria-pressed', String(autoSend)); });
+  document.getElementById('g7err').addEventListener('click', () => {
+    const lines = ta.value.split('\n'); const at = Math.min(5, lines.length); lines.splice(at, 0, '  float oops = ;'); ta.value = lines.join('\n'); compilePreview();
+  });
+  if (Ga && Gb){
+    watch(ca); watch(cb);
+    views.push({ canvas: ca, draw(){ if (Pa?.p){ const [w, h] = sizeOf(ca, 0.75); Ga.draw(Pa, w, h); } } });
+    views.push({ canvas: cb, draw(){ if (Pb?.p){ const [w, h] = sizeOf(cb, 0.75); Gb.draw(Pb, w, h); } } });
+  }
+}
+
+/* ---- G-4：タイムラインの FILL ---- */
+{
+  const lane = document.getElementById('g4lane');
+  const START = [{ s: 0, len: 8, n: 'INTRO（シーン）', c: 'b' }, { s: 16, len: 4, n: 'DROP（シーン）', c: 'b' }];
+  let segs = START.slice();
+  const draw = () => {
+    const filled = new Array(32).fill(false); for (const g of segs) for (let i = g.s; i < g.s + g.len; i++) filled[i] = true;
+    const out = segs.map((g) => `<div class="seg ${g.c}" style="left:${g.s / 32 * 100}%;width:${g.len / 32 * 100}%">${g.n}</div>`);
+    for (let i = 0; i < 32;){ if (filled[i]){ i++; continue; } let j = i; while (j < 32 && !filled[j]) j++; out.push(`<div class="seg auto" style="left:${i / 32 * 100}%;width:${(j - i) / 32 * 100}%">オートVJ</div>`); i = j; }
+    lane.innerHTML = out.join('');
+  };
+  document.getElementById('g4fill').addEventListener('click', () => {
+    const filled = new Array(32).fill(false); for (const g of segs) for (let i = g.s; i < g.s + g.len; i++) filled[i] = true;
+    let k = 0; const add = [];
+    for (let i = 0; i < 32;){
+      if (filled[i]){ i++; continue; }
+      let j = i; const end = Math.min(32, (Math.floor(i / 8) + 1) * 8); while (j < end && !filled[j]) j++;
+      const ab = k++ % 2 === 0; add.push({ s: i, len: j - i, n: ab ? 'A · NEON CITY' : 'B · BOX TUNNEL', c: 'a' }); i = j;
+    }
+    segs = segs.concat(add).sort((x, y) => x.s - y.s); draw();
+  });
+  document.getElementById('g4reset').addEventListener('click', () => { segs = START.slice(); draw(); });
+  draw();
+}
+
+/* ---- 動かす ---- */
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame(now){
+  audio(now); drawVals();
+  // 見えていないキャンバスは描かない
+  for (const v of views){ if (v.canvas && !visible.get(v.canvas)) continue; v.draw(now); }
+  if (!reduce) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+if (reduce){ const step = () => { frame(performance.now()); setTimeout(step, 250); }; setTimeout(step, 250); }
+}
+</script>
+</body>
+</html>
