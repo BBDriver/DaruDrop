@@ -1,3 +1,6 @@
+import { usePlayer } from '../state/player'
+import { toggleTrackExclude, toggleTrackFixed } from '../state/visual'
+import { describeRule } from '@shared/visualRule'
 import { useEffect, useMemo, useState } from 'react'
 import type { ShaderInfo, ShaderParam } from '@shared/shader'
 import { Frame } from '../components/Frame'
@@ -184,6 +187,8 @@ function ShaderDetail({ shader, energy, candidate }: { shader: ShaderInfo; energ
         </button>
       </div>
 
+      <ThisTrack shaderId={shader.id} />
+
       {error && (
         <section className="detail__block detail__error">
           <span className="label">COMPILE ERROR</span>
@@ -206,6 +211,40 @@ function ShaderDetail({ shader, energy, candidate }: { shader: ShaderInfo; energ
       <EnergyRangeEditor shader={shader} energy={energy} candidate={candidate} />
       <ParamsEditor shader={shader} />
     </div>
+  )
+}
+
+/** 今鳴っている曲で、このシェーダーを固定する・使わない（A-5。曲の指定に書く） */
+function ThisTrack({ shaderId }: { shaderId: string }) {
+  const trackId = usePlayer((s) => s.currentTrackId)
+  const track = useLibrary((s) => (trackId ? s.tracks[trackId] : undefined))
+  const v = track?.visual
+  const fixed = v?.fixed === shaderId
+  const excluded = !!v?.excludeIds?.includes(shaderId)
+  return (
+    <section className="detail__block">
+      <span className="label">THIS TRACK</span>
+      <div className="small ellipsis">{track ? track.title : '鳴っている曲がありません'}</div>
+      <div className="btn-row">
+        <button
+          className={`btn btn--small ${fixed ? 'is-on' : ''}`}
+          disabled={!track}
+          onClick={() => track && toggleTrackFixed(track.id, shaderId)}
+          title="この曲の間は、このシェーダーだけを出す（もう一度で外す）"
+        >
+          この曲で固定
+        </button>
+        <button
+          className={`btn btn--small ${excluded ? 'is-on' : ''}`}
+          disabled={!track}
+          onClick={() => track && toggleTrackExclude(track.id, shaderId)}
+          title="この曲では、オートVJがこのシェーダーを選ばない（もう一度で戻す）"
+        >
+          この曲で使わない
+        </button>
+      </div>
+      {v && <p className="small dim">この曲の指定：{describeRule(v, (id) => useShaders.getState().list.find((s) => s.id === id)?.name ?? id)}（TRACKS の VISUAL で変えられる）</p>}
+    </section>
   )
 }
 

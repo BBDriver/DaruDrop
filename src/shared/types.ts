@@ -1,3 +1,4 @@
+import type { VisualRule } from './visualRule'
 import type { PresetId, TransitionRecord } from './transition'
 
 /** テンポ伸縮のエンジン（未決事項：聞き比べて決める） */
@@ -36,7 +37,10 @@ export interface Track {
   beatOffsetSource: BeatOffsetSource | null
   mixInBar: number | null
   mixOutBar: number | null
+  /** 使っていない（初期の設計の名残）。曲ごとのシェーダーは visual */
   preferredShaders: string[]
+  /** この曲で使うシェーダーの指定（固定・タグで絞る・除外）。無ければプレイリストの指定、それも無ければ全部 */
+  visual?: VisualRule | null
   beatGrid: BeatGridSection[]
   /** 取り込み時の解析が終わった日時（失敗も含む）。null は未解析。終わった曲は再解析しない */
   analyzedAt: string | null
@@ -54,6 +58,8 @@ export interface Playlist {
   shuffle: boolean
   /** このプレイリストで鳴らす BPM（曲 ID → BPM）。曲そのものの BPM は変えない。無ければ元のまま */
   bpmOverrides?: Record<string, number>
+  /** このプレイリストの曲で使うシェーダーの既定（曲に指定があれば曲が優先） */
+  visual?: VisualRule | null
   updatedAt: string
 }
 
@@ -186,6 +192,7 @@ export type TrackPatch = Partial<
     | 'beatGrid'
     | 'analyzedAt'
     | 'analysisError'
+    | 'visual'
   >
 >
 

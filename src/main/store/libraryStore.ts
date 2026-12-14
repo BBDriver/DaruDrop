@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { sanitizeRule } from '@shared/visualRule'
 import {
   DEFAULT_SETTINGS,
   type LibrarySnapshot,
@@ -194,6 +195,8 @@ function sanitizePatch(patch: TrackPatch): TrackPatch {
     const v = strOrNull(patch[k])
     if (v !== undefined) out[k] = v
   }
+  const visual = sanitizeRule(patch.visual)
+  if (visual !== undefined) out.visual = visual
   if (Array.isArray(patch.beatGrid)) {
     const ok = patch.beatGrid.every(
       (s) => s && isNum(s.startMs) && isNum(s.bpm) && s.bpm >= 20 && s.bpm <= 400 && isNum(s.beatsPerBar) && s.beatsPerBar >= 1 && s.beatsPerBar <= 16,

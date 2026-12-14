@@ -26,7 +26,8 @@ export const DEFAULT_AUTO_VJ: AutoVjSettings = {
 /** 静かな区間でパラメータだけ変える間隔（小節） */
 export const QUIET_PARAM_BARS = 8
 
-export type SwitchReason = 'mix' | 'rise' | 'fall' | 'interval' | 'quiet'
+/** rule は、曲の指定（A-5）に合わないシェーダーが出ていたので切り替えた */
+export type SwitchReason = 'mix' | 'rise' | 'fall' | 'interval' | 'quiet' | 'rule'
 
 export interface VjState {
   /** 前に切り替えてからの小節数 */

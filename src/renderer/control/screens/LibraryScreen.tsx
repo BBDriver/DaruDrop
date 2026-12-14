@@ -1,3 +1,5 @@
+import { VisualRuleEditor } from '../components/VisualRuleEditor'
+import { describeRule } from '@shared/visualRule'
 import { MixChip } from '../components/NextMix'
 import { askConfirm } from '../components/ConfirmDialog'
 import { useMemo, useState, useEffect, useRef } from 'react'
@@ -189,6 +191,7 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
   const playingTrack = usePlayer((s) => (s.playlistId === playlist.id ? s.currentTrackId : null))
   const failed = usePlayer((s) => s.failedTrackIds)
   const [name, setName] = useState(playlist.name)
+  const [showVisual, setShowVisual] = useState(false)
   const [editingFor, setEditingFor] = useState(playlist.id)
   if (editingFor !== playlist.id) {
     setEditingFor(playlist.id)
@@ -253,6 +256,13 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
         <button className="btn btn--small" onClick={startRename} title="プレイリストの名前を変える">
           RENAME
         </button>
+        <button
+          className={`btn btn--small ${showVisual ? 'is-on' : ''}`}
+          onClick={() => setShowVisual((v) => !v)}
+          title="このプレイリストの曲でオートVJが使うシェーダーの既定（曲ごとの指定は TRACKS）"
+        >
+          VISUAL{playlist.visual ? ' ●' : ''}
+        </button>
         <span className="mono small dim">
           {playlist.trackIds.length} TRACKS · {formatMs(playlistDurationMs(playlist, tracks))}
         </span>
@@ -282,6 +292,16 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
           </button>
         </div>
       </header>
+
+      {showVisual && (
+        <div className="pl__visual">
+          <VisualRuleEditor
+            rule={playlist.visual}
+            onChange={(r) => useLibrary.getState().setPlaylistVisual(playlist.id, r)}
+            fallbackNote="指定なし：全部のシェーダーから選ぶ。曲ごとの指定（TRACKS の VISUAL）があれば、そちらが優先"
+          />
+        </div>
+      )}
 
       {playlist.trackIds.length === 0 ? (
         <div className="empty">
@@ -379,7 +399,14 @@ function SortableRow({
         ⋮⋮
       </td>
       <td className="col-no mono">{playing ? '▶' : String(index + 1).padStart(2, '0')}</td>
-      <td className="ellipsis">{track?.title ?? '(見つからない曲)'}</td>
+      <td className="ellipsis">
+        {track?.title ?? '(見つからない曲)'}
+        {track?.visual && (
+          <span className="vmark mono small" title={`この曲のシェーダーの指定：${describeRule(track.visual, (id) => id)}`}>
+            {track.visual.fixed ? '▣' : '◧'}
+          </span>
+        )}
+      </td>
       <td className="ellipsis dim">{track?.artist ?? ''}</td>
       <td className="col-num mono col-bpm">
         <BpmCell playlistId={playlistId} trackId={id} track={track} />

@@ -1,3 +1,5 @@
+import { VisualRuleEditor } from '../components/VisualRuleEditor'
+import { setTrackVisual } from '../state/visual'
 // TRACKS：曲ごとの拍グリッド・BPM・キーの確認と手直し（F-05〜F-07, F-23）
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { barAtMs, beatAtMs, explicitSections, msAtBeat, type BeatGrid } from '@shared/beatgrid'
@@ -319,6 +321,14 @@ function TrackEditor({ track }: { track: Track }) {
 
         <Panel label="KEY">
           <KeyInput track={track} />
+        </Panel>
+
+        <Panel label="VISUAL" className="tracked__visual" right={<span className="small dim">この曲でオートVJが使うシェーダー</span>}>
+          <VisualRuleEditor
+            rule={track.visual}
+            onChange={(r) => setTrackVisual(track.id, r)}
+            fallbackNote="指定なし：鳴らしているプレイリストの既定（LIBRARY の VISUAL）、それも無ければ全部のシェーダーから選ぶ"
+          />
         </Panel>
       </div>
     </section>

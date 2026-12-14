@@ -155,6 +155,12 @@ function AutoVjLine() {
       <span>{st.hold ? 'HOLD' : `BAR ${st.barsSince}/${interval}`}</span>
       <span>{st.lastReason ? REASON_LABEL[st.lastReason] : '—'}</span>
       <span>ENERGY {st.energy.toFixed(2)}</span>
+      {st.rule && (
+        <span className="autovj-rule ellipsis" title={st.rule.fallback ? '指定に合うシェーダーが無いので、全部から選んでいます' : undefined}>
+          {st.rule.from === 'track' ? '曲' : 'リスト'}：{st.rule.text}
+          {st.rule.fallback ? '（候補なし：全体から選択）' : ''}
+        </span>
+      )}
     </div>
   )
 }
@@ -377,7 +383,7 @@ function PreviewMarks() {
     <>
       <span className="preview__mark preview__mark--tl">{out}</span>
       <span className="preview__mark preview__mark--tr">{current ?? '—'}</span>
-      <span className="preview__mark preview__mark--bl">{autoVj ? (vj.hold ? 'AUTO VJ · HOLD' : `AUTO VJ · 次の切り替え ≤ ${left} BAR${left === 1 ? '' : 'S'}`) : 'MANUAL'}</span>
+      <span className="preview__mark preview__mark--bl">{autoVj ? (vj.hold ? 'AUTO VJ · HOLD' : vj.rule?.fixed ? 'AUTO VJ · 曲の指定で固定' : `AUTO VJ · 次の切り替え ≤ ${left} BAR${left === 1 ? '' : 'S'}`) : 'MANUAL'}</span>
       {pending && <span className="preview__mark preview__mark--br">NEXT BAR → {pending}</span>}
     </>
   )

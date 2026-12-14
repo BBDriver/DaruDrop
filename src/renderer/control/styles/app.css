@@ -1597,6 +1597,7 @@ input[type='range'] {
 /* LIVE：オートVJの状態 */
 .autovj-line {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
   margin-top: 6px;
@@ -2202,4 +2203,66 @@ input[type='range'] {
 .outbar__cand {
   margin-left: auto;
   white-space: nowrap;
+}
+
+/* 曲・プレイリストのシェーダーの指定（A-5） */
+.vrule {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+}
+.vrule__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.vrule__key {
+  width: 7ch;
+  flex: none;
+}
+.vrule__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.vrule__tag--use {
+  background: var(--ink);
+  color: #fff;
+}
+.vrule__tag--exclude {
+  text-decoration: line-through;
+  color: var(--b-mid);
+  border-color: var(--b-mid);
+}
+.vrule__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: var(--line);
+  padding: 0 0 0 6px;
+  background: var(--panel);
+}
+.vrule__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tracked__visual {
+  grid-column: 1 / -1;
+}
+.pl__visual {
+  border-bottom: var(--line);
+  padding: 8px 12px;
+}
+.vmark {
+  margin-left: 6px;
+  color: var(--b-mid);
+}
+.autovj-rule {
+  flex-basis: 100%;
+  min-width: 0;
 }

@@ -1,3 +1,4 @@
+import { normalizeRule, type VisualRule } from '@shared/visualRule'
 import { create } from 'zustand'
 import {
   DEFAULT_SETTINGS,
@@ -35,6 +36,8 @@ interface LibraryState {
   setPlaylistShuffle(id: string, shuffle: boolean): void
   /** このプレイリストで鳴らす曲の BPM を決める（null で元に戻す） */
   setPlaylistBpm(id: string, trackId: string, bpm: number | null): void
+  /** プレイリストの曲で使うシェーダーの既定（null で消す） */
+  setPlaylistVisual(id: string, rule: VisualRule | null): void
   /** フォルダ選択→取り込み。フォルダごとに、フォルダ名のプレイリストを作る（同じ名前があればそこへ足す） */
   importFolders(): Promise<void>
   /** ドロップされたパスを取り込む。targetPlaylistId があればそこへ追加 */
@@ -204,6 +207,14 @@ export const useLibrary = create<LibraryState>((set, get) => {
 
     setPlaylistBpm(id, trackId, bpm) {
       patchPlaylist(id, (p) => withTargetBpm(p, trackId, bpm))
+    },
+
+    setPlaylistVisual(id, rule) {
+      const r = normalizeRule(rule)
+      patchPlaylist(id, (p) => {
+        const { visual: _old, ...rest } = p
+        return r ? { ...rest, visual: r } : rest
+      })
     },
 
     setPlaylistShuffle(id, shuffle) {

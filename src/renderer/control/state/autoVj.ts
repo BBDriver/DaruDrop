@@ -15,6 +15,9 @@ import type { Settings } from '@shared/types'
 import { useLibrary } from './library'
 import { msUntilNextBar, player } from './player'
 import { paramValues, useShaders } from './shaders'
+import { allowedNow, applyRule, describeRule, type RuleResult } from '@shared/visualRule'
+import type { ShaderInfo } from '@shared/shader'
+import { ruleForTrack, ruleNow } from './visual'
 
 /**
  * オートVJ（F-19）。再生中の拍を見て、小節の最後の拍で「次の小節の頭で切り替えるか」を決め、
@@ -34,9 +37,11 @@ export interface AutoVjStatus {
   nextBar?: number
   /** HOLD 中：シェーダーを切り替えない（つなぎでも）。静かな区間のパラメータの変化は続ける。保存しない */
   hold: boolean
+  /** 今効いている曲の指定（A-5）の説明。無ければ null */
+  rule: { text: string; from: 'track' | 'playlist'; fallback: boolean; fixed: boolean } | null
 }
 
-export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0, hold: false }))
+export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0, hold: false, rule: null }))
 
 /** HOLD（H）：今のシェーダーのまま、オートVJに切り替えさせない */
 export function toggleHold(): void {
@@ -49,6 +54,7 @@ export const REASON_LABEL: Record<NonNullable<AutoVjStatus['lastReason']>, strin
   fall: 'ブレイク',
   interval: '間隔',
   quiet: '静かな区間',
+  rule: '曲の指定',
   param: '色・速さだけ',
   manual: '手動',
 }
@@ -63,10 +69,29 @@ export function autoVjSettings(s: Settings): AutoVjSettings {
   }
 }
 
-/** 今の盛り上がりで、オートVJが次に選ぶ候補（ブレイクでの calm 優先は入れない） */
+/** 曲の指定で絞ったシェーダーの一覧 */
+function ruledList(trackId: string | null): RuleResult<ShaderInfo> & { from: 'track' | 'playlist' | null } {
+  const sh = useShaders.getState()
+  const broken = new Set(Object.keys(sh.errors))
+  const { rule, from } = trackId === undefined ? ruleNow() : ruleForTrack(trackId)
+  return { ...applyRule(sh.list, rule, (s) => !s.excluded && !broken.has(s.id), broken), from }
+}
+
+/** 今効いている曲の指定の説明を、LIVE に出す値にする */
+function ruleStatus(trackId: string | null): AutoVjStatus['rule'] {
+  const { rule, from } = ruleForTrack(trackId)
+  if (!rule || !from) return null
+  const sh = useShaders.getState()
+  const r = ruledList(trackId)
+  return { text: describeRule(rule, (id) => sh.list.find((s) => s.id === id)?.name ?? id), from, fallback: r.fallback, fixed: !!r.fixed }
+}
+
+/** 今の盛り上がりで、オートVJが次に選ぶ候補（ブレイクでの calm 優先は入れない。曲の指定は入れる） */
 export function currentCandidates(energy: number): string[] {
   const sh = useShaders.getState()
-  return shaderCandidates(sh.list, {
+  const r = ruledList(ruleNow().trackId)
+  if (r.fixed) return [r.fixed]
+  return shaderCandidates(r.list, {
     energy,
     recent: vj.recent.length ? vj.recent : sh.currentId ? [sh.currentId] : [],
     avoidRecent: useLibrary.getState().settings.autoVjAvoidRecent,
@@ -156,13 +181,22 @@ function decide(): void {
   const b = player.getBeat()
   const d = onBar(vj, { barEnergy, energy, mixStarted, nextBar: b ? b.bar + 1 : undefined }, autoVjSettings(settings))
   vj = d.state
-  useAutoVj.setState({ barsSince: vj.barsSince, energy, nextBar: b ? b.bar + 1 : undefined })
+  // 曲の指定：つなぎが始まるなら入る曲の、それ以外は今聞こえている曲の
+  const target = mixStarted && m ? m.toId : (b?.trackId ?? null)
+  const ruled = ruledList(target)
+  useAutoVj.setState({ barsSince: vj.barsSince, energy, nextBar: b ? b.bar + 1 : undefined, rule: ruleStatus(target) })
+  const hold = useAutoVj.getState().hold
+  let reason = d.switchReason
+  // 指定に合わないシェーダーが出ていたら、区切りを待たずに次の小節の頭で切り替える
+  if (!reason && !hold && !allowedNow(useShaders.getState().currentId, ruled)) reason = 'rule'
+  // 固定のシェーダーがもう出ているなら切り替えない
+  if (reason && ruled.fixed && ruled.fixed === useShaders.getState().currentId) reason = null
 
-  if (d.switchReason && useAutoVj.getState().hold) {
+  if (reason && hold) {
     // HOLD 中は切り替えない（数え直しはする）
-  } else if (d.switchReason) {
+  } else if (reason) {
     const sh = useShaders.getState()
-    const id = pickShader(sh.list, {
+    const id = ruled.fixed ?? pickShader(ruled.list, {
       energy,
       recent: vj.recent.length ? vj.recent : sh.currentId ? [sh.currentId] : [],
       avoidRecent: settings.autoVjAvoidRecent,
@@ -172,8 +206,8 @@ function decide(): void {
     })
     if (!id) return
     const secPerBar = (60 / Math.max(1, player.getBeat()?.bpm ?? 120)) * Math.max(1, player.getBeat()?.beatsPerBar ?? 4)
-    const fadeSec = fadeBarsFor(d.switchReason, mixStarted ? (m?.preset ?? null) : null) * secPerBar
-    const reason = d.switchReason
+    const fadeSec = fadeBarsFor(reason, mixStarted ? (m?.preset ?? null) : null) * secPerBar
+    if (reason === 'rule') vj = { ...vj, barsSince: 0, barsSinceParam: 0 }
     vj = { ...vj, recent: [id, ...vj.recent.filter((x) => x !== id)].slice(0, 8) }
     at(ms, () => {
       selfSwitchId = id
