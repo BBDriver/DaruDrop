@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addUniformDecl, isValidUniformName, parseStamp, sanitizeParams, toShaderName, versionStamp } from '../src/shared/shaderEdit'
+import { parseFormattedErrors, addUniformDecl, isValidUniformName, parseStamp, sanitizeParams, toShaderName, versionStamp } from '../src/shared/shaderEdit'
 
 describe('shaderEdit（GLSL エディタ）', () => {
   it('版の時刻は文字列にして戻せる', () => {
@@ -43,5 +43,11 @@ describe('shaderEdit（GLSL エディタ）', () => {
       { name: 'b', type: 'bool', default: true },
     ])
     expect(sanitizeParams('x')).toBeNull()
+  })
+  it('エラーの文字を行とメッセージに分け直す', () => {
+    expect(parseFormattedErrors("L3: 'x' : syntax error\nリンクに失敗")).toEqual([
+      { line: 3, message: "'x' : syntax error" },
+      { line: null, message: 'リンクに失敗' },
+    ])
   })
 })

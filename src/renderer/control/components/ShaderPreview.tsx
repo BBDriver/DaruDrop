@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { makeUniforms, ShaderRenderer, type CompileResult } from '../../gfx/ShaderRenderer'
+import { makeUniforms, ShaderRenderer, type CompileResult, type ParamValues } from '../../gfx/ShaderRenderer'
 import { beatAt, wallMs } from '@shared/beatClock'
 import { useLibrary } from '../state/library'
 import { currentBeatClock, DISPLAY_LEAD_SEC, player } from '../state/player'
@@ -12,12 +12,18 @@ import { paramValues, useShaders } from '../state/shaders'
  * canvas はマウントのたびに作り直す。片付けで WebGL のコンテキストを捨てる（loseContext）ので、
  * 同じ canvas を使い回すと、開発時の StrictMode の再マウントで死んだコンテキストを掴んでしまう。
  */
+/** いま描いている時間（エディタの CLOCK に出す） */
+export let shownTime = 0
+
 export function ShaderPreview({
   scale = 0.5,
   shaderId,
   source,
   onCompile,
   onRenderer,
+  params,
+  timeScale,
+  resetKey,
 }: {
   scale?: number
   /** 試し見（S-1）：出力中のものではなく、このシェーダーを描く */
@@ -28,13 +34,19 @@ export function ShaderPreview({
   onCompile?: (r: CompileResult) => void
   /** エディタ：描画の部品を受け取る（前のフレームを黒に戻すなど） */
   onRenderer?: (r: ShaderRenderer | null) => void
+  /** エディタ：保存前のパラメータの値 */
+  params?: ParamValues
+  /** エディタ：時間の進む速さ（0 で止める）。無ければオートVJの速さ */
+  timeScale?: number
+  /** エディタ：変わったら時間を 0 に戻す */
+  resetKey?: number
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   // 描画の部品は作り直さず、見せるものだけ差し替える
-  const want = useRef({ shaderId, source, onCompile })
-  want.current = { shaderId, source, onCompile }
+  const want = useRef({ shaderId, source, onCompile, params, timeScale, resetKey })
+  want.current = { shaderId, source, onCompile, params, timeScale, resetKey }
   const applyRef = useRef<(() => void) | null>(null)
-  useEffect(() => applyRef.current?.(), [shaderId, source])
+  useEffect(() => applyRef.current?.(), [shaderId, source, params])
 
   useEffect(() => {
     const host = hostRef.current!
@@ -60,7 +72,7 @@ export function ShaderPreview({
       const src = w.source ?? s!.source
       // 試し見とエディタはフェードしない。出力のプレビューは出力と同じくフェードする（最初の1回はしない）
       const fade = w.shaderId === undefined && shownId && shownId !== id ? fadeSec : 0
-      const r = renderer.setShader(id ?? 'edit', src, fade, paramValues(id ?? ''))
+      const r = renderer.setShader(id ?? 'edit', src, fade, w.params ?? paramValues(id ?? ''))
       w.onCompile?.(r)
       shownId = id
     }
@@ -72,6 +84,7 @@ export function ShaderPreview({
       if (st.settings.shaderParams !== prev.settings.shaderParams) apply()
     })
     let time = 0
+    let lastReset = want.current.resetKey
     let hue = 0
     let last = performance.now()
     let raf = 0
@@ -82,7 +95,13 @@ export function ShaderPreview({
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
       last = now
       const look = useShaders.getState().look
-      time += dt * look.speed
+      const w = want.current
+      if (w.resetKey !== undefined && w.resetKey !== lastReset) {
+        lastReset = w.resetKey
+        time = 0
+      }
+      time += dt * (w.timeScale ?? look.speed)
+      shownTime = time
       let d = look.hue - hue
       d -= Math.round(d)
       hue += d * (1 - Math.exp(-dt / 0.7))

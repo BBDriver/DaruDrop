@@ -54,7 +54,8 @@ tests/          単体テスト
 ## シェーダーの書き方
 
 シェーダーフォルダ（既定は `%APPDATA%\darudrop\shaders`、SETTINGS で変更可）に `.frag` / `.glsl` を置くと一覧に出る。
-保存するとすぐ映像に反映される（ホットリロード）。コンパイルエラーのときは直前のシェーダーを出し続け、SHADERS にエラーの行を表示する。
+保存するとすぐ映像に反映される（ホットリロード）。
+アプリの中で書くこともできる：SHADERS の詳細の EDIT（今のシェーダーを直す）か、上の ＋ NEW（新しく書く）で GLSL エディタが開く。今の音で動く映像の上にコードを重ねて書け、打つのを止めると 0.3 秒で反映される。保存（Ctrl+S）の前の版は `%APPDATA%\darudrop\shader-history\` に残る（右の VERSIONS から読み込める）。コンパイルエラーのときは直前のシェーダーを出し続け、SHADERS にエラーの行を表示する。
 
 使える値（宣言は自動で付く。行番号はファイルの行のまま）：
 
@@ -72,6 +73,8 @@ tests/          単体テスト
 | `u_timeDelta` | 前のフレームからの時間（秒） |
 | `u_frame` | 描いたフレームの数（int） |
 | `u_date` | 今の日時（年, 月（0〜11）, 日, 0時からの秒） |
+| `u_spectrum` | 512×2 の絵（sampler2D）。`texture(u_spectrum, vec2(x, 0.25)).r` がスペクトラム（x：0＝20Hz〜1＝16kHz、対数）、`vec2(x, 0.75)` が波形（0.5 が無音） |
+| `u_prev` | 前のフレームの絵（sampler2D）。`texture(u_prev, gl_FragCoord.xy / u_resolution)` で読む。書いたシェーダーだけ前のフレームを残す（残像・にじみ） |
 
 拍の値は出力デバイスの遅延を差し引いた「耳に届いている拍」に合わせてある。ずれて見えるときは SETTINGS › AUDIO の A/V OFFSET で合わせる。
 
@@ -87,7 +90,7 @@ void main() {
 
 ```glsl
 // 2) Shadertoy 形式：mainImage と iTime / iResolution / iTimeDelta / iFrame / iDate が使える
-//    （iMouse はいつも 0、iSampleRate は 48000。iChannel0〜3 はまだ使えない）
+//    （iMouse はいつも 0、iSampleRate は 48000。iChannel0 は u_spectrum、iChannel1 は u_prev）
 void mainImage(out vec4 c, in vec2 p) {
   c = vec4(p / iResolution.xy, 0.5 + 0.5 * sin(iTime), 1.0);
 }

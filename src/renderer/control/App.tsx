@@ -17,6 +17,7 @@ import { startAutoVj, toggleAutoVj, toggleHold } from './state/autoVj'
 import { useShaders } from './state/shaders'
 import { useUi } from './state/ui'
 import { TransitionScreen } from './screens/TransitionScreen'
+import { ShaderEditScreen } from './screens/ShaderEditScreen'
 
 export function App() {
   const loaded = useLibrary((s) => s.loaded)
@@ -104,6 +105,8 @@ export function App() {
           <TracksScreen />
         ) : screen === 'TRANSITION' ? (
           <TransitionScreen />
+        ) : screen === 'EDITOR' ? (
+          <ShaderEditScreen />
         ) : screen === 'SHADERS' ? (
           <ShadersScreen />
         ) : screen === 'SETTINGS' ? (

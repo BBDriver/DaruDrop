@@ -6,10 +6,10 @@ import { useTransitionEdit } from '../state/transitionEdit'
 import { useAnalysis } from '../state/analysis'
 import { useShaders } from '../state/shaders'
 
-export const SCREENS = ['LIVE', 'LIBRARY', 'TRACKS', 'TRANSITION', 'SHADERS', 'SETTINGS'] as const
+export const SCREENS = ['LIVE', 'LIBRARY', 'TRACKS', 'TRANSITION', 'SHADERS', 'SETTINGS', 'EDITOR'] as const
 export type Screen = (typeof SCREENS)[number]
 /** 上のタブに出す画面。TRANSITION はプレイリストの曲と曲のあいだ（LIVE の EDIT）から開く */
-export const NAV_SCREENS = SCREENS.filter((s) => s !== 'TRANSITION')
+export const NAV_SCREENS = SCREENS.filter((s) => s !== 'TRANSITION' && s !== 'EDITOR')
 
 /** 左に枠囲みのロゴ、中央に仕様書風の3行、右に画面リンク */
 export function Header({ screen, onScreen }: { screen: Screen; onScreen: (s: Screen) => void }) {
@@ -50,7 +50,7 @@ export function Header({ screen, onScreen }: { screen: Screen; onScreen: (s: Scr
         {NAV_SCREENS.map((s) => (
           <button
             key={s}
-            className={`navlink ${s === screen || (screen === 'TRANSITION' && s === transitionHome) ? 'is-on' : ''}`}
+            className={`navlink ${s === screen || (screen === 'TRANSITION' && s === transitionHome) || (screen === 'EDITOR' && s === 'SHADERS') ? 'is-on' : ''}`}
             onClick={() => onScreen(s)}
           >
             {s}

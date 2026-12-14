@@ -1,3 +1,4 @@
+import { openShaderEditor } from '../state/shaderEdit'
 import { ShaderPreview } from '../components/ShaderPreview'
 import { usePlayer } from '../state/player'
 import { toggleTrackExclude, toggleTrackFixed } from '../state/visual'
@@ -54,6 +55,9 @@ export function ShadersScreen() {
             {folder}
           </span>
           <span className={`tag ${hotReload ? '' : 'tag--off'}`}>HOT RELOAD {hotReload ? 'ON' : 'OFF'}</span>
+          <button className="btn btn--small" onClick={() => openShaderEditor(null)} title="新しいシェーダーをエディタで書く">
+            ＋ NEW
+          </button>
           <button className="btn btn--small" onClick={() => void window.daru.shaders.openFolder()}>
             OPEN FOLDER
           </button>
@@ -175,7 +179,10 @@ function ShaderDetail({ shader, energy, candidate }: { shader: ShaderInfo; energ
         <button className={`btn ${onAir ? 'is-on' : ''}`} onClick={() => useShaders.getState().select(shader.id)}>
           {onAir ? 'ON AIR' : 'OUTPUT NOW'}
         </button>
-        <button className="btn" onClick={() => void window.daru.shaders.openFile(shader.id)}>
+        <button className="btn btn--ink" onClick={() => openShaderEditor(shader.id)} title="アプリの中のエディタで、今の音で動かしながら直す">
+          EDIT
+        </button>
+        <button className="btn" onClick={() => void window.daru.shaders.openFile(shader.id)} title="既定のエディタで開く">
           OPEN
         </button>
         <button

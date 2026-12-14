@@ -85,3 +85,14 @@ export function sanitizeParams(v: unknown): ShaderParam[] | null {
   }
   return out
 }
+
+/** 描画の部品が返すエラーの文字（"L12: 'x' : undeclared identifier"）を、行とメッセージに分け直す */
+export function parseFormattedErrors(text: string): { line: number | null; message: string }[] {
+  return text
+    .split(/\r?\n/)
+    .filter((l) => l.trim())
+    .map((l) => {
+      const m = /^L(\d+):\s*(.*)$/.exec(l.trim())
+      return m ? { line: Number(m[1]), message: m[2] } : { line: null, message: l.trim() }
+    })
+}
