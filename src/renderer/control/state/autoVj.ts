@@ -30,6 +30,8 @@ export interface AutoVjStatus {
   energy: number
   /** 切り替えた回数（このセッション） */
   switches: number
+  /** 最後の判定で見た次の小節の番号（曲の1拍目が 0） */
+  nextBar?: number
 }
 
 export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0 }))
@@ -144,9 +146,10 @@ function decide(): void {
       mixStarted = true
     }
   }
-  const d = onBar(vj, { barEnergy, energy, mixStarted }, autoVjSettings(settings))
+  const b = player.getBeat()
+  const d = onBar(vj, { barEnergy, energy, mixStarted, nextBar: b ? b.bar + 1 : undefined }, autoVjSettings(settings))
   vj = d.state
-  useAutoVj.setState({ barsSince: vj.barsSince, energy })
+  useAutoVj.setState({ barsSince: vj.barsSince, energy, nextBar: b ? b.bar + 1 : undefined })
 
   if (d.switchReason) {
     const sh = useShaders.getState()

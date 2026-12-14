@@ -10,6 +10,7 @@ import { Frame, Panel } from '../components/Frame'
 import { ShaderPreview } from '../components/ShaderPreview'
 import { useShaders } from '../state/shaders'
 import { REASON_LABEL, toggleAutoVj, useAutoVj, useVjCandidates } from '../state/autoVj'
+import { barsUntilInterval } from '@shared/autoVj'
 import { DECK_COLORS, Waveform } from '../components/Waveform'
 import { useLibrary } from '../state/library'
 import { player, toggleShuffle, usePlayer } from '../state/player'
@@ -355,7 +356,7 @@ function PreviewMarks() {
   const interval = useLibrary((s) => s.settings.autoVjIntervalBars)
   const vj = useAutoVj()
   const out = output.open ? `OUTPUT → ${output.fullscreen ? 'FULLSCREEN' : 'WINDOW'}${stats ? ` · ${stats.width}×${stats.height}` : ''}` : 'OUTPUT CLOSED'
-  const left = Math.max(0, interval - vj.barsSince)
+  const left = barsUntilInterval(vj.barsSince, interval, vj.nextBar)
   return (
     <>
       <span className="preview__mark preview__mark--tl">{out}</span>

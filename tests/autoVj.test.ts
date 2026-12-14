@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_AUTO_VJ, fadeBarsFor, initialVjState, onBar, pickShader, rotateHue, shaderCandidates, shiftParams, type VjState } from '../src/shared/autoVj'
+import { DEFAULT_AUTO_VJ, fadeBarsFor, initialVjState, barsUntilInterval, isPhraseHead, onBar, pickShader, rotateHue, shaderCandidates, shiftParams, type VjState } from '../src/shared/autoVj'
 
 const S = DEFAULT_AUTO_VJ
 const shaders = [
@@ -76,6 +76,52 @@ describe('pickShader', () => {
   it('除外・コンパイルエラーは選ばない', () => {
     const list = shaders.map((s) => ({ ...s, excluded: s.id !== 'dots' && s.id !== 'bars' }))
     expect(pickShader(list, { energy: 0.6, recent: ['dots'], avoidRecent: 3, preferCalm: false, broken: new Set(['bars']), rnd: seeded() })).toBe('dots')
+  })
+})
+
+describe('フレーズの頭で切り替える（A-2）', () => {
+  const run = (start: VjState, bars: number, firstNextBar: number, energy = 0.6, barEnergy = 0.6) => {
+    let st = start
+    const hits: { bar: number; reason: string }[] = []
+    for (let i = 0; i < bars; i++) {
+      const d = onBar(st, { barEnergy, energy, mixStarted: false, nextBar: firstNextBar + i }, DEFAULT_AUTO_VJ)
+      st = d.state
+      if (d.switchReason) hits.push({ bar: firstNextBar + i, reason: d.switchReason })
+    }
+    return hits
+  }
+  it('間隔での切り替えは、8の倍数の小節の頭だけ', () => {
+    // 3小節目から数え始める（切り替えてから16小節たつのは19小節目の頭 → 次の8の倍数は24）
+    const hits = run(initialVjState('a'), 60, 3)
+    expect(hits.length).toBeGreaterThan(0)
+    for (const h of hits) expect(h.bar % 8).toBe(0)
+    expect(hits[0].bar).toBe(24)
+  })
+  it('静かな区間の切り替えも8の倍数の小節の頭', () => {
+    const hits = run(initialVjState('a'), 80, 5, 0.1, 0.1).filter((h) => h.reason === 'quiet')
+    expect(hits.length).toBeGreaterThan(0)
+    for (const h of hits) expect(h.bar % 8).toBe(0)
+  })
+  it('つなぎは区切りを待たずにすぐ切り替える', () => {
+    const d = onBar(initialVjState('a'), { barEnergy: 0.5, energy: 0.5, mixStarted: true, nextBar: 13 }, DEFAULT_AUTO_VJ)
+    expect(d.switchReason).toBe('mix')
+  })
+  it('盛り上がりは区切りを待たずにすぐ切り替える', () => {
+    let st: VjState = { ...initialVjState('a'), barsSince: 6, barEnergies: [0.3, 0.3, 0.3, 0.3, 0.3, 0.3] }
+    const d = onBar(st, { barEnergy: 0.6, energy: 0.5, mixStarted: false, nextBar: 17 }, DEFAULT_AUTO_VJ)
+    expect(d.switchReason).toBe('rise')
+    st = d.state
+  })
+  it('小節番号が負（1拍目より前）でも区切りを判定できる', () => {
+    expect(isPhraseHead(-8)).toBe(true)
+    expect(isPhraseHead(-3)).toBe(false)
+    expect(isPhraseHead(undefined)).toBe(true)
+  })
+  it('次の切り替えまでの表示', () => {
+    // 16小節の設定、切り替えてから10小節、次の小節は13 → 6回後にはまだ19なので、24 になる11回後
+    expect(barsUntilInterval(10, 16, 13)).toBe(11)
+    expect(barsUntilInterval(16, 16, 15)).toBe(1)
+    expect(barsUntilInterval(10, 16, undefined)).toBe(6)
   })
 })
 

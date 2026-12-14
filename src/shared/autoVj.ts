@@ -53,6 +53,32 @@ export interface BarInput {
   energy: number
   /** この小節の間に次の曲へのつなぎが始まった */
   mixStarted: boolean
+  /**
+   * 次の小節（切り替えるならその頭）の、曲の中での小節番号（最初の1拍目が 0）。
+   * 渡すと、間隔・静かな区間での切り替えをフレーズの頭（PHRASE_BARS の倍数）にそろえる
+   */
+  nextBar?: number
+}
+
+/** 間隔・静かな区間での切り替えをそろえる区切り（小節）。曲の1拍目から数える */
+export const PHRASE_BARS = 8
+
+/**
+ * 間隔での切り替えまで、あと何回の小節の判定か（表示用）。
+ * barsSince は今の判定のあとの値、nextBar は今の判定で見た次の小節の番号
+ */
+export function barsUntilInterval(barsSince: number, intervalBars: number, nextBar: number | undefined): number {
+  let j = Math.max(0, intervalBars - barsSince)
+  if (nextBar === undefined) return j
+  if (j === 0) j = 1
+  while (!isPhraseHead(nextBar + j) && j < intervalBars + PHRASE_BARS) j++
+  return j
+}
+
+/** n 小節目がフレーズの頭か（nextBar が無ければいつも true） */
+export function isPhraseHead(nextBar: number | undefined, unit = PHRASE_BARS): boolean {
+  if (nextBar === undefined) return true
+  return ((Math.round(nextBar) % unit) + unit) % unit === 0
 }
 
 export interface BarDecision {
@@ -91,13 +117,15 @@ export function onBar(prev: VjState, x: BarInput, s: AutoVjSettings): BarDecisio
     if (x.barEnergy >= avg8 * (1 + s.changeRatio) && state.barsSince >= 4) return done('rise')
     if (x.barEnergy <= avg8 * (1 - s.changeRatio) && state.barsSince >= 8) return done('fall', true)
   }
+  // 間隔・静かな区間での切り替えは、フレーズの頭まで待つ（盛り上がり・落ち込みとつなぎはすぐ）
+  const head = isPhraseHead(x.nextBar)
   // 静かな区間：切り替えを延ばし、パラメータだけ変える
   if (x.energy < s.quietEnergy) {
-    if (state.barsSince >= s.quietMaxBars) return done('quiet', true)
+    if (state.barsSince >= s.quietMaxBars && head) return done('quiet', true)
     if (state.barsSinceParam >= QUIET_PARAM_BARS) return done(null, false, true)
     return done(null)
   }
-  if (state.barsSince >= s.intervalBars) return done('interval')
+  if (state.barsSince >= s.intervalBars && head) return done('interval')
   return done(null)
 }
 
