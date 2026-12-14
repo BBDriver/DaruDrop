@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaruDrop グループ3の提案</title>
+<meta name="claude:search" content="DaruDrop に、シェーダーの上へ画像と文字を重ね、全体に仕上げの効果をかける仕組み（レイヤー）を足す提案書。LAYERS 画面のモックが実際に動き、レイヤーの表示・重ね方・音での動き・FX パッドを試せる。白地に黒線と等幅フォントの、アプリと同じ見た目。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+JP:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121314);--ink:light-dark(#111,#eee);--ink2:light-dark(#555,#aaa);--line:light-dark(#111,#ddd);--soft:light-dark(#f4f4f2,#1c1d1f);--a:#3160dc;--b:#e2562b;--hl:light-dark(#fff3a8,#5a4d00);--err:#d8261c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "IBM Plex Sans JP","Hiragino Sans","Yu Gothic UI",sans-serif;overflow-x:clip}
+.mono,code,pre,button,select,textarea,input,.label{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:600 clamp(30px,4.4vw,48px)/1.1 "IBM Plex Sans JP",sans-serif;margin:0 0 14px}
+h2{font-size:clamp(22px,2.6vw,30px);line-height:1.25;margin:0 0 6px}
+h3{font-size:17px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.label{font-size:13px;letter-spacing:0;color:var(--ink2)}
+.tag{display:inline-block;font:600 13px "IBM Plex Mono",monospace;border:1.5px solid var(--line);padding:0 8px;margin-right:8px;vertical-align:3px}
+.tag.a{background:var(--a);border-color:var(--a);color:#fff}.tag.b{background:var(--b);border-color:var(--b);color:#fff}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-block:1.5px solid var(--line);background:var(--bg)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+nav a{flex:none;color:var(--ink);text-decoration:none;border:1.5px solid var(--line);padding:6px 12px;font:14px "IBM Plex Mono",monospace}
+nav a:hover,nav a:focus-visible{background:var(--ink);color:var(--bg)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(18px,3vw,40px);align-items:center}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+.frame{position:relative;border:1.5px solid var(--line);background:#000}
+.frame::before,.frame::after{content:"";position:absolute;width:14px;height:14px;border:2px solid var(--line);pointer-events:none}
+.frame::before{left:-6px;top:-6px;border-right:0;border-bottom:0}.frame::after{right:-6px;bottom:-6px;border-left:0;border-top:0}
+canvas{display:block;width:100%;height:100%}
+.ar{aspect-ratio:16/9}
+.corner{position:absolute;font:13px "IBM Plex Mono",monospace;color:#fff;opacity:.8;padding:6px 10px;pointer-events:none;text-shadow:0 0 4px #000}
+.tl{left:0;top:0}.tr{right:0;top:0}.bl{left:0;bottom:0}.br{right:0;bottom:0}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1.5px solid var(--line);margin-top:18px}
+.steps div{padding:10px 12px;border-left:1.5px solid var(--line)}.steps div:first-child{border-left:0}
+.steps b{display:block;font:600 15px "IBM Plex Mono",monospace}.steps span{font-size:14px;color:var(--ink2)}
+@media(max-width:620px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.steps div:nth-child(3){border-left:0}.steps div:nth-child(n+3){border-top:1.5px solid var(--line)}}
+section.band{border-top:1.5px solid var(--line)}
+section.band:nth-of-type(even){background:var(--soft)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);margin-top:16px}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+.ba{display:grid;grid-template-columns:5em minmax(0,1fr);gap:4px 12px;margin:10px 0 14px}
+.ba dt{font:600 14px "IBM Plex Mono",monospace;padding-top:2px}.ba dd{margin:0}
+.ba dt.now{color:var(--ink2)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+button,.btn{font-size:14px;min-height:44px;padding:0 14px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.on{background:var(--ink);color:var(--bg)}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+.strip{height:44px;border:1.5px solid var(--line);margin-top:10px;background:#000}
+.decide{border:1.5px solid var(--line);background:var(--bg);margin-top:16px}
+.decide h4{margin:0;padding:8px 12px;border-bottom:1.5px solid var(--line);font:600 14px "IBM Plex Mono",monospace;background:var(--hl);color:var(--ink)}
+.decide ul{margin:0;padding:10px 12px 10px 30px}.decide li{margin:4px 0}
+.rec{font:600 13px "IBM Plex Mono",monospace;color:var(--a);white-space:nowrap}
+pre{background:var(--soft);border:1.5px solid var(--line);padding:10px 12px;font-size:13px;line-height:1.55;margin:8px 0 0}
+section.band:nth-of-type(even) pre{background:var(--bg)}
+/* SHADERS 画面のモック */
+.app{border:1.5px solid var(--line);background:var(--bg);margin-top:16px}
+.appbar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1.5px solid var(--line);font:13px "IBM Plex Mono",monospace}
+.appbar .out{color:var(--ink2)}
+.shaders{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+@media(max-width:820px){.shaders{grid-template-columns:minmax(0,1fr)}}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;padding:12px;align-content:start;border-right:1.5px solid var(--line)}
+@media(max-width:820px){.cards{border-right:0;border-bottom:1.5px solid var(--line)}}
+.card{border:1.5px solid var(--line);padding:0;text-align:left;min-height:0;background:var(--bg)}
+.card i{display:block;aspect-ratio:16/9;border-bottom:1.5px solid var(--line)}
+.card span{display:flex;justify-content:space-between;gap:6px;padding:4px 8px;font-size:13px}
+.card.sel{outline:3px solid var(--hl);outline-offset:-1px;background:var(--hl)}
+.card em{font-style:normal;font-size:12px;border:1px solid currentColor;padding:0 4px}
+.detail{padding:12px;display:grid;gap:10px;align-content:start}
+.row{display:grid;grid-template-columns:7em minmax(0,1fr) 3.5em;gap:8px;align-items:center;font:13px "IBM Plex Mono",monospace}
+input[type=range]{width:100%;accent-color:var(--a);height:28px}
+/* エディタ：映像の上にコードを重ね、右に欄を並べる */
+.ked{display:grid;grid-template-columns:minmax(0,1fr) 320px}
+@media(max-width:960px){.ked{grid-template-columns:minmax(0,1fr)}}
+.ktabs{display:flex;border-bottom:1.5px solid var(--line);font:13px "IBM Plex Mono",monospace;overflow-x:auto}
+.ktabs button{min-height:36px;border:0;border-right:1.5px solid var(--line);padding:0 14px;font-size:13px}
+.ktabs .sp{flex:1}
+.ktabs label{display:flex;gap:6px;align-items:center;padding:0 12px;border-left:1.5px solid var(--line);white-space:nowrap}
+.stage{position:relative;height:520px;background:#000;overflow:hidden}
+@media(max-width:960px){.stage{height:440px}}
+.stage canvas{position:absolute;inset:0}
+.ov{position:absolute;inset:0;display:grid;grid-template-columns:3.4em minmax(0,1fr);font:13px/20px "IBM Plex Mono",monospace}
+.ov.hide{display:none}
+.ln{overflow:hidden;padding:10px 0;text-align:right}
+.ln div{height:20px;padding-right:8px}
+.ln span{background:rgba(255,255,255,var(--chip));color:#666;padding:1px 4px}
+.ln .bad span{background:var(--err);color:#fff}
+.box{position:relative;overflow:hidden}
+#mir{position:absolute;left:0;top:0;margin:0;padding:10px 12px;border:0;background:none;font:inherit;white-space:pre;color:transparent;pointer-events:none}
+.mir span{background:rgba(255,255,255,var(--chip));padding:1px 0;box-shadow:4px 0 0 rgba(255,255,255,var(--chip)),-4px 0 0 rgba(255,255,255,var(--chip))}
+.mir span.bad{background:#ffd3cf;box-shadow:4px 0 0 #ffd3cf,-4px 0 0 #ffd3cf}
+.mir span.cur{background:var(--hl);box-shadow:4px 0 0 var(--hl),-4px 0 0 var(--hl)}
+textarea#src{position:absolute;inset:0;width:100%;height:100%;border:0;resize:none;margin:0;padding:10px 12px;font:inherit;background:transparent;color:#111;caret-color:var(--b);white-space:pre;overflow:auto;tab-size:2}
+textarea#src::selection{background:rgba(49,96,220,.35)}
+.err{position:absolute;left:12px;right:12px;bottom:12px;background:var(--err);color:#fff;font:13px/1.5 "IBM Plex Mono",monospace;padding:6px 10px;white-space:pre-wrap}
+.err[hidden]{display:none}
+.insp{border-left:1.5px solid var(--line);background:var(--bg);max-height:557px;overflow:auto}
+@media(max-width:960px){.insp{border-left:0;border-top:1.5px solid var(--line);max-height:none}}
+.insp details{border-bottom:1.5px solid var(--line)}
+.insp summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;padding:6px 10px;font:600 13px "IBM Plex Mono",monospace;background:var(--soft);list-style:none;min-height:36px}
+.insp summary::-webkit-details-marker{display:none}
+.insp summary::before{content:"▸";margin-right:4px}.insp details[open] summary::before{content:"▾"}
+.insp summary span{flex:1}.insp summary i{font-style:normal;font-weight:400;color:var(--ink2)}
+.kv{display:grid;grid-template-columns:6.5em minmax(0,1fr) auto;gap:6px 8px;align-items:center;padding:8px 10px;font:13px "IBM Plex Mono",monospace}
+.kv b{font-weight:400;color:var(--ink2)}
+.kv button{min-height:32px;font-size:13px;padding:0 8px}
+.kv input[type=text]{font:13px "IBM Plex Mono",monospace;border:1.5px solid var(--line);padding:4px 6px;background:var(--bg);color:var(--ink);min-height:32px}
+.graph{display:block;width:100%;height:84px;background:#000}
+.lv{height:8px;background:var(--a)}
+.lv.o{background:var(--b)}
+.snips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px}
+.snips button{min-height:34px;font-size:13px;padding:0 10px}
+.note{font-size:13px;color:var(--ink2)}
+footer{border-top:1.5px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td,th{border:1.5px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);font:600 14px "IBM Plex Mono",monospace}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style>
+/* LAYERS 画面のモック */
+.lay{display:grid;grid-template-columns:230px minmax(0,1fr) 270px;border-top:0}
+@media(max-width:1060px){.lay{grid-template-columns:minmax(0,1fr)}}
+.llist{border-right:1.5px solid var(--line);display:flex;flex-direction:column}
+@media(max-width:1060px){.llist{border-right:0;border-bottom:1.5px solid var(--line)}}
+.llist h4,.ldet h4{margin:0;padding:6px 10px;font:600 13px "IBM Plex Mono",monospace;border-bottom:1.5px solid var(--line);background:var(--soft);display:flex;justify-content:space-between}
+.lrow{display:grid;grid-template-columns:34px 52px minmax(0,1fr) 30px 30px;align-items:center;gap:4px;padding:4px 6px;border-bottom:1px solid color-mix(in srgb,var(--line) 25%,transparent);font:13px "IBM Plex Mono",monospace;cursor:pointer}
+.lrow.sel{background:var(--hl)}
+.lrow button{min-height:32px;padding:0;font-size:13px}
+.lrow .ty{font-size:11px;border:1px solid currentColor;text-align:center;padding:0 2px}
+.lrow .ty.sh{background:var(--ink);color:var(--bg)}
+.lrow.off .nm{opacity:.4;text-decoration:line-through}
+.lcenter{display:flex;flex-direction:column}
+.lcenter .frame{border-left:0;border-right:0;border-top:0}
+.ldet{border-left:1.5px solid var(--line)}
+@media(max-width:1060px){.ldet{border-left:0;border-top:1.5px solid var(--line)}}
+.ldet .row{grid-template-columns:6.5em minmax(0,1fr) 3.2em;padding:0 10px}
+.ldet .row select,.ldet .row input[type=text]{grid-column:2 / span 2;font:13px "IBM Plex Mono",monospace;min-height:32px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:2px 6px}
+.ldet .row input[type=color]{grid-column:2 / span 2;width:100%;height:32px;border:1.5px solid var(--line);background:var(--bg)}
+.ldet .grp{display:grid;gap:6px;padding:10px 0}
+.pads{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;border-top:1.5px solid var(--line);font:13px "IBM Plex Mono",monospace}
+.pads button{min-width:76px;user-select:none;touch-action:none}
+.pads button.hold{background:var(--b);border-color:var(--b);color:#fff}
+.pads .sp{flex:1}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;margin-top:16px;border:1.5px solid var(--line)}
+.flow div{flex:1 1 150px;padding:10px 12px;border-left:1.5px solid var(--line);background:var(--bg)}
+.flow div:first-child{border-left:0}
+.flow b{display:block;font:600 14px "IBM Plex Mono",monospace}
+.flow span{font-size:14px;color:var(--ink2)}
+.flow i{font-style:normal;color:var(--b);font-weight:600}
+.fxbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+table{border-collapse:collapse;width:100%;margin-top:12px;font-size:15px}
+th,td{border:1.5px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);font:600 13px "IBM Plex Mono",monospace}
+section.band:nth-of-type(even) th{background:var(--bg)}
+</style>
+</head>
+<body>
+
+<header class="band"><div class="wrap hero">
+  <div>
+    <p class="label">DaruDrop · 改善案 グループ3 · 提案</p>
+    <h1>シェーダーの上に、画像と文字を重ね、全体に仕上げをかける</h1>
+    <p>今の出力はシェーダー1枚だけです。その上にロゴ・フレーム・曲名・テロップなどの画像と文字を重ね、最後に全体へフラッシュ・RGB のずれ・グリッチをかけられるようにします。MV のような「背景の映像＋絵＋文字＋全体のエフェクト」という重ね方ができるようになります。</p>
+    <p>右の映像は、4つを組み合わせた見本です。背景は光の筋のシェーダー、その上にフレーム・ロゴ・タイトル・テロップを重ね、全体の仕上げをかけています。音は見本用の作りものの 150 BPM です。このページの見本はすべて実際に動く WebGL で、アプリに入れるものと同じ仕組みです。</p>
+    <div class="steps">
+      <div><b>L-1</b><span>画像を重ねる<br>約1日</span></div>
+      <div><b>L-2</b><span>文字とテロップ<br>約1日</span></div>
+      <div><b>L-4</b><span>画像をシェーダーで加工<br>約半日</span></div>
+      <div><b>V-5</b><span>全体の仕上げ<br>約1日</span></div>
+    </div>
+  </div>
+  <div class="frame ar"><canvas id="hero"></canvas>
+    <span class="corner tl">シェーダー ＋ 画像 ＋ 文字 ＋ 仕上げ</span><span class="corner br">150 BPM · 見本の音</span></div>
+</div></header>
+
+<nav class="scroll" aria-label="この提案の項目">
+  <a href="#how">重ね方</a><a href="#screen">LAYERS 画面</a><a href="#text">L-2 文字</a><a href="#l4">L-4 画像を加工</a><a href="#fx">V-5 仕上げ</a><a href="#care">気をつけること</a><a href="#decide">決めてほしいこと</a>
+</nav>
+
+<main>
+<section class="band" id="how"><div class="wrap">
+  <h2>重ね方：下から順に描いて、最後に仕上げをかける</h2>
+  <p>1フレームごとに、次の順で描きます。シェーダーは今までどおりいちばん下に描き、その上にレイヤーを下から順に重ねます。最後に、重ねた絵全体へ仕上げ（V-5）をかけてから出力します。</p>
+  <div class="flow">
+    <div><b>① シェーダー</b><span>今までと同じ。オートVJが選ぶ</span></div>
+    <div><b>② レイヤー</b><span>画像・文字を下から順に。位置・大きさ・回転・不透明度・重ね方</span></div>
+    <div><b>③ 仕上げ <i>V-5</i></b><span>全体にフラッシュ・RGB のずれ・グリッチ・反転・点滅</span></div>
+    <div><b>④ 出力</b><span>出力ウィンドウと LIVE のプレビュー</span></div>
+  </div>
+  <div class="two">
+    <div>
+      <h3>重ね方（ブレンド）</h3>
+      <table class="stack"><thead><tr><th>名前</th><th>見え方</th><th>向いているもの</th></tr></thead><tbody>
+        <tr><td>普通</td><td>そのまま上に置く（透明な所は下が見える）</td><td>文字・テロップ・透過 PNG</td></tr>
+        <tr><td>加算</td><td>明るさを足す。黒い所は消える</td><td>光・フレーム・粒</td></tr>
+        <tr><td>スクリーン</td><td>明るくなる方向に混ぜる。加算より白飛びしにくい</td><td>ロゴ・イラスト</td></tr>
+        <tr><td>乗算</td><td>暗くなる方向に混ぜる。白い所は消える</td><td>線画・影・質感</td></tr>
+      </tbody></table>
+    </div>
+    <div>
+      <h3>音で動かす（L-5 の簡単な版を含める）</h3>
+      <p>レイヤーごとに「動き」を選ぶだけで、音に合わせて動きます。細かい式は書かなくてよいです。</p>
+      <table class="stack"><thead><tr><th>動き</th><th>中身</th></tr></thead><tbody>
+        <tr><td>拍で点滅</td><td>拍の前半だけ見える</td></tr>
+        <tr><td>低音で拡大</td><td>キックで少し大きくなって戻る</td></tr>
+        <tr><td>揺れ</td><td>拍で小刻みに揺れる・傾く</td></tr>
+        <tr><td>拍でずれる</td><td>拍の頭で横にずれ、ちらつく</td></tr>
+      </tbody></table>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="screen"><div class="wrap">
+  <h2><span class="tag a">L-1</span><span class="tag a">L-2</span><span class="tag b">V-5</span>LAYERS 画面</h2>
+  <p>上のタブに「LAYERS」を足します。左がレイヤーの一覧（上ほど手前）、真ん中が重ねた結果のプレビュー、右が選んだレイヤーの設定、下が仕上げの FX パッドです。<b>このモックは実際に動きます。</b>目のボタンで出す・隠す、▲▼で順番、右の欄で重ね方や動きを変えたり、下のパッドを押したりしてみてください（パッドは押している間だけ効きます）。</p>
+  <div class="app">
+    <div class="appbar"><span>LAYERS · 素材フォルダ：%APPDATA%\darudrop\media</span><span class="out">OUTPUT 1920×1080 · 60 FPS</span></div>
+    <div class="lay">
+      <div class="llist">
+        <h4><span>LAYERS</span><span class="note">上ほど手前</span></h4>
+        <div id="lrows"></div>
+        <div class="ctl" style="padding:8px 10px;margin:0"><button id="addimg">＋ IMAGE</button><button id="addtxt">＋ TEXT</button></div>
+      </div>
+      <div class="lcenter">
+        <div class="frame ar"><canvas id="mock"></canvas><span class="corner tl">PREVIEW</span><span class="corner br" id="mockinfo"></span></div>
+        <div class="pads" id="pads">
+          <span class="label">FX</span>
+          <button data-fx="flash">FLASH</button><button data-fx="rgb">RGB</button><button data-fx="glitch">GLITCH</button><button data-fx="inv">INVERT</button><button data-fx="strobe">STROBE</button>
+          <span class="sp"></span>
+          <button id="auto" class="on" title="オートVJ：ドロップでフラッシュとグリッチ、拍で少し RGB">AUTO</button>
+        </div>
+      </div>
+      <div class="ldet" id="ldet"></div>
+    </div>
+  </div>
+  <p class="note" style="margin-top:8px">LIVE 画面にも、同じ FX パッドと、レイヤーを出す・隠すボタン（テロップを今出す、など）を置きます。見本の「ドロップ」は 8 小節ごとに来る作りものです。</p>
+</div></section>
+
+<section class="band" id="text"><div class="wrap">
+  <h2><span class="tag a">L-2</span>文字とテロップ</h2>
+  <dl class="ba">
+    <dt class="now">今</dt><dd>シェーダーで描ける文字は、SEVENTH HAVEN のような線の組み合わせの字だけ。好きなフォントや日本語は出せない。</dd>
+    <dt>提案</dt><dd>文字のレイヤーを足す。フォント・色・大きさ・背景の帯を選べる。パソコンに入っているフォントと、素材フォルダに置いた .ttf / .otf が使える。日本語もそのまま出る。</dd>
+  </dl>
+  <div class="two">
+    <div>
+      <h3>曲の情報を差し込む</h3>
+      <p>文字の中に次の書き方を入れると、鳴っている曲の情報に置き換わります。上のモックのテロップは <code>♪ {title} — {artist}</code> です。</p>
+      <table class="stack"><thead><tr><th>書き方</th><th>入るもの</th></tr></thead><tbody>
+        <tr><td><code>{title}</code></td><td>曲名</td></tr><tr><td><code>{artist}</code></td><td>アーティスト</td></tr>
+        <tr><td><code>{bpm}</code></td><td>今の BPM</td></tr><tr><td><code>{key}</code></td><td>キー（カメロット）</td></tr>
+        <tr><td><code>{playlist}</code></td><td>プレイリスト名</td></tr>
+      </tbody></table>
+    </div>
+    <div>
+      <h3>テロップの出し方</h3>
+      <table class="stack"><thead><tr><th>出し方</th><th>中身</th></tr></thead><tbody>
+        <tr><td>曲が変わったら</td><td>つなぎが終わって次の曲になったら、4 秒だけ出してふっと消える（既定）</td></tr>
+        <tr><td>8 小節ごと</td><td>8 小節ごとに 2 小節だけ出す</td></tr>
+        <tr><td>ずっと</td><td>出しっぱなし</td></tr>
+        <tr><td>手で</td><td>LIVE のボタンを押したときだけ出す</td></tr>
+      </tbody></table>
+      <p class="note" style="margin-top:8px">モックで「テロップ」を選ぶと、出し方を切り替えて試せます。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="l4"><div class="wrap">
+  <h2><span class="tag a">L-4</span>画像をシェーダーで加工する</h2>
+  <dl class="ba">
+    <dt class="now">今</dt><dd>シェーダーは計算で絵を描くだけで、画像を読めない。</dd>
+    <dt>提案</dt><dd>レイヤーの画像を、シェーダーに絵として渡せるようにする（レイヤーの設定で「シェーダーに渡す」を選ぶ）。名前は <code>u_tex0</code>〜<code>u_tex3</code>（glslCanvas と同じ）。Shadertoy 形式なら <code>iChannel2</code>・<code>iChannel3</code> でも読める。MV でよく見る「絵が波打つ・色が分かれる・崩れる」を、自分の絵でできる。</dd>
+  </dl>
+  <div class="two">
+    <div>
+      <div class="frame ar"><canvas id="l4c"></canvas><span class="corner tl" id="l4name">見本：波打つ</span></div>
+      <div class="fxbtns" id="l4btns"></div>
+    </div>
+    <div>
+      <h3>シェーダー側はこう書く</h3>
+<pre><code id="l4code"></code></pre>
+      <p class="note" style="margin-top:8px">左の絵は、このページの中で作った見本の画像です。アプリでは、素材フォルダの PNG・JPG を使います。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="fx"><div class="wrap">
+  <h2><span class="tag b">V-5</span>全体にかける仕上げ</h2>
+  <dl class="ba">
+    <dt class="now">今</dt><dd>フラッシュやグリッチは、シェーダーごとに書くしかない。シェーダーを変えると無くなる。</dd>
+    <dt>提案</dt><dd>シェーダーとレイヤーを重ねた絵全体に、後からかける効果を用意する。どのシェーダーでも、画像や文字にも同じようにかかる。</dd>
+  </dl>
+  <table class="stack"><thead><tr><th>効果</th><th>中身</th><th>オートVJがかけるとき（AUTO）</th></tr></thead><tbody>
+    <tr><td>FLASH</td><td>白く光ってすっと戻る</td><td>ドロップの頭</td></tr>
+    <tr><td>RGB</td><td>赤・青が左右にずれる</td><td>拍の頭に少し（低音が強いほど大きく）</td></tr>
+    <tr><td>GLITCH</td><td>横の帯ごとにずれる</td><td>ドロップの頭・つなぎのカット</td></tr>
+    <tr><td>INVERT</td><td>色が反転する</td><td>（手で）</td></tr>
+    <tr><td>STROBE</td><td>16 分音符で白黒に点滅する</td><td>（手で）</td></tr>
+  </tbody></table>
+  <p style="margin-top:12px">FX パッドは<b>押している間だけ</b>効きます（FLASH は1回押すと1回光る）。キーボードにも割り当てます（例：1〜5）。AUTO の強さは SETTINGS で変えられ、OFF にもできます。ドロップの見分けは、改善案の A-1（静かな区間のあと急に盛り上がる所）を一緒に作ります。</p>
+</div></section>
+
+<section class="band" id="care"><div class="wrap">
+  <h2>気をつけること</h2>
+  <div class="two">
+    <div>
+      <h3>重さ</h3>
+      <p>画像と文字は、出力の大きさの絵を1枚余分に使うだけなので、軽いです。重ねる枚数は 8 枚までにします。仕上げも1回の描画で済みます。動画（L-3）は重いので、今回は入れず、次のグループにします。</p>
+      <h3>パッケージ</h3>
+      <p>追加のパッケージは要りません。画像・文字は、ブラウザの機能で WebGL の絵にできます。</p>
+    </div>
+    <div>
+      <h3>素材</h3>
+      <p>素材は、決めた素材フォルダから読むだけにします（アプリは書き換えません）。PNG・JPG・WebP と、フォントの .ttf・.otf を読みます。読めない素材は飛ばして、一覧に印を出します。</p>
+      <p>キャラクターのイラストやロゴなどは、自分で用意した素材か、使ってよいと決められている素材を使う前提です。</p>
+      <h3>保存</h3>
+      <p>レイヤーの組と設定は settings.json に保存します。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="decide"><div class="wrap">
+  <h2>決めてほしいこと（おすすめのままでよければ「おすすめで」の一言で進めます）</h2>
+  <div class="decide"><h4>必ず決めてもらうこと</h4><ul>
+    <li><b>素材フォルダの場所。</b>シェーダーフォルダの隣に <code>%APPDATA%\darudrop\media</code> を作り、SETTINGS で変えられるようにする。アプリは読むだけ。<span class="rec">おすすめ：この形</span></li>
+    <li><b>画面の置き場所。</b>新しく LAYERS 画面を作るか、SHADERS 画面の中に入れるか。SHADERS はもう項目が多いので、分けた方が見やすい。<span class="rec">おすすめ：新しい LAYERS 画面＋LIVE に FX パッド</span></li>
+    <li><b>レイヤーの組の持ち方。</b>まずは全曲で共通の1組にする。曲ごとに違う組を使う（「シーン」として保存して、曲の VISUAL 指定で選ぶ。L-6）のは次のグループにする。<span class="rec">おすすめ：まずは共通の1組</span></li>
+    <li><b>オートVJに仕上げを任せるか。</b>ドロップでフラッシュとグリッチ、拍で少し RGB を自動でかける。<span class="rec">おすすめ：任せる（AUTO は既定で ON、SETTINGS で強さと OFF）</span></li>
+  </ul></div>
+  <div class="decide"><h4>おすすめのままで進められること</h4><ul>
+    <li>作る範囲：<span class="rec">L-1・L-2・L-4・V-5、L-5 の簡単な動き、A-1 のドロップの見分け</span>（動画 L-3 とシーン L-6 は次）</li>
+    <li>シェーダーに渡す画像の名前：<span class="rec">u_tex0〜u_tex3 と iChannel2・iChannel3</span></li>
+    <li>重ねる枚数の上限：<span class="rec">8 枚</span>／FX パッドのキー：<span class="rec">1〜5</span></li>
+  </ul></div>
+</div></section>
+</main>
+
+<footer class="band"><div class="wrap"><p class="note">見本の映像・画像・音は、このページの中で作った作りものです。アプリでは、鳴っている曲の解析値と、素材フォルダの画像で同じように動きます。</p></div></footer>
+<script>
+{
+/* ---- 見本の音（150 BPM の作りもの）。8 小節ごとに「ドロップ」が来る ---- */
+const BL = 60 / 150;
+const A = { bass:0, mid:0, high:0, beat:0, energy:0, phase:0, beatNo:0, barNo:0 };
+function audio(t){
+  const b = t / BL; A.beatNo = Math.floor(b); A.phase = b - A.beatNo; A.barNo = Math.floor(A.beatNo / 4);
+  A.beat = Math.exp(-A.phase * 5.5); A.bass = 0.25 + 0.7 * A.beat; A.mid = 0.3 + 0.3 * Math.sin(t * 1.7) ** 2;
+  A.high = 0.2 + 0.6 * Math.exp(-((A.phase + 0.5) % 1) * 9); A.energy = 0.55 + 0.45 * Math.sin(t * 0.21) ** 2;
+}
+const VARS = { '{title}':'SEVENTH HAVEN', '{artist}':'見本の曲', '{bpm}':'150', '{key}':'8A', '{playlist}':'見本のプレイリスト' };
+const fillVars = (s) => s.replace(/\{\w+\}/g, (m) => VARS[m] ?? m);
+
+/* ---- WebGL の小道具 ---- */
+const VS_FULL = `#version 300 es
+void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position = vec4(p*2.0-1.0,0,1); }`;
+const VS_QUAD = `#version 300 es
+uniform vec2 u_center, u_size; uniform float u_rot, u_aspect;
+out vec2 v_uv;
+void main(){
+  vec2 c = vec2(gl_VertexID & 1, (gl_VertexID >> 1) & 1);
+  v_uv = vec2(c.x, 1.0 - c.y);
+  vec2 p = (c - 0.5) * u_size;
+  float s = sin(u_rot), k = cos(u_rot);
+  p = vec2(k*p.x - s*p.y, s*p.x + k*p.y);
+  p.x /= u_aspect;
+  gl_Position = vec4(u_center + p, 0, 1);
+}`;
+const FS_LAYER = `#version 300 es
+precision highp float; in vec2 v_uv; uniform sampler2D u_tex; uniform float u_op; out vec4 o;
+void main(){ o = texture(u_tex, v_uv) * u_op; }`;
+// 背景：光の筋が奥から迫ってくるシェーダー
+const FS_BG = `#version 300 es
+precision highp float; uniform vec2 u_resolution; uniform float u_time, u_bass, u_beat, u_energy; out vec4 o;
+float h11(float n){ return fract(sin(n*12.9898)*43758.5453); }
+void main(){
+  vec2 uv = (gl_FragCoord.xy - 0.5*u_resolution) / u_resolution.y;
+  float r = length(uv), a = atan(uv.y, uv.x);
+  vec3 col = vec3(0.0);
+  for (int i = 0; i < 2; i++) {
+    float fi = float(i);
+    float n = floor((a / 6.2831853 + 0.5) * (70.0 + fi * 50.0));
+    float h = h11(n + fi * 31.0);
+    float z = (0.25 + fi*0.1) / max(r, 0.02) + u_time * (1.2 + fi*0.6 + u_bass * 1.5);
+    float s = smoothstep(0.55, 1.0, fract(z * 0.35 + h * 9.0)) * step(0.45, h);
+    vec3 c = 0.55 + 0.45 * cos(6.2831853 * (h * 0.35 + vec3(0.62, 0.78, 0.95) + u_time * 0.03));
+    col += c * s * smoothstep(0.03, 0.5, r) * (0.55 + 0.9 * u_beat);
+  }
+  col += vec3(0.45, 0.2, 0.85) * 0.06 / (r + 0.12) * (0.5 + u_energy);
+  o = vec4(col, 1.0);
+}`;
+// 仕上げ（V-5）
+const FS_POST = `#version 300 es
+precision highp float; uniform sampler2D u_src; uniform vec2 u_resolution;
+uniform float u_time, u_flash, u_rgb, u_glitch, u_inv, u_strobe; out vec4 o;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_resolution;
+  float band = floor(uv.y * 28.0);
+  float h = h21(vec2(band, floor(u_time * 14.0)));
+  if (h > 0.68) uv.x += (h21(vec2(band, 7.0 + floor(u_time*14.0))) - 0.5) * 0.22 * u_glitch;
+  float s = 0.002 + 0.02 * u_rgb;
+  vec3 c = vec3(texture(u_src, uv + vec2(s, 0.0)).r, texture(u_src, uv).g, texture(u_src, uv - vec2(s, 0.0)).b);
+  c = mix(c, 1.0 - c, u_inv);
+  c = mix(c, vec3(step(0.35, dot(c, vec3(0.33)))), u_strobe);
+  c += u_flash;
+  c *= 0.93 + 0.07 * sin(gl_FragCoord.y * 3.14159);
+  o = vec4(c, 1.0);
+}`;
+function prog(gl, vs, fs){
+  const mk = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(x)); return x; };
+  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++){ const nm = gl.getActiveUniform(p, i).name; u[nm] = gl.getUniformLocation(p, nm); }
+  return { p, u };
+}
+function texFrom(gl, src, tex){
+  tex = tex || gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return tex;
+}
+const fit = (c, scale = 1) => { const d = Math.min(2, devicePixelRatio || 1) * scale; const w = Math.max(2, Math.round(c.clientWidth * d)), h = Math.max(2, Math.round(c.clientHeight * d)); if (c.width !== w || c.height !== h){ c.width = w; c.height = h; return true; } return false; };
+
+/* ---- 見本の素材（このページの中で描く） ---- */
+function makeLogo(){
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  g.strokeStyle = '#fff'; g.lineWidth = 22; g.beginPath(); g.arc(256, 256, 220, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = 6; g.beginPath(); g.arc(256, 256, 180, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#fff'; g.font = '600 150px "IBM Plex Mono", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('DD', 256, 236);
+  g.font = '600 36px "IBM Plex Mono", monospace'; g.fillText('DARUDROP', 256, 340);
+  return c;
+}
+function makeFrame(){
+  const c = document.createElement('canvas'); c.width = 1600; c.height = 900; const g = c.getContext('2d');
+  g.strokeStyle = '#fff'; g.lineWidth = 6; const m = 40, L = 120;
+  for (const [x, y, sx, sy] of [[m, m, 1, 1], [1600 - m, m, -1, 1], [m, 900 - m, 1, -1], [1600 - m, 900 - m, -1, -1]]){ g.beginPath(); g.moveTo(x + sx * L, y); g.lineTo(x, y); g.lineTo(x, y + sy * L); g.stroke(); }
+  g.lineWidth = 2; g.strokeRect(m + 20, m + 20, 1600 - 2 * m - 40, 900 - 2 * m - 40);
+  g.fillStyle = '#fff'; g.font = '28px "IBM Plex Mono", monospace'; g.fillText('DARUDROP · LIVE', m + 40, m + 60); g.textAlign = 'right'; g.fillText('150 BPM · 8A', 1600 - m - 40, 900 - m - 40);
+  return c;
+}
+function makeText(L){
+  const c = L.canvas || (L.canvas = document.createElement('canvas')); const g = c.getContext('2d');
+  const fs = 150, font = `${L.weight || 600} ${fs}px "${L.font}", sans-serif`;
+  g.font = font; const s = fillVars(L.text) || ' ';
+  const padX = L.bg ? fs * 0.35 : fs * 0.1;
+  c.width = Math.ceil(g.measureText(s).width + padX * 2); c.height = Math.ceil(fs * 1.35);
+  g.font = font; g.textBaseline = 'middle';
+  if (L.bg){ g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = L.color; g.fillRect(0, 0, fs * 0.08, c.height); }
+  g.fillStyle = L.color; g.fillText(s, padX, c.height / 2 + fs * 0.04);
+  return c;
+}
+
+/* ---- レイヤーの組（上ほど手前） ---- */
+let nextId = 1;
+const layers = [
+  { id: nextId++, type: 'text', name: 'テロップ', text: '♪ {title} — {artist}', font: 'IBM Plex Mono', weight: 400, color: '#ffffff', bg: true, op: 1, scale: 0.12, x: -0.95, y: -0.72, rot: 0, blend: 'normal', motion: 'none', show: 'every8', vis: true, anchor: 'left' },
+  { id: nextId++, type: 'text', name: 'タイトル', text: '{title}', font: 'IBM Plex Sans JP', weight: 600, color: '#ffffff', bg: false, op: 1, scale: 0.34, x: 0, y: 0.02, rot: 0, blend: 'normal', motion: 'glitch', show: 'always', vis: true },
+  { id: nextId++, type: 'image', name: 'logo.png', src: 'logo', op: 0.9, scale: 0.42, x: 0.74, y: 0.6, rot: 0, blend: 'screen', motion: 'pulse', vis: true },
+  { id: nextId++, type: 'image', name: 'frame.png', src: 'frame', op: 0.85, scale: 2.0, x: 0, y: 0, rot: 0, blend: 'add', motion: 'none', vis: true },
+  { id: 0, type: 'shader', name: '光の筋.frag', vis: true },
+];
+let selected = layers[1].id;
+const fx = { flash: 0, rgb: 0, glitch: 0, inv: 0, strobe: 0, auto: true, held: {} };
+
+/* ---- 重ねて描く（ヒーローとモックの2か所で同じものを描く） ---- */
+function compositor(canvas){
+  const gl = canvas.getContext('webgl2', { premultipliedAlpha: false });
+  if (!gl) return null;
+  const bg = prog(gl, VS_FULL, FS_BG), lay = prog(gl, VS_QUAD, FS_LAYER), post = prog(gl, VS_FULL, FS_POST);
+  const srcTex = { logo: texFrom(gl, makeLogo()), frame: texFrom(gl, makeFrame()) };
+  const textTex = new Map();
+  const fbTex = gl.createTexture(), fb = gl.createFramebuffer();
+  let fw = 0, fh = 0;
+  const vao = gl.createVertexArray();
+  return {
+    textChanged(L){ textTex.set(L.id, texFrom(gl, makeText(L), textTex.get(L.id))); },
+    draw(t, scale){
+      fit(canvas, scale);
+      const W = canvas.width, H = canvas.height;
+      if (W !== fw || H !== fh){
+        fw = W; fh = H;
+        gl.bindTexture(gl.TEXTURE_2D, fbTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fbTex, 0);
+      }
+      gl.bindVertexArray(vao);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, W, H);
+      gl.disable(gl.BLEND);
+      const sh = layers.find((l) => l.type === 'shader');
+      if (sh.vis){
+        gl.useProgram(bg.p); gl.uniform2f(bg.u.u_resolution, W, H); gl.uniform1f(bg.u.u_time, t);
+        gl.uniform1f(bg.u.u_bass, A.bass); gl.uniform1f(bg.u.u_beat, A.beat); gl.uniform1f(bg.u.u_energy, A.energy);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      } else { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+      gl.enable(gl.BLEND); gl.useProgram(lay.p); gl.uniform1f(lay.u.u_aspect, W / H); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(lay.u.u_tex, 0);
+      for (let i = layers.length - 1; i >= 0; i--){
+        const L = layers[i];
+        if (L.type === 'shader' || !L.vis) continue;
+        const tex = L.type === 'image' ? srcTex[L.src] : textTex.get(L.id);
+        if (!tex) continue;
+        const src = L.type === 'image' ? (L.src === 'logo' ? { width: 512, height: 512 } : { width: 1600, height: 900 }) : L.canvas;
+        let op = L.op, sc = L.scale, x = L.x, y = L.y, rot = L.rot * Math.PI / 180;
+        if (L.motion === 'blink') op *= A.phase < 0.5 ? 1 : 0.12;
+        if (L.motion === 'pulse') sc *= 1 + 0.14 * A.beat;
+        if (L.motion === 'shake'){ x += Math.sin(t * 31) * 0.012 * A.beat * 2; y += Math.cos(t * 27) * 0.01 * A.beat * 2; rot += Math.sin(t * 19) * 0.06 * A.beat; }
+        if (L.motion === 'glitch' && A.beat > 0.55){ const r = Math.sin(A.beatNo * 91.7 + Math.floor(t * 20)) * 43758.5 % 1; x += (r - 0.5) * 0.08; op *= r > 0.15 ? 1 : 0.2; }
+        if (L.type === 'text' && L.show === 'every8'){ const k = A.barNo % 8 + (A.beatNo % 4 + A.phase) / 4; op *= Math.max(0, Math.min(1, k * 4, (2 - k) * 4)); }
+        if (L.type === 'text' && L.show === 'manual'){ const k = (t - (L.shownAt ?? -99)); op *= Math.max(0, Math.min(1, k * 4, (4 - k) * 2)); }
+        if (L.type === 'text' && L.show === 'track'){ const k = t % 24; op *= Math.max(0, Math.min(1, k * 4, (4 - k) * 2)); }
+        if (op <= 0.001) continue;
+        const asp = src.width / src.height, h = sc, w = h * asp;
+        const cx = L.anchor === 'left' ? x + (w / 2) / (W / H) : x;
+        gl.uniform2f(lay.u.u_center, cx, y); gl.uniform2f(lay.u.u_size, w, h); gl.uniform1f(lay.u.u_rot, rot); gl.uniform1f(lay.u.u_op, op);
+        if (L.blend === 'add') gl.blendFunc(gl.ONE, gl.ONE);
+        else if (L.blend === 'screen') gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+        else if (L.blend === 'multiply') gl.blendFunc(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
+        else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      gl.disable(gl.BLEND);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+      gl.useProgram(post.p); gl.bindTexture(gl.TEXTURE_2D, fbTex); gl.uniform1i(post.u.u_src, 0);
+      gl.uniform2f(post.u.u_resolution, W, H); gl.uniform1f(post.u.u_time, t);
+      gl.uniform1f(post.u.u_flash, fx.cur.flash); gl.uniform1f(post.u.u_rgb, fx.cur.rgb); gl.uniform1f(post.u.u_glitch, fx.cur.glitch);
+      gl.uniform1f(post.u.u_inv, fx.cur.inv); gl.uniform1f(post.u.u_strobe, fx.cur.strobe);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+  };
+}
+
+const views = [compositor(document.getElementById('hero')), compositor(document.getElementById('mock'))].filter(Boolean);
+const refreshText = (L) => views.forEach((v) => v.textChanged(L));
+
+/* ---- 仕上げの強さを毎フレーム決める ---- */
+let lastDrop = -1;
+function updateFx(t, dt){
+  fx.flash = Math.max(0, fx.flash - dt * 3.5);
+  fx.glitch = Math.max(0, fx.glitch - dt * 2.2);
+  if (fx.auto && A.barNo % 8 === 0 && A.beatNo % 4 === 0 && A.barNo !== lastDrop){ lastDrop = A.barNo; fx.flash = 0.9; fx.glitch = 1; }
+  const h = fx.held;
+  fx.cur = {
+    flash: fx.flash * 0.8,
+    rgb: Math.min(1.5, (h.rgb ? 1.2 : 0) + (fx.auto ? 0.35 * A.beat : 0) + fx.glitch * 0.6),
+    glitch: Math.min(1.5, (h.glitch ? 1 : 0) + fx.glitch),
+    inv: h.inv ? 1 : 0,
+    strobe: h.strobe ? ((t * 150 / 60 * 4) % 1 < 0.5 ? 1 : 0) : 0,
+  };
+}
+
+/* ---- 一覧と設定の欄 ---- */
+const lrows = document.getElementById('lrows'), ldet = document.getElementById('ldet');
+const TYPE_LABEL = { shader: 'SHADER', image: 'IMAGE', text: 'TEXT' };
+const BLEND = [['normal', '普通'], ['add', '加算'], ['screen', 'スクリーン'], ['multiply', '乗算']];
+const MOTION = [['none', 'なし'], ['blink', '拍で点滅'], ['pulse', '低音で拡大'], ['shake', '揺れ'], ['glitch', '拍でずれる']];
+const SHOW = [['track', '曲が変わったら'], ['every8', '8 小節ごと'], ['always', 'ずっと'], ['manual', '手で']];
+const FONTS = [['IBM Plex Sans JP', 'IBM Plex Sans JP'], ['IBM Plex Mono', 'IBM Plex Mono'], ['Yu Mincho', '游明朝'], ['Impact', 'Impact'], ['Segoe Script', 'Segoe Script（手書き風）'], ['Meiryo', 'メイリオ']];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function drawRows(){
+  lrows.innerHTML = layers.map((L, i) => `<div class="lrow ${L.id === selected ? 'sel' : ''} ${L.vis ? '' : 'off'}" data-id="${L.id}">
+    <button data-act="vis" title="出す・隠す" aria-label="${esc(L.name)} を${L.vis ? '隠す' : '出す'}">${L.vis ? '●' : '○'}</button>
+    <span class="ty ${L.type === 'shader' ? 'sh' : ''}">${TYPE_LABEL[L.type]}</span>
+    <span class="nm" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(L.name)}</span>
+    ${L.type === 'shader' ? '<span></span><span></span>' : `<button data-act="up" title="手前へ" ${i === 0 ? 'disabled' : ''}>▲</button><button data-act="down" title="奥へ" ${i >= layers.length - 2 ? 'disabled' : ''}>▼</button>`}
+  </div>`).join('');
+}
+lrows.addEventListener('click', (e) => {
+  const row = e.target.closest('.lrow'); if (!row) return;
+  const id = Number(row.dataset.id), i = layers.findIndex((l) => l.id === id), act = e.target.closest('button')?.dataset.act;
+  if (act === 'vis') layers[i].vis = !layers[i].vis;
+  else if (act === 'up' && i > 0) [layers[i - 1], layers[i]] = [layers[i], layers[i - 1]];
+  else if (act === 'down' && i < layers.length - 2) [layers[i + 1], layers[i]] = [layers[i], layers[i + 1]];
+  selected = id; drawRows(); drawDetail();
+});
+const sel = (k, opts, v) => `<select data-k="${k}">${opts.map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('')}</select>`;
+const rng = (k, label, min, max, step, v) => `<label class="row"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}"><span data-v="${k}">${(+v).toFixed(2)}</span></label>`;
+function drawDetail(){
+  const L = layers.find((l) => l.id === selected);
+  if (!L){ ldet.innerHTML = ''; return; }
+  if (L.type === 'shader'){
+    ldet.innerHTML = `<h4><span>SHADER</span><span class="note">いちばん下</span></h4><div class="grp"><p class="note" style="padding:0 10px">いちばん下は、今までどおりオートVJが選んだシェーダーです。見本は「光の筋」。シェーダーの切り替えは SHADERS 画面とオートVJで行います。</p></div>`;
+    return;
+  }
+  let h = `<h4><span>${TYPE_LABEL[L.type]} · ${esc(L.name)}</span></h4><div class="grp">`;
+  if (L.type === 'text'){
+    h += `<label class="row"><span>文字</span><input type="text" data-k="text" value="${esc(L.text)}"></label>`;
+    h += `<label class="row"><span>フォント</span>${sel('font', FONTS, L.font)}</label>`;
+    h += `<label class="row"><span>色</span><input type="color" data-k="color" value="${L.color}"></label>`;
+    h += `<label class="row"><span>背景の帯</span>${sel('bg', [['1', 'あり'], ['0', 'なし']], L.bg ? '1' : '0')}</label>`;
+    h += `<label class="row"><span>出し方</span>${sel('show', SHOW, L.show)}</label>`;
+    if (L.show === 'manual') h += `<div class="row"><span></span><button data-act="now" style="grid-column:2 / span 2">今出す</button></div>`;
+  }
+  h += rng('op', '不透明度', 0, 1, 0.01, L.op) + rng('scale', '大きさ', 0.05, 2, 0.01, L.scale) + rng('x', '位置 X', -1, 1, 0.01, L.x) + rng('y', '位置 Y', -1, 1, 0.01, L.y) + rng('rot', '回転', -45, 45, 1, L.rot);
+  h += `<label class="row"><span>重ね方</span>${sel('blend', BLEND, L.blend)}</label>`;
+  h += `<label class="row"><span>動き</span>${sel('motion', MOTION, L.motion)}</label>`;
+  h += `<label class="row"><span>シェーダーへ</span>${sel('tex', [['', '渡さない'], ['0', 'u_tex0'], ['1', 'u_tex1']], L.tex ?? '')}</label>`;
+  h += `<div class="row"><span></span><button data-act="del" style="grid-column:2 / span 2">このレイヤーを消す</button></div></div>`;
+  ldet.innerHTML = h;
+}
+ldet.addEventListener('input', (e) => {
+  const L = layers.find((l) => l.id === selected), k = e.target.dataset.k; if (!L || !k) return;
+  let v = e.target.value;
+  if (e.target.type === 'range'){ v = Number(v); const out = ldet.querySelector(`[data-v="${k}"]`); if (out) out.textContent = v.toFixed(2); }
+  if (k === 'bg') v = v === '1';
+  L[k] = v;
+  if (L.type === 'text' && ['text', 'font', 'color', 'bg'].includes(k)){ if (k === 'text') L.name = L.name; refreshText(L); }
+  if (k === 'show') drawDetail();
+});
+ldet.addEventListener('click', (e) => {
+  const act = e.target.closest('button')?.dataset.act, L = layers.find((l) => l.id === selected); if (!act || !L) return;
+  if (act === 'now') L.shownAt = performance.now() / 1000;
+  if (act === 'del'){ layers.splice(layers.indexOf(L), 1); selected = layers[0].id; drawRows(); drawDetail(); }
+});
+document.getElementById('addtxt').addEventListener('click', () => {
+  if (layers.length >= 9) return;
+  const L = { id: nextId++, type: 'text', name: '文字', text: 'BPM {bpm}', font: 'IBM Plex Mono', weight: 600, color: '#e2562b', bg: false, op: 1, scale: 0.14, x: 0.62, y: -0.72, rot: 0, blend: 'normal', motion: 'blink', show: 'always', vis: true };
+  layers.unshift(L); selected = L.id; refreshText(L); drawRows(); drawDetail();
+});
+document.getElementById('addimg').addEventListener('click', () => {
+  if (layers.length >= 9) return;
+  const L = { id: nextId++, type: 'image', name: 'logo-2.png', src: 'logo', op: 0.8, scale: 0.6, x: -0.7, y: 0.45, rot: -12, blend: 'add', motion: 'shake', vis: true };
+  layers.unshift(L); selected = L.id; drawRows(); drawDetail();
+});
+
+/* ---- FX パッド（押している間だけ） ---- */
+const pads = document.getElementById('pads');
+pads.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button[data-fx]'); if (!b) return;
+  b.setPointerCapture(e.pointerId); b.classList.add('hold');
+  const k = b.dataset.fx; if (k === 'flash') fx.flash = 1; else fx.held[k] = true;
+});
+const release = (e) => { const b = e.target.closest('button[data-fx]'); if (!b) return; b.classList.remove('hold'); fx.held[b.dataset.fx] = false; };
+pads.addEventListener('pointerup', release); pads.addEventListener('pointercancel', release);
+pads.addEventListener('keydown', (e) => { const b = e.target.closest('button[data-fx]'); if (b && (e.key === ' ' || e.key === 'Enter') && !e.repeat){ e.preventDefault(); b.classList.add('hold'); if (b.dataset.fx === 'flash') fx.flash = 1; else fx.held[b.dataset.fx] = true; } });
+pads.addEventListener('keyup', (e) => { const b = e.target.closest('button[data-fx]'); if (b){ b.classList.remove('hold'); fx.held[b.dataset.fx] = false; } });
+document.getElementById('auto').addEventListener('click', (e) => { fx.auto = !fx.auto; e.currentTarget.classList.toggle('on', fx.auto); });
+
+/* ---- L-4：画像をシェーダーで加工する ---- */
+const L4 = [
+  ['そのまま', 'vec3 c = texture(u_tex0, uv).rgb;'],
+  ['波打つ', '// 低音で大きく波打つ\nuv.x += sin(uv.y * 18.0 + u_time * 4.0) * 0.02 * (0.3 + u_bass);\nuv.y += sin(uv.x * 12.0 + u_time * 3.0) * 0.015;\nvec3 c = texture(u_tex0, uv).rgb;'],
+  ['RGB 分解', '// 拍の頭で赤と青が左右に分かれる\nfloat s = 0.004 + 0.03 * u_bass * u_beat;\nvec3 c = vec3(texture(u_tex0, uv + vec2(s, 0.0)).r,\n              texture(u_tex0, uv).g,\n              texture(u_tex0, uv - vec2(s, 0.0)).b);'],
+  ['モザイク', '// 拍の頭で粗く、すぐ細かく戻る\nfloat n = mix(160.0, 18.0, u_beat);\nvec2 g = vec2(n * u_resolution.x / u_resolution.y, n);\nvec3 c = texture(u_tex0, (floor(uv * g) + 0.5) / g).rgb;'],
+  ['スライス', '// 横の帯ごとにずらす\nfloat b = floor(uv.y * 24.0);\nfloat h = fract(sin(b * 91.7 + floor(u_time * 10.0)) * 43758.5);\nif (h > 0.6) uv.x += (h - 0.8) * 0.25 * u_beat;\nvec3 c = texture(u_tex0, uv).rgb;'],
+  ['万華鏡', '// 角度を折り返して8つに並べる\nvec2 p = uv - 0.5; p.x *= u_resolution.x / u_resolution.y;\nfloat a = atan(p.y, p.x), r = length(p), k = 6.2831 / 8.0;\na = abs(mod(a + u_time * 0.2, k) - k * 0.5);\np = vec2(cos(a), sin(a)) * r; p.x /= u_resolution.x / u_resolution.y;\nvec3 c = texture(u_tex0, p + 0.5).rgb;'],
+];
+let l4mode = 1;
+const l4c = document.getElementById('l4c'), l4gl = l4c.getContext('webgl2');
+let l4draw = null;
+if (l4gl){
+  const fsL4 = `#version 300 es
+precision highp float; uniform sampler2D u_tex0; uniform int u_mode; uniform float u_time, u_bass, u_beat; uniform vec2 u_resolution; out vec4 o;
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_resolution; uv.y = 1.0 - uv.y;
+  vec3 c;
+  if (u_mode == 1){ uv.x += sin(uv.y * 18.0 + u_time * 4.0) * 0.02 * (0.3 + u_bass); uv.y += sin(uv.x * 12.0 + u_time * 3.0) * 0.015; c = texture(u_tex0, uv).rgb; }
+  else if (u_mode == 2){ float s = 0.004 + 0.03 * u_bass * u_beat; c = vec3(texture(u_tex0, uv + vec2(s, 0.0)).r, texture(u_tex0, uv).g, texture(u_tex0, uv - vec2(s, 0.0)).b); }
+  else if (u_mode == 3){ float n = mix(160.0, 18.0, u_beat); vec2 g = vec2(n * u_resolution.x / u_resolution.y, n); c = texture(u_tex0, (floor(uv * g) + 0.5) / g).rgb; }
+  else if (u_mode == 4){ float b = floor(uv.y * 24.0); float h = fract(sin(b * 91.7 + floor(u_time * 10.0)) * 43758.5); if (h > 0.6) uv.x += (h - 0.8) * 0.25 * u_beat; c = texture(u_tex0, uv).rgb; }
+  else if (u_mode == 5){ vec2 p = uv - 0.5; float ar = u_resolution.x / u_resolution.y; p.x *= ar; float a = atan(p.y, p.x), r = length(p), k = 6.2831 / 8.0; a = abs(mod(a + u_time * 0.2, k) - k * 0.5); p = vec2(cos(a), sin(a)) * r; p.x /= ar; c = texture(u_tex0, p + 0.5).rgb; }
+  else c = texture(u_tex0, uv).rgb;
+  o = vec4(c, 1.0);
+}`;
+  const pr = prog(l4gl, VS_FULL, fsL4);
+  // 見本の画像：グラデーションの上にタイトルとロゴ
+  const poster = document.createElement('canvas'); poster.width = 1280; poster.height = 720;
+  const g = poster.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 1280, 720); gr.addColorStop(0, '#1b2f8f'); gr.addColorStop(0.55, '#7a2bd0'); gr.addColorStop(1, '#e2562b'); g.fillStyle = gr; g.fillRect(0, 0, 1280, 720);
+  for (let i = 0; i < 14; i++){ g.strokeStyle = `rgba(255,255,255,${0.08 + 0.05 * (i % 3)})`; g.lineWidth = 3; g.beginPath(); g.arc(1000, 200, 60 + i * 38, 0, Math.PI * 2); g.stroke(); }
+  g.drawImage(makeLogo(), 820, 40, 360, 360);
+  g.fillStyle = '#fff'; g.font = '600 120px "IBM Plex Sans JP", sans-serif'; g.fillText('SEVENTH', 80, 470); g.fillText('HAVEN', 80, 600);
+  g.font = '30px "IBM Plex Mono", monospace'; g.fillText('見本の画像 · sample.png', 84, 670);
+  let tex = texFrom(l4gl, poster);
+  document.fonts?.ready.then(() => { const g2 = poster.getContext('2d'); g2.fillStyle = gr; g2.fillRect(0, 0, 1280, 720); for (let i = 0; i < 14; i++){ g2.strokeStyle = `rgba(255,255,255,${0.08 + 0.05 * (i % 3)})`; g2.lineWidth = 3; g2.beginPath(); g2.arc(1000, 200, 60 + i * 38, 0, Math.PI * 2); g2.stroke(); } g2.drawImage(makeLogo(), 820, 40, 360, 360); g2.fillStyle = '#fff'; g2.font = '600 120px "IBM Plex Sans JP", sans-serif'; g2.fillText('SEVENTH', 80, 470); g2.fillText('HAVEN', 80, 600); g2.font = '30px "IBM Plex Mono", monospace'; g2.fillText('見本の画像 · sample.png', 84, 670); tex = texFrom(l4gl, poster, tex); });
+  const vao = l4gl.createVertexArray();
+  l4draw = (t) => {
+    fit(l4c, 0.8); l4gl.viewport(0, 0, l4c.width, l4c.height); l4gl.bindVertexArray(vao);
+    l4gl.useProgram(pr.p); l4gl.activeTexture(l4gl.TEXTURE0); l4gl.bindTexture(l4gl.TEXTURE_2D, tex); l4gl.uniform1i(pr.u.u_tex0, 0);
+    l4gl.uniform1i(pr.u.u_mode, l4mode); l4gl.uniform1f(pr.u.u_time, t); l4gl.uniform1f(pr.u.u_bass, A.bass); l4gl.uniform1f(pr.u.u_beat, A.beat);
+    l4gl.uniform2f(pr.u.u_resolution, l4c.width, l4c.height); l4gl.drawArrays(l4gl.TRIANGLES, 0, 3);
+  };
+}
+const l4btns = document.getElementById('l4btns'), l4code = document.getElementById('l4code'), l4name = document.getElementById('l4name');
+function drawL4(){
+  l4btns.innerHTML = L4.map(([n], i) => `<button data-i="${i}" class="${i === l4mode ? 'on' : ''}" aria-pressed="${i === l4mode}">${n}</button>`).join('');
+  l4code.textContent = 'uniform sampler2D u_tex0;   // レイヤーの画像（「シェーダーへ」で選ぶ）\n\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / u_resolution;\n  uv.y = 1.0 - uv.y;\n  ' + L4[l4mode][1].split('\n').join('\n  ') + '\n  fragColor = vec4(c, 1.0);\n}';
+  l4name.textContent = '見本：' + L4[l4mode][0];
+}
+l4btns.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b){ l4mode = Number(b.dataset.i); drawL4(); } });
+
+/* ---- 動かす ---- */
+drawRows(); drawDetail(); drawL4();
+for (const L of layers) if (L.type === 'text') refreshText(L);
+document.fonts?.ready.then(() => { for (const L of layers) if (L.type === 'text') refreshText(L); });
+const info = document.getElementById('mockinfo');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let last = performance.now();
+function frame(now){
+  const t = now / 1000, dt = Math.min(0.1, (now - last) / 1000); last = now;
+  audio(t); updateFx(t, dt);
+  views.forEach((v, i) => v.draw(t, i === 0 ? 0.7 : 0.8));
+  l4draw?.(t);
+  info.textContent = `BAR ${A.barNo % 8 + 1}/8 · ${A.barNo % 8 === 0 ? 'DROP' : ''}`;
+  if (!reduce) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+if (reduce){ const step = () => { frame(performance.now()); setTimeout(step, 250); }; setTimeout(step, 250); }
+}
+</script>
+</body>
+</html>
