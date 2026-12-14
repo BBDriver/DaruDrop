@@ -7,7 +7,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ShaderInfo, ShaderParam } from '@shared/shader'
 import { Frame } from '../components/Frame'
 import { useLibrary } from '../state/library'
-import { useShaders } from '../state/shaders'
+import { savedParams, useShaders } from '../state/shaders'
+import { isSceneKey } from '@shared/scene'
 import { useVjCandidates } from '../state/autoVj'
 
 type Filter = 'ALL' | 'FAVORITES' | 'ERRORS' | 'EXCLUDED'
@@ -166,7 +167,7 @@ function ShaderDetail({ shader, energy, candidate }: { shader: ShaderInfo; energ
         {error ? (
           thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="label">NO PREVIEW</span>
         ) : (
-          <ShaderPreview shaderId={shader.id} overlay="texOnly" />
+          <ShaderPreview shaderId={shader.id} overlay={isSceneKey(shader.id) ? 'all' : 'texOnly'} liveFx={false} />
         )}
         <span className="detail__cue mono small">{onAir ? 'ON AIR' : 'CUE · 出力には出ていない'}</span>
       </Frame>
@@ -315,7 +316,10 @@ function EnergyRangeEditor({ shader, energy, candidate }: { shader: ShaderInfo; 
 
 /** パラメータのスライダー（F-18）。値は settings.json に保存し、シェーダーの uniform に渡す */
 function ParamsEditor({ shader }: { shader: ShaderInfo }) {
-  const saved = useLibrary((s) => s.settings.shaderParams[shader.id])
+  // シェーダーは settings.json の値、シーンはシーンの値（どちらかが変わったら描き直す）
+  useLibrary((s) => s.settings.shaderParams[shader.id])
+  useLibrary((s) => s.settings.scenes)
+  const saved = savedParams(shader.id)
   const shift = useShaders((s) => s.paramShift[shader.id])
   const { setParam, resetParams } = useShaders.getState()
   if (shader.params.length === 0) {

@@ -1,5 +1,7 @@
 import { join } from 'node:path'
 import { sanitizeLayers } from '@shared/layers'
+import { sanitizeScenes } from '@shared/scene'
+import { sanitizeTimeline } from '@shared/timeline'
 import { sanitizeRule } from '@shared/visualRule'
 import {
   DEFAULT_SETTINGS,
@@ -54,7 +56,7 @@ export class LibraryStore {
     ])
     this.tracks = new Map((t.tracks ?? []).map((tr) => [tr.id, normalizeTrack(tr)]))
     this.playlists = p.playlists ?? []
-    this.settings = { ...DEFAULT_SETTINGS, ...s, layers: sanitizeLayers(s.layers) }
+    this.settings = { ...DEFAULT_SETTINGS, ...s, layers: sanitizeLayers(s.layers), scenes: sanitizeScenes(s.scenes) }
     this.transitions = new Map((tr.transitions ?? []).map((x) => [transitionKey(x.fromId, x.toId), x]))
   }
 
@@ -114,6 +116,7 @@ export class LibraryStore {
   saveSettings(patch: Partial<Settings>): Settings {
     this.settings = { ...this.settings, ...patch }
     if (patch.layers) this.settings.layers = sanitizeLayers(patch.layers)
+    if (patch.scenes) this.settings.scenes = sanitizeScenes(patch.scenes)
     this.settingsWriter.schedule(this.settings)
     return this.settings
   }
@@ -199,6 +202,8 @@ function sanitizePatch(patch: TrackPatch): TrackPatch {
   }
   const visual = sanitizeRule(patch.visual)
   if (visual !== undefined) out.visual = visual
+  const timeline = sanitizeTimeline(patch.timeline)
+  if (timeline !== undefined) out.timeline = timeline
   if (Array.isArray(patch.beatGrid)) {
     const ok = patch.beatGrid.every(
       (s) => s && isNum(s.startMs) && isNum(s.bpm) && s.bpm >= 20 && s.bpm <= 400 && isNum(s.beatsPerBar) && s.beatsPerBar >= 1 && s.beatsPerBar <= 16,

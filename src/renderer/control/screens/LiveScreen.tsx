@@ -1,6 +1,8 @@
+import { openTimeline } from '../state/timelineEdit'
 import { useEffect, useState } from 'react'
-import { FxPads } from './LayersScreen'
+import { FxPads } from '../components/FxPads'
 import { cueLayer } from '../state/layers'
+import { outputLayers } from '../state/outputBridge'
 import type { DeckId } from '../../audio/Deck'
 import { camelot } from '@shared/beatDetect'
 import { BeatPanel, formatBpm } from '../components/BeatPanel'
@@ -108,12 +110,14 @@ export function LiveScreen({
 
 /** 仕上げのパッドと、「手で」出す文字のレイヤーのボタン（V-5・L-2） */
 function LiveFx() {
-  // 配列は毎回作り直すと描き直しが止まらないので、レイヤーの一覧そのものを選んでから絞る
-  const layers = useLibrary((s) => s.settings.layers)
-  const manual = layers.filter((l) => l.kind === 'text' && l.show === 'manual' && l.visible)
+  // 出力に今出ているレイヤー（シーンか既定の重ね）。配列は毎回作り直すと描き直しが止まらないので、元になる値を選んでから計算する
+  useLibrary((s) => s.settings.layers)
+  useLibrary((s) => s.settings.scenes)
+  useShaders((s) => s.currentId)
+  const manual = outputLayers().filter((l) => l.kind === 'text' && l.show === 'manual' && l.visible)
   return (
     <div className="live-fx">
-      <FxPads compact />
+      <FxPads />
       {manual.length > 0 && (
         <div className="btn-row live-fx__cues">
           {manual.map((l) => (
@@ -179,6 +183,7 @@ function AutoVjLine() {
       <span>{st.hold ? 'HOLD' : `BAR ${st.barsSince}/${interval}`}</span>
       <span>{st.lastReason ? REASON_LABEL[st.lastReason] : '—'}</span>
       <span>ENERGY {st.energy.toFixed(2)}</span>
+      {st.timeline && <TimelineNow seg={st.timeline} />}
       {st.rule && (
         <span className="autovj-rule ellipsis" title={st.rule.fallback ? '指定に合うシェーダーが無いので、全部から選んでいます' : undefined}>
           {st.rule.from === 'track' ? '曲' : 'リスト'}：{st.rule.text}
@@ -186,6 +191,16 @@ function AutoVjLine() {
         </span>
       )}
     </div>
+  )
+}
+
+/** 次の小節がタイムラインの区間なら、その名前と範囲 */
+function TimelineNow({ seg }: { seg: { target: string; start: number; bars: number } }) {
+  const name = useShaders((s) => s.list.find((x) => x.id === seg.target)?.name ?? seg.target)
+  return (
+    <span className="autovj-rule ellipsis">
+      TL：{name} · BAR {seg.start + 1}–{seg.start + seg.bars}
+    </span>
   )
 }
 
@@ -276,7 +291,14 @@ function DeckRow({
           {active && status === 'loading' ? 'LOADING' : active && status === 'paused' ? 'PAUSED' : mixing ? 'MIX IN' : role}
         </span>
         <div className="deck__title">
-          <div className="ellipsis deck__name">{track?.title ?? '—'}</div>
+          <div className="ellipsis deck__name">
+            {track?.title ?? '—'}
+            {track && (
+              <button className={`tlmark mono ${track.timeline?.length ? 'is-on' : ''}`} onClick={() => openTimeline(track.id)} title="この曲のタイムラインを開く">
+                TL
+              </button>
+            )}
+          </div>
           <div className="ellipsis deck__artist">{track?.artist || ' '}</div>
         </div>
         <dl className="deck__meta">
@@ -407,7 +429,7 @@ function PreviewMarks() {
     <>
       <span className="preview__mark preview__mark--tl">{out}</span>
       <span className="preview__mark preview__mark--tr">{current ?? '—'}</span>
-      <span className="preview__mark preview__mark--bl">{autoVj ? (vj.hold ? 'AUTO VJ · HOLD' : vj.rule?.fixed ? 'AUTO VJ · 曲の指定で固定' : `AUTO VJ · 次の切り替え ≤ ${left} BAR${left === 1 ? '' : 'S'}`) : 'MANUAL'}</span>
+      <span className="preview__mark preview__mark--bl">{autoVj ? (vj.hold ? 'AUTO VJ · HOLD' : vj.timeline ? 'TIMELINE' : vj.rule?.fixed ? 'AUTO VJ · 曲の指定で固定' : `AUTO VJ · 次の切り替え ≤ ${left} BAR${left === 1 ? '' : 'S'}`) : 'MANUAL'}</span>
       {pending && <span className="preview__mark preview__mark--br">NEXT BAR → {pending}</span>}
     </>
   )

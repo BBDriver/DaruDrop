@@ -5,6 +5,8 @@ import type { ShaderInfo } from '@shared/shader'
 import { makeUniforms, ShaderRenderer, type ParamValues } from '../../gfx/ShaderRenderer'
 import { useLibrary } from './library'
 import { msUntilNextBar } from './player'
+import { isSceneKey, sceneAsShader, sceneIdOf } from '@shared/scene'
+import { findScene, updateScene } from './scenes'
 
 export interface OutputStats {
   fps: number
@@ -15,6 +17,9 @@ export interface OutputStats {
 interface ShadersState {
   loaded: boolean
   folder: string
+  /** シェーダーフォルダのシェーダーだけ */
+  base: ShaderInfo[]
+  /** シェーダーと、保存したシーン（id は scene:<id>）を並べたもの。オートVJ・出力はこれを使う */
   list: ShaderInfo[]
   /** 出力中のシェーダー */
   currentId: string | null
@@ -54,28 +59,39 @@ interface ShadersState {
 let pendingTimer: number | null = null
 
 export const useShaders = create<ShadersState>((set, get) => {
-  const applySnapshot = (snap: ShaderLibrarySnapshot): void => {
+  /** シェーダーとシーンを並べ直す（シェーダーフォルダが変わった・シーンを保存した） */
+  const rebuild = (): void => {
+    const base = get().base
+    const byId = new Map(base.map((s) => [s.id, s]))
+    const scenes = useLibrary.getState().settings.scenes
+    const list = [...base, ...scenes.map((sc) => sceneAsShader(sc, byId.get(sc.shaderId))).filter((x): x is ShaderInfo => !!x)]
     const prev = new Map(get().list.map((s) => [s.id, s]))
-    set({ folder: snap.folder, list: snap.shaders })
-    // 変わったシェーダーだけサムネイルとエラーを作り直す
-    const changed = snap.shaders.filter((s) => prev.get(s.id)?.source !== s.source || !get().thumbnails[s.id])
+    set({ list })
+    // 変わったものだけサムネイルとエラーを作り直す
+    const changed = list.filter((s) => prev.get(s.id)?.source !== s.source || !get().thumbnails[s.id])
     void renderThumbnails(changed)
-    // 消えたシェーダーの情報を消す
-    const alive = new Set(snap.shaders.map((s) => s.id))
+    // 消えたものの情報を消す
+    const alive = new Set(list.map((s) => s.id))
     set((st) => ({
       thumbnails: Object.fromEntries(Object.entries(st.thumbnails).filter(([k]) => alive.has(k))),
       errors: Object.fromEntries(Object.entries(st.errors).filter(([k]) => alive.has(k))),
     }))
     const cur = get().currentId
     if (!cur || !alive.has(cur)) {
-      const first = snap.shaders.find((s) => !s.excluded) ?? snap.shaders[0]
+      const first = list.find((s) => !s.excluded) ?? list[0]
       get().select(first?.id ?? '')
     }
+  }
+
+  const applySnapshot = (snap: ShaderLibrarySnapshot): void => {
+    set({ folder: snap.folder, base: snap.shaders })
+    rebuild()
   }
 
   return {
     loaded: false,
     folder: '',
+    base: [],
     list: [],
     currentId: null,
     errors: {},
@@ -89,10 +105,13 @@ export const useShaders = create<ShadersState>((set, get) => {
 
     async init() {
       window.daru.shaders.onChanged(applySnapshot)
+      useLibrary.subscribe((s, prev) => {
+        if (s.settings.scenes !== prev.settings.scenes && get().loaded) rebuild()
+      })
       window.daru.output.onState((output) => set({ output, stats: output.open ? get().stats : null }))
       const [snap, output] = await Promise.all([window.daru.shaders.get(), window.daru.output.getState()])
       const last = useLibrary.getState().settings.lastShaderId
-      if (last && snap.shaders.some((s) => s.id === last)) set({ currentId: last })
+      if (last && (snap.shaders.some((s) => s.id === last) || (isSceneKey(last) && findScene(sceneIdOf(last))))) set({ currentId: last })
       set({ output, loaded: true })
       applySnapshot(snap)
     },
@@ -134,6 +153,12 @@ export const useShaders = create<ShadersState>((set, get) => {
     },
 
     setParam(id, name, value) {
+      if (isSceneKey(id)) {
+        const sc = findScene(sceneIdOf(id))
+        if (sc) updateScene(sc.id, { params: { ...sc.params, [name]: value } })
+        set((x) => ({ paramShift: Object.fromEntries(Object.entries(x.paramShift).filter(([k]) => k !== id)) }))
+        return
+      }
       const st = useLibrary.getState().settings
       const cur = st.shaderParams[id] ?? {}
       useLibrary.getState().updateSettings({ shaderParams: { ...st.shaderParams, [id]: { ...cur, [name]: value } } })
@@ -142,6 +167,11 @@ export const useShaders = create<ShadersState>((set, get) => {
     },
 
     resetParams(id) {
+      if (isSceneKey(id)) {
+        updateScene(sceneIdOf(id), { params: {} })
+        set((x) => ({ paramShift: Object.fromEntries(Object.entries(x.paramShift).filter(([k]) => k !== id)) }))
+        return
+      }
       const st = useLibrary.getState().settings
       const rest = { ...st.shaderParams }
       delete rest[id]
@@ -150,16 +180,19 @@ export const useShaders = create<ShadersState>((set, get) => {
     },
 
     setEnergyRange(id, range) {
+      if (isSceneKey(id)) return updateScene(sceneIdOf(id), { energyRange: range })
       void window.daru.shaders.updateMeta(id, { energyRange: range })
     },
 
     toggleFavorite(id) {
       const s = get().list.find((x) => x.id === id)
+      if (s && isSceneKey(id)) return updateScene(sceneIdOf(id), { favorite: !s.favorite })
       if (s) void window.daru.shaders.updateMeta(id, { favorite: !s.favorite })
     },
 
     toggleExcluded(id) {
       const s = get().list.find((x) => x.id === id)
+      if (s && isSceneKey(id)) return updateScene(sceneIdOf(id), { excluded: !s.excluded })
       if (s) void window.daru.shaders.updateMeta(id, { excluded: !s.excluded })
     },
   }
@@ -174,8 +207,17 @@ export function paramValues(id: string): ParamValues {
   if (!s) return {}
   const out: ParamValues = {}
   for (const p of s.params) out[p.name] = p.default
-  Object.assign(out, useLibrary.getState().settings.shaderParams[id] ?? {}, useShaders.getState().paramShift[id] ?? {})
+  Object.assign(out, savedParams(id) ?? {}, useShaders.getState().paramShift[id] ?? {})
   return out
+}
+
+/** 手で決めて保存したパラメータの値（シーンはシーンの値、シェーダーは settings.json の値） */
+export function savedParams(id: string): ParamValues | undefined {
+  if (isSceneKey(id)) {
+    const sc = findScene(sceneIdOf(id))
+    return sc && Object.keys(sc.params).length > 0 ? sc.params : undefined
+  }
+  return useLibrary.getState().settings.shaderParams[id]
 }
 
 export function setShaderError(id: string, error: string | null): void {

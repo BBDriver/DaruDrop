@@ -6,11 +6,27 @@ import { useTransitionEdit } from '../state/transitionEdit'
 import { useAnalysis } from '../state/analysis'
 import { useShaders } from '../state/shaders'
 import { useLayers } from '../state/layers'
+import { useUi } from '../state/ui'
+import { useSceneEdit } from '../state/sceneEdit'
+import { useTimelineEdit } from '../state/timelineEdit'
 
-export const SCREENS = ['LIVE', 'LIBRARY', 'TRACKS', 'TRANSITION', 'SHADERS', 'LAYERS', 'SETTINGS', 'EDITOR'] as const
+export const SCREENS = ['LIVE', 'LIBRARY', 'TRACKS', 'TRANSITION', 'TIMELINE', 'SHADERS', 'SCENES', 'OVERLAY', 'EDITOR', 'SETTINGS'] as const
 export type Screen = (typeof SCREENS)[number]
-/** 上のタブに出す画面。TRANSITION はプレイリストの曲と曲のあいだ（LIVE の EDIT）から開く */
-export const NAV_SCREENS = SCREENS.filter((s) => s !== 'TRANSITION' && s !== 'EDITOR')
+
+/** 上のタブは4つ。MUSIC と VISUAL は下の段に子タブを出す。TRANSITION・TIMELINE・EDITOR はタブに出さず、曲やシェーダーから開く */
+export const GROUPS = [
+  { name: 'LIVE', subs: ['LIVE'] },
+  { name: 'MUSIC', subs: ['LIBRARY', 'TRACKS'] },
+  { name: 'VISUAL', subs: ['SHADERS', 'SCENES', 'OVERLAY'] },
+  { name: 'SETTINGS', subs: ['SETTINGS'] },
+] as const satisfies readonly { name: string; subs: readonly Screen[] }[]
+export type Group = (typeof GROUPS)[number]['name']
+
+export function groupOf(s: Screen): Group {
+  if (s === 'TRANSITION' || s === 'TIMELINE') return 'MUSIC'
+  if (s === 'EDITOR') return 'VISUAL'
+  return GROUPS.find((g) => (g.subs as readonly Screen[]).includes(s))?.name ?? 'LIVE'
+}
 
 /** 左に枠囲みのロゴ、中央に仕様書風の3行、右に画面リンク */
 export function Header({ screen, onScreen }: { screen: Screen; onScreen: (s: Screen) => void }) {
@@ -47,18 +63,40 @@ export function Header({ screen, onScreen }: { screen: Screen; onScreen: (s: Scr
       ) : (
         <ScreenSpec screen={screen} deckLine={deckLine} libLine={libLine} />
       )}
-      <nav className="app-header__nav">
-        {NAV_SCREENS.map((s) => (
-          <button
-            key={s}
-            className={`navlink ${s === screen || (screen === 'TRANSITION' && s === transitionHome) || (screen === 'EDITOR' && s === 'SHADERS') ? 'is-on' : ''}`}
-            onClick={() => onScreen(s)}
-          >
-            {s}
+      <Nav screen={screen} onScreen={onScreen} home={screen === 'TRANSITION' ? transitionHome : screen} />
+    </header>
+  )
+}
+
+/** 上の段に4つのタブ、下の段に子タブ（MUSIC・VISUAL）。TRANSITION などタブに出さない画面は、開いた元のタブを光らせる */
+function Nav({ screen, onScreen, home }: { screen: Screen; onScreen: (s: Screen) => void; home: Screen }) {
+  const lastSub = useUi((s) => s.lastSub)
+  const sceneDirty = useSceneEdit((s) => !!s.scene && (s.scene.isNew || JSON.stringify({ ...s.scene.scene, updatedAt: '' }) !== s.scene.saved))
+  const overlayDirty = useSceneEdit((s) => !!s.overlay && JSON.stringify(s.overlay.scene.layers) !== s.overlay.saved)
+  const lit: Screen = screen === 'EDITOR' ? 'SHADERS' : screen === 'TIMELINE' ? (useTimelineEdit.getState().returnTo ?? 'TRACKS') : home
+  const group = groupOf(lit)
+  const cur = GROUPS.find((g) => g.name === group)!
+  const dirtyOf = (s: Screen): boolean => (s === 'SCENES' && sceneDirty) || (s === 'OVERLAY' && overlayDirty)
+  return (
+    <nav className="app-header__nav">
+      <div className="app-header__tabs">
+        {GROUPS.map((g) => (
+          <button key={g.name} className={`navlink ${g.name === group ? 'is-on' : ''}`} onClick={() => onScreen(lastSub[g.name] ?? g.subs[0])}>
+            {g.name}
           </button>
         ))}
-      </nav>
-    </header>
+      </div>
+      {cur.subs.length > 1 && (
+        <div className="app-header__subs">
+          {cur.subs.map((s) => (
+            <button key={s} className={`sublink ${s === lit ? 'is-on' : ''}`} onClick={() => onScreen(s)}>
+              {dirtyOf(s) ? '● ' : ''}
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+    </nav>
   )
 }
 
@@ -91,6 +129,7 @@ function ScreenSpec({ screen, deckLine, libLine }: { screen: Screen; deckLine: s
   const shaderFolder = useShaders((s) => s.folder)
   const autoVj = useLibrary((s) => s.settings.autoVj)
   const layers = useLibrary((s) => s.settings.layers)
+  const scenes = useLibrary((s) => s.settings.scenes)
   const fxAuto = useLibrary((s) => s.settings.fxAuto)
   const mediaFolder = useLayers((s) => s.media?.folder ?? '')
   const mediaCount = useLayers((s) => s.media?.files.length ?? 0)
@@ -110,8 +149,11 @@ function ScreenSpec({ screen, deckLine, libLine }: { screen: Screen; deckLine: s
     case 'SHADERS':
       lines = [`Shaders: ${shaderCount}${shaderErrors ? ` · ${shaderErrors} errors` : ''}`, `Folder: ${shaderFolder || '—'}`, `Auto VJ: ${autoVj ? 'on' : 'off'}`]
       break
-    case 'LAYERS':
-      lines = [`Layers: ${layers.length} · shown ${layers.filter((l) => l.visible).length}`, `Media: ${mediaFolder || '—'} · ${mediaCount} files`, `FX: auto ${fxAuto ? 'on' : 'off'}`]
+    case 'SCENES':
+      lines = [`Scenes: ${scenes.length} · Edit is offline (ON AIR to output)`, `Media: ${mediaFolder || '—'} · ${mediaCount} files`, `FX: auto ${fxAuto ? 'on' : 'off'}`]
+      break
+    case 'OVERLAY':
+      lines = [`Overlay: ${layers.length} layers · shown ${layers.filter((l) => l.visible).length}`, `Media: ${mediaFolder || '—'} · ${mediaCount} files`, 'Shown over plain shaders (and scenes with overlay on)']
       break
     case 'SETTINGS':
       lines = ['Settings: saved automatically', libLine, `Source: ${folders.length} folders`]

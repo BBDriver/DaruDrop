@@ -18,7 +18,8 @@ import { useShaders } from './state/shaders'
 import { useUi } from './state/ui'
 import { TransitionScreen } from './screens/TransitionScreen'
 import { ShaderEditScreen } from './screens/ShaderEditScreen'
-import { LayersScreen } from './screens/LayersScreen'
+import { OverlayScreen, ScenesScreen } from './screens/ScenesScreen'
+import { TimelineScreen } from './screens/TimelineScreen'
 import { fxDown, fxUp, startLayers } from './state/layers'
 import { FX_KINDS } from '@shared/layers'
 
@@ -127,8 +128,12 @@ export function App() {
           <ShaderEditScreen />
         ) : screen === 'SHADERS' ? (
           <ShadersScreen />
-        ) : screen === 'LAYERS' ? (
-          <LayersScreen />
+        ) : screen === 'SCENES' ? (
+          <ScenesScreen />
+        ) : screen === 'OVERLAY' ? (
+          <OverlayScreen />
+        ) : screen === 'TIMELINE' ? (
+          <TimelineScreen />
         ) : screen === 'SETTINGS' ? (
           <SettingsScreen />
         ) : (

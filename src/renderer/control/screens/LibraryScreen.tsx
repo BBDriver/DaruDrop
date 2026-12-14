@@ -1,3 +1,4 @@
+import { openTimeline } from '../state/timelineEdit'
 import { VisualRuleEditor } from '../components/VisualRuleEditor'
 import { describeRule } from '@shared/visualRule'
 import { MixChip } from '../components/NextMix'
@@ -405,6 +406,16 @@ function SortableRow({
           <span className="vmark mono small" title={`この曲のシェーダーの指定：${describeRule(track.visual, (id) => id)}`}>
             {track.visual.fixed ? '▣' : '◧'}
           </span>
+        )}
+        {track && (
+          <button
+            className={`tlmark mono ${track.timeline?.length ? 'is-on' : ''}`}
+            onClick={(e) => (e.stopPropagation(), openTimeline(track.id))}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title={track.timeline?.length ? `タイムライン：${track.timeline.length} 区間（押して編集）` : 'タイムラインを開く（小節にシーン・シェーダーを割り当てる）'}
+          >
+            TL
+          </button>
         )}
       </td>
       <td className="ellipsis dim">{track?.artist ?? ''}</td>

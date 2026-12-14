@@ -1,18 +1,14 @@
 // レイヤー（L-1・L-2・L-4・L-5）と全体の仕上げ（V-5）、ドロップの見分け（A-1）の、操作画面側の状態。
-// レイヤーの組とオートの設定は settings.json に保存する。押しているパッドや「手で」出した時刻は保存しない
+// レイヤーの組の編集は sceneEdit.ts（下書き）。ここは出力中のもの：押しているパッドや「手で」出した時刻（保存しない）
 import { create } from 'zustand'
 import { wallMs } from '@shared/beatClock'
 import {
   initialDropState,
-  MAX_LAYERS,
-  newImageLayer,
-  newTextLayer,
   NO_TRACK,
   onDropBar,
   type DropState,
   type FxKind,
   type FxState,
-  type Layer,
   type MediaSnapshot,
   type NowPlaying,
 } from '@shared/layers'
@@ -22,8 +18,6 @@ import { player, playingTempo } from './player'
 
 interface LayersState {
   media: MediaSnapshot | null
-  /** LAYERS 画面で選んでいるレイヤー */
-  selected: string | null
   /** 「手で」出した時刻（壁時計 ms） */
   cues: Record<string, number>
   held: FxKind[]
@@ -40,7 +34,6 @@ interface LayersState {
 
 export const useLayers = create<LayersState>(() => ({
   media: null,
-  selected: null,
   cues: {},
   held: [],
   flashAt: null,
@@ -52,15 +45,6 @@ export const useLayers = create<LayersState>(() => ({
   lastDropAt: null,
 }))
 
-const layersOf = (): Layer[] => useLibrary.getState().settings.layers
-
-function commit(layers: Layer[]): void {
-  useLibrary.getState().updateSettings({ layers })
-}
-
-let idSeq = 0
-const newId = (): string => `l${Date.now().toString(36)}${(idSeq++).toString(36)}`
-
 export async function refreshMedia(): Promise<void> {
   try {
     const media = await window.daru.media.list()
@@ -70,45 +54,7 @@ export async function refreshMedia(): Promise<void> {
   }
 }
 
-export function addImageLayer(file: string): void {
-  const ls = layersOf()
-  if (ls.length >= MAX_LAYERS) return
-  const l = newImageLayer(newId(), file)
-  commit([l, ...ls])
-  useLayers.setState({ selected: l.id })
-}
-
-export function addTextLayer(): void {
-  const ls = layersOf()
-  if (ls.length >= MAX_LAYERS) return
-  const l = newTextLayer(newId())
-  commit([l, ...ls])
-  useLayers.setState({ selected: l.id })
-}
-
-export function updateLayer(id: string, patch: Partial<Layer>): void {
-  let ls = layersOf().map((l) => (l.id === id ? ({ ...l, ...patch } as Layer) : l))
-  // シェーダーに渡す番号は1つのレイヤーだけ（同じ番号を選んだら、ほかのものは外す）
-  if (patch.tex !== undefined && patch.tex >= 0) ls = ls.map((l) => (l.id !== id && l.tex === patch.tex ? { ...l, tex: -1 } : l))
-  commit(ls)
-}
-
-export function removeLayer(id: string): void {
-  commit(layersOf().filter((l) => l.id !== id))
-  useLayers.setState((s) => ({ selected: s.selected === id ? null : s.selected }))
-}
-
-/** dir：-1 で手前へ、+1 で奥へ */
-export function moveLayer(id: string, dir: -1 | 1): void {
-  const ls = [...layersOf()]
-  const i = ls.findIndex((l) => l.id === id)
-  const j = i + dir
-  if (i < 0 || j < 0 || j >= ls.length) return
-  ;[ls[i], ls[j]] = [ls[j], ls[i]]
-  commit(ls)
-}
-
-/** 文字のレイヤーを今出す（「手で」・テロップのボタン） */
+/** 出力中の文字のレイヤーを今出す（LIVE の「手で」のボタン） */
 export function cueLayer(id: string): void {
   useLayers.setState((s) => ({ cues: { ...s.cues, [id]: wallMs() } }))
 }

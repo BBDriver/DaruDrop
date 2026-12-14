@@ -3,6 +3,13 @@ import { useLibrary } from './library'
 import { currentBeatClock, player } from './player'
 import { paramValues, setShaderError, useShaders } from './shaders'
 import { currentFx, useLayers } from './layers'
+import { effectiveLayers } from '@shared/scene'
+
+/** 出力に重ねるレイヤー（シーンを出していればシーンのもの、そうでなければ既定の重ね） */
+export function outputLayers() {
+  const st = useLibrary.getState().settings
+  return effectiveLayers(useShaders.getState().currentId, st.scenes, st.layers)
+}
 
 /**
  * 出力画面とのつなぎ。メインプロセスから受け取った MessagePort で、
@@ -32,7 +39,7 @@ function sendConfig(): void {
 }
 
 function sendLayers(): void {
-  send({ type: 'layers', layers: useLibrary.getState().settings.layers, cues: useLayers.getState().cues })
+  send({ type: 'layers', layers: outputLayers(), cues: useLayers.getState().cues })
 }
 
 function sendScene(): void {
@@ -89,7 +96,10 @@ export function startOutputBridge(): void {
   useShaders.subscribe((s, prev) => {
     const cur = s.list.find((x) => x.id === s.currentId)
     const old = prev.list.find((x) => x.id === prev.currentId)
-    if (s.currentId !== prev.currentId) sendCurrentShader(true)
+    if (s.currentId !== prev.currentId) {
+      sendCurrentShader(true)
+      sendLayers()
+    }
     else if (cur?.source !== old?.source || s.paramShift !== prev.paramShift || cur?.params !== old?.params) sendCurrentShader()
     if (s.look !== prev.look) sendLook()
   })
@@ -97,7 +107,8 @@ export function startOutputBridge(): void {
   useLibrary.subscribe((s, prev) => {
     if (s.settings.renderScale !== prev.settings.renderScale || s.settings.avOffsetMs !== prev.settings.avOffsetMs) sendConfig()
     if (s.settings.shaderParams !== prev.settings.shaderParams) sendCurrentShader()
-    if (s.settings.layers !== prev.settings.layers) sendLayers()
+    if (s.settings.layers !== prev.settings.layers || s.settings.scenes !== prev.settings.scenes) sendLayers()
+    if (s.settings.scenes !== prev.settings.scenes) sendCurrentShader()
     if (s.settings.fxAuto !== prev.settings.fxAuto || s.settings.fxAutoAmount !== prev.settings.fxAutoAmount) send({ type: 'fx', fx: currentFx() })
   })
 

@@ -1,3 +1,4 @@
+import { openTimeline } from '../state/timelineEdit'
 import { VisualRuleEditor } from '../components/VisualRuleEditor'
 import { setTrackVisual } from '../state/visual'
 // TRACKS：曲ごとの拍グリッド・BPM・キーの確認と手直し（F-05〜F-07, F-23）
@@ -227,6 +228,9 @@ function TrackEditor({ track }: { track: Track }) {
             title="拍ごとにクリックを鳴らす（小節の頭は高い音）。耳で拍のずれを確かめる"
           >
             CLICK
+          </button>
+          <button className={`btn ${track.timeline?.length ? 'is-on' : ''}`} onClick={() => openTimeline(track.id)} title="タイムライン：この曲の小節にシーン・シェーダーを割り当てる">
+            TIMELINE{track.timeline?.length ? ` · ${track.timeline.length}` : ''}
           </button>
           <button className={`btn ${follow ? 'is-on' : ''}`} onClick={() => setFollow(!follow)} title="再生位置に合わせて表示を動かす">
             FOLLOW

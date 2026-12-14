@@ -1,5 +1,7 @@
 import type { VisualRule } from './visualRule'
 import type { Layer } from './layers'
+import type { Scene } from './scene'
+import type { TimelineSegment } from './timeline'
 import type { PresetId, TransitionRecord } from './transition'
 
 /** テンポ伸縮のエンジン（未決事項：聞き比べて決める） */
@@ -42,6 +44,8 @@ export interface Track {
   preferredShaders: string[]
   /** この曲で使うシェーダーの指定（固定・タグで絞る・除外）。無ければプレイリストの指定、それも無ければ全部 */
   visual?: VisualRule | null
+  /** タイムライン：小節ごとに出すシェーダー・シーン（無い所はオートVJ） */
+  timeline?: TimelineSegment[]
   beatGrid: BeatGridSection[]
   /** 取り込み時の解析が終わった日時（失敗も含む）。null は未解析。終わった曲は再解析しない */
   analyzedAt: string | null
@@ -125,6 +129,8 @@ export interface Settings {
   fxAuto: boolean
   /** オートの仕上げの強さ 0〜1 */
   fxAutoAmount: number
+  /** 保存したシーン（シェーダー＋レイヤー＋パラメータ） */
+  scenes: Scene[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -158,6 +164,7 @@ export const DEFAULT_SETTINGS: Settings = {
   layers: [],
   fxAuto: true,
   fxAutoAmount: 0.7,
+  scenes: [],
 }
 
 export interface LibrarySnapshot {
@@ -206,6 +213,7 @@ export type TrackPatch = Partial<
     | 'analyzedAt'
     | 'analysisError'
     | 'visual'
+    | 'timeline'
   >
 >
 

@@ -6,6 +6,8 @@ import { currentBeatClock, DISPLAY_LEAD_SEC, player } from '../state/player'
 import { paramValues, useShaders } from '../state/shaders'
 import { LayerScene } from '../../gfx/LayerScene'
 import { currentFx, useLayers } from '../state/layers'
+import { effectiveLayers } from '@shared/scene'
+import { NO_FX, type Layer } from '@shared/layers'
 
 /**
  * 出力のプレビュー。出力画面と同じシェーダー・同じ解析値で、操作画面の中に小さく描く。
@@ -27,6 +29,9 @@ export function ShaderPreview({
   timeScale,
   resetKey,
   overlay = 'all',
+  layers,
+  cues,
+  liveFx = true,
 }: {
   scale?: number
   /** 試し見（S-1）：出力中のものではなく、このシェーダーを描く */
@@ -45,13 +50,21 @@ export function ShaderPreview({
   resetKey?: number
   /** レイヤーと仕上げ。all は出力と同じ、texOnly はシェーダーに渡す画像（u_tex0〜3）だけ（試し見・エディタ） */
   overlay?: 'all' | 'texOnly'
+  /** シーンの編集：保存前のレイヤー（無ければ、描いているもの（シーン・シェーダー）に合わせた出力と同じレイヤー） */
+  layers?: Layer[]
+  /** シーンの編集：「今出す」を押した時刻 */
+  cues?: Record<string, number>
+  /** 出力の仕上げ（FX）も映す。編集・試し見では false */
+  liveFx?: boolean
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   // 描画の部品は作り直さず、見せるものだけ差し替える
-  const want = useRef({ shaderId, source, onCompile, params, timeScale, resetKey })
-  want.current = { shaderId, source, onCompile, params, timeScale, resetKey }
+  const want = useRef({ shaderId, source, onCompile, params, timeScale, resetKey, layers, cues, liveFx })
+  want.current = { shaderId, source, onCompile, params, timeScale, resetKey, layers, cues, liveFx }
   const applyRef = useRef<(() => void) | null>(null)
+  const syncRef = useRef<(() => void) | null>(null)
   useEffect(() => applyRef.current?.(), [shaderId, source, params])
+  useEffect(() => syncRef.current?.(), [layers, cues, liveFx, shaderId])
 
   useEffect(() => {
     const host = hostRef.current!
@@ -72,11 +85,14 @@ export function ShaderPreview({
     renderer.scene = scene
     const syncScene = (): void => {
       const ly = useLayers.getState()
-      scene.setLayers(useLibrary.getState().settings.layers)
-      scene.setCues(ly.cues)
+      const w = want.current
+      const st = useLibrary.getState().settings
+      scene.setLayers(w.layers ?? effectiveLayers(w.shaderId ?? useShaders.getState().currentId, st.scenes, st.layers))
+      scene.setCues(w.cues ?? ly.cues)
       scene.setNowPlaying(ly.nowPlaying)
-      scene.setFx(currentFx())
+      scene.setFx(w.liveFx ? currentFx() : NO_FX)
     }
+    syncRef.current = syncScene
     syncScene()
     const unsubLayers = useLayers.subscribe((s, prev) => {
       if (s.mediaEpoch !== prev.mediaEpoch) scene.reload()
@@ -99,10 +115,14 @@ export function ShaderPreview({
     applyRef.current = apply
     onRenderer?.(renderer)
     apply()
-    const unsub = useShaders.subscribe(apply)
+    const unsub = useShaders.subscribe((s, prev) => {
+      apply()
+      if (s.currentId !== prev.currentId) syncScene()
+    })
     const unsubLib = useLibrary.subscribe((st, prev) => {
       if (st.settings.shaderParams !== prev.settings.shaderParams) apply()
-      if (st.settings.layers !== prev.settings.layers || st.settings.fxAuto !== prev.settings.fxAuto || st.settings.fxAutoAmount !== prev.settings.fxAutoAmount) syncScene()
+      if (st.settings.scenes !== prev.settings.scenes) apply()
+      if (st.settings.layers !== prev.settings.layers || st.settings.scenes !== prev.settings.scenes || st.settings.fxAuto !== prev.settings.fxAuto || st.settings.fxAutoAmount !== prev.settings.fxAutoAmount) syncScene()
     })
     // u_mouse：プレビューの上のマウスの位置（離れても最後の位置のまま。glslCanvas と同じ）。
     // エディタではコードが上に重なるので、canvas ではなく親で受ける
@@ -146,6 +166,7 @@ export function ShaderPreview({
     raf = requestAnimationFrame(frame)
     return () => {
       applyRef.current = null
+      syncRef.current = null
       onRenderer?.(null)
       cancelAnimationFrame(raf)
       unsub()

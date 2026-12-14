@@ -235,6 +235,7 @@ export function ShaderEditScreen() {
               onCompile={onCompile}
               onRenderer={(r) => (renderer.current = r)}
               overlay="texOnly"
+              liveFx={false}
             />
             <div className="sedit__code" style={{ ['--chip' as string]: chip }} hidden={!showCode}>
               {tab === 'frag' ? (

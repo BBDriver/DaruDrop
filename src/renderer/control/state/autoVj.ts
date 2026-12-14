@@ -19,6 +19,7 @@ import { paramValues, useShaders } from './shaders'
 import { allowedNow, applyRule, describeRule, type RuleResult } from '@shared/visualRule'
 import type { ShaderInfo } from '@shared/shader'
 import { ruleForTrack, ruleNow } from './visual'
+import { timelineFadeSec, segmentAt } from '@shared/timeline'
 
 /**
  * オートVJ（F-19）。再生中の拍を見て、小節の最後の拍で「次の小節の頭で切り替えるか」を決め、
@@ -40,9 +41,11 @@ export interface AutoVjStatus {
   hold: boolean
   /** 今効いている曲の指定（A-5）の説明。無ければ null */
   rule: { text: string; from: 'track' | 'playlist'; fallback: boolean; fixed: boolean } | null
+  /** 次の小節が タイムラインの区間なら、その中身（LIVE の表示用） */
+  timeline: { target: string; start: number; bars: number } | null
 }
 
-export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0, hold: false, rule: null }))
+export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0, hold: false, rule: null, timeline: null }))
 
 /** HOLD（H）：今のシェーダーのまま、オートVJに切り替えさせない */
 export function toggleHold(): void {
@@ -56,6 +59,7 @@ export const REASON_LABEL: Record<NonNullable<AutoVjStatus['lastReason']>, strin
   interval: '間隔',
   quiet: '静かな区間',
   rule: '曲の指定',
+  timeline: 'タイムライン',
   param: '色・速さだけ',
   manual: '手動',
 }
@@ -135,6 +139,8 @@ let consumedMix: string | null = null
 let switchTimer: number | null = null
 /** エンジンが自分で切り替えた直後の id（手動の切り替えと見分ける） */
 let selfSwitchId: string | null = null
+/** 前の小節が タイムラインの区間だったか */
+let inTimeline = false
 let started = false
 
 function clearTimer(): void {
@@ -187,7 +193,32 @@ function decide(): void {
   const ruled = ruledList(target)
   useAutoVj.setState({ barsSince: vj.barsSince, energy, nextBar: b ? b.bar + 1 : undefined, rule: ruleStatus(target) })
   const hold = useAutoVj.getState().hold
+  // タイムライン：次の小節に割り当てがあれば、それを出す（ほかの判断より先。HOLD 中は止める）
+  const lib = useLibrary.getState()
+  const heardTrack = b?.trackId ? lib.tracks[b.trackId] : undefined
+  const nextBar = b ? b.bar + 1 : null
+  const seg = nextBar !== null ? segmentAt(heardTrack?.timeline, nextBar) : null
+  const segOk = seg && useShaders.getState().list.some((x) => x.id === seg.target) ? seg : null
+  useAutoVj.setState({ timeline: segOk ? { target: segOk.target, start: segOk.start, bars: segOk.bars } : null })
+  if (segOk) {
+    inTimeline = true
+    if (hold || useShaders.getState().currentId === segOk.target) return
+    const fadeSec = timelineFadeSec(segOk.fade, b?.bpm ?? 120, b?.beatsPerBar ?? 4)
+    vj = { ...vj, barsSince: 0, barsSinceParam: 0, recent: [segOk.target, ...vj.recent.filter((x) => x !== segOk.target)].slice(0, 8) }
+    at(ms, () => {
+      selfSwitchId = segOk.target
+      useShaders.setState({ look: { hue: 0, speed: 1 } })
+      useShaders.getState().select(segOk.target, true, fadeSec)
+      if (fadeSec === 0) fxCut()
+      useAutoVj.setState((s) => ({ lastReason: 'timeline', switches: s.switches + 1 }))
+    })
+    return
+  }
+  // タイムラインの区間を抜けたら、次の小節の頭でオートVJの選んだものに切り替える
+  const leftTimeline = inTimeline
+  inTimeline = false
   let reason = d.switchReason
+  if (!reason && leftTimeline) reason = 'timeline'
   // 指定に合わないシェーダーが出ていたら、区切りを待たずに次の小節の頭で切り替える
   if (!reason && !hold && !allowedNow(useShaders.getState().currentId, ruled)) reason = 'rule'
   // 固定のシェーダーがもう出ているなら切り替えない
