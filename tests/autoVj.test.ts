@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_AUTO_VJ, fadeBarsFor, initialVjState, onBar, pickShader, rotateHue, shiftParams, type VjState } from '../src/shared/autoVj'
+import { DEFAULT_AUTO_VJ, fadeBarsFor, initialVjState, onBar, pickShader, rotateHue, shaderCandidates, shiftParams, type VjState } from '../src/shared/autoVj'
 
 const S = DEFAULT_AUTO_VJ
 const shaders = [
@@ -76,6 +76,24 @@ describe('pickShader', () => {
   it('除外・コンパイルエラーは選ばない', () => {
     const list = shaders.map((s) => ({ ...s, excluded: s.id !== 'dots' && s.id !== 'bars' }))
     expect(pickShader(list, { energy: 0.6, recent: ['dots'], avoidRecent: 3, preferCalm: false, broken: new Set(['bars']), rnd: seeded() })).toBe('dots')
+  })
+})
+
+describe('shaderCandidates（画面の「候補」の印）', () => {
+  it('pickShader が選ぶものは、いつも候補に入っている', () => {
+    for (const energy of [0.1, 0.4, 0.7, 0.95]) {
+      const opts = { energy, recent: ['bars'], avoidRecent: 3, preferCalm: false, broken: new Set<string>() }
+      const ids = shaderCandidates(shaders, opts).map((s) => s.id)
+      for (let i = 0; i < 20; i++) expect(ids).toContain(pickShader(shaders, { ...opts, rnd: seeded(i + 1) }))
+    }
+  })
+  it('範囲に入るものが直近に使ったものだけなら、条件をゆるめた段の全部を返す', () => {
+    const ids = shaderCandidates(shaders, { energy: 0.9, recent: ['bars', 'tunnel', 'rings'], avoidRecent: 3, preferCalm: false, broken: new Set() }).map((s) => s.id)
+    expect(ids.length).toBeGreaterThan(0)
+    expect(ids).not.toContain('bars')
+  })
+  it('使えるものが無ければ空', () => {
+    expect(shaderCandidates(shaders.map((s) => ({ ...s, excluded: true })), { energy: 0.5, recent: [], avoidRecent: 3, preferCalm: false, broken: new Set() })).toEqual([])
   })
 })
 

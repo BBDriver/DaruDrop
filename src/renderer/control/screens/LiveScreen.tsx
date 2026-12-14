@@ -9,7 +9,7 @@ import { NextMixStrip } from '../components/NextMix'
 import { Frame, Panel } from '../components/Frame'
 import { ShaderPreview } from '../components/ShaderPreview'
 import { useShaders } from '../state/shaders'
-import { REASON_LABEL, toggleAutoVj, useAutoVj } from '../state/autoVj'
+import { REASON_LABEL, toggleAutoVj, useAutoVj, useVjCandidates } from '../state/autoVj'
 import { DECK_COLORS, Waveform } from '../components/Waveform'
 import { useLibrary } from '../state/library'
 import { player, toggleShuffle, usePlayer } from '../state/player'
@@ -149,6 +149,8 @@ function OutputBar({ onOpenShaders }: { onOpenShaders: () => void }) {
   const output = useShaders((s) => s.output)
   const stats = useShaders((s) => s.stats)
   const step = useShaders((s) => s.step)
+  const autoVj = useLibrary((s) => s.settings.autoVj)
+  const cand = useVjCandidates()
 
   return (
     <div className="outbar">
@@ -164,6 +166,11 @@ function OutputBar({ onOpenShaders }: { onOpenShaders: () => void }) {
         <span className="label">SHADER</span>
         <span className="ellipsis">{current?.name ?? '—'}</span>
         {error && <span className="tag tag--error">ERROR</span>}
+        {autoVj && (
+          <span className="mono small dim outbar__cand" title={`今の盛り上がり ${cand.energy.toFixed(2)} で、オートVJが次に選ぶ候補の数`}>
+            候補 {cand.ids.size}
+          </span>
+        )}
       </button>
       <span className="mono small dim outbar__stats">
         {output.open

@@ -1,9 +1,11 @@
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import {
   fadeBarsFor,
   initialVjState,
   onBar,
   pickShader,
+  shaderCandidates,
   shiftParams,
   type AutoVjSettings,
   type SwitchReason,
@@ -50,6 +52,35 @@ export function autoVjSettings(s: Settings): AutoVjSettings {
     quietMaxBars: Math.max(s.autoVjIntervalBars, 32),
     avoidRecent: s.autoVjAvoidRecent,
   }
+}
+
+/** 今の盛り上がりで、オートVJが次に選ぶ候補（ブレイクでの calm 優先は入れない） */
+export function currentCandidates(energy: number): string[] {
+  const sh = useShaders.getState()
+  return shaderCandidates(sh.list, {
+    energy,
+    recent: vj.recent.length ? vj.recent : sh.currentId ? [sh.currentId] : [],
+    avoidRecent: useLibrary.getState().settings.autoVjAvoidRecent,
+    preferCalm: false,
+    broken: new Set(Object.keys(sh.errors)),
+  }).map((s) => s.id)
+}
+
+/** 今の盛り上がりと候補（1秒ごとに更新）。SHADERS の印と LIVE の候補の数に使う */
+export function useVjCandidates(): { energy: number; ids: Set<string> } {
+  const read = (): { energy: number; ids: Set<string> } => {
+    const energy = player.analyzer.latest.energy
+    return { energy, ids: new Set(currentCandidates(energy)) }
+  }
+  const [v, setV] = useState(read)
+  // シェーダーの一覧が変わったらすぐ出し直す
+  const list = useShaders((s) => s.list)
+  useEffect(() => {
+    setV(read())
+    const t = window.setInterval(() => setV(read()), 1000)
+    return () => window.clearInterval(t)
+  }, [list])
+  return v
 }
 
 export function toggleAutoVj(): void {

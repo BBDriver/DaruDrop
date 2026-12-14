@@ -107,10 +107,34 @@ export function onBar(prev: VjState, x: BarInput, s: AutoVjSettings): BarDecisio
  */
 export function pickShader(
   list: Pick<ShaderInfo, 'id' | 'tags' | 'energyRange' | 'favorite' | 'excluded'>[],
-  opts: { energy: number; recent: string[]; avoidRecent: number; preferCalm: boolean; broken: Set<string>; rnd: () => number },
+  opts: CandidateOptions & { rnd: () => number },
 ): string | null {
+  const c = shaderCandidates(list, opts)
+  if (c.length === 0) return null
+  const weights = c.map((s) => (s.favorite ? 2 : 1))
+  let r = opts.rnd() * weights.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < c.length; i++) {
+    r -= weights[i]
+    if (r < 0) return c[i].id
+  }
+  return c[c.length - 1].id
+}
+
+export interface CandidateOptions {
+  energy: number
+  recent: string[]
+  avoidRecent: number
+  preferCalm: boolean
+  broken: Set<string>
+}
+
+/**
+ * 今オートVJが選ぶ候補（pickShader はこの中から選ぶ）。条件を強い順に試し、最初に1本以上残った段の全部を返す。
+ * SHADERS の「候補」の印と LIVE の候補の数もこれで出す（表示と実際の選び方をそろえる）
+ */
+export function shaderCandidates<T extends Pick<ShaderInfo, 'id' | 'tags' | 'energyRange' | 'excluded'>>(list: T[], opts: CandidateOptions): T[] {
   const usable = list.filter((s) => !s.excluded && !opts.broken.has(s.id))
-  if (usable.length === 0) return null
+  if (usable.length === 0) return []
   const recent = new Set(opts.recent.slice(0, Math.max(0, opts.avoidRecent)))
   const inRange = (s: (typeof usable)[number]): boolean => opts.energy >= s.energyRange[0] - 1e-9 && opts.energy <= s.energyRange[1] + 1e-9
   const isCalm = (s: (typeof usable)[number]): boolean => s.tags.includes('calm')
@@ -128,16 +152,9 @@ export function pickShader(
   ]
   for (const ok of tiers) {
     const c = usable.filter(ok)
-    if (c.length === 0) continue
-    const weights = c.map((s) => (s.favorite ? 2 : 1))
-    let r = opts.rnd() * weights.reduce((a, b) => a + b, 0)
-    for (let i = 0; i < c.length; i++) {
-      r -= weights[i]
-      if (r < 0) return c[i].id
-    }
-    return c[c.length - 1].id
+    if (c.length > 0) return c
   }
-  return null
+  return []
 }
 
 /** つなぎの種類に合わせた映像の切り替えの長さ（小節）。カットは一瞬、フェードはゆっくり */

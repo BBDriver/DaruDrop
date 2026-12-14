@@ -2176,3 +2176,30 @@ input[type='range'] {
   grid-column: 2 / -1;
   line-height: 18px;
 }
+
+/* 今の盛り上がり（縦線）と、オートVJの候補の印 */
+.energy__now {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--b-mid);
+  transition: left 0.9s linear;
+}
+.energy__status {
+  margin-top: 6px;
+}
+.shader-card__cand {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  background: var(--meter);
+  color: var(--ink);
+  border: var(--line);
+  padding: 0 6px;
+}
+.outbar__cand {
+  margin-left: auto;
+  white-space: nowrap;
+}

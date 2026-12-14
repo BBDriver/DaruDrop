@@ -3,6 +3,7 @@ import type { ShaderInfo, ShaderParam } from '@shared/shader'
 import { Frame } from '../components/Frame'
 import { useLibrary } from '../state/library'
 import { useShaders } from '../state/shaders'
+import { useVjCandidates } from '../state/autoVj'
 
 type Filter = 'ALL' | 'FAVORITES' | 'ERRORS' | 'EXCLUDED'
 const FILTERS: Filter[] = ['ALL', 'FAVORITES', 'ERRORS', 'EXCLUDED']
@@ -13,6 +14,7 @@ export function ShadersScreen() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('ALL')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const cand = useVjCandidates()
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -69,6 +71,7 @@ export function ShadersScreen() {
                 thumb={thumbnails[s.id]}
                 error={errors[s.id]}
                 onAir={s.id === currentId}
+                candidate={cand.ids.has(s.id)}
                 selected={s.id === selected?.id}
                 onSelect={() => setSelectedId(s.id)}
                 onOutput={() => useShaders.getState().select(s.id)}
@@ -80,7 +83,7 @@ export function ShadersScreen() {
       </div>
 
       <aside className="shaders__detail">
-        {selected ? <ShaderDetail shader={selected} /> : <div className="empty small">シェーダーを選んでください</div>}
+        {selected ? <ShaderDetail shader={selected} energy={cand.energy} candidate={cand.ids.has(selected.id)} /> : <div className="empty small">シェーダーを選んでください</div>}
       </aside>
     </div>
   )
@@ -91,6 +94,7 @@ function ShaderCard({
   thumb,
   error,
   onAir,
+  candidate,
   selected,
   onSelect,
   onOutput,
@@ -99,6 +103,8 @@ function ShaderCard({
   thumb: string | undefined
   error: string | undefined
   onAir: boolean
+  /** 今の盛り上がりでオートVJが選ぶ候補 */
+  candidate: boolean
   selected: boolean
   onSelect: () => void
   onOutput: () => void
@@ -114,6 +120,11 @@ function ShaderCard({
         {thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="label">{error ? 'COMPILE ERROR' : '…'}</span>}
         {onAir && <span className="shader-card__onair label">ON AIR</span>}
         {error && <span className="tag tag--error shader-card__err">ERROR</span>}
+        {candidate && (
+          <span className="shader-card__cand label" title="今の盛り上がりで、オートVJが次に選ぶ候補">
+            候補
+          </span>
+        )}
       </div>
       <div className="shader-card__meta">
         <span className="ellipsis shader-card__name">{shader.name}</span>
@@ -136,7 +147,7 @@ function ShaderCard({
   )
 }
 
-function ShaderDetail({ shader }: { shader: ShaderInfo }) {
+function ShaderDetail({ shader, energy, candidate }: { shader: ShaderInfo; energy: number; candidate: boolean }) {
   const error = useShaders((s) => s.errors[shader.id])
   const onAir = useShaders((s) => s.currentId === shader.id)
   const thumb = useShaders((s) => s.thumbnails[shader.id])
@@ -192,14 +203,14 @@ function ShaderDetail({ shader }: { shader: ShaderInfo }) {
         <div className="small">{shader.tags.join(', ') || '—'}</div>
       </section>
 
-      <EnergyRangeEditor shader={shader} />
+      <EnergyRangeEditor shader={shader} energy={energy} candidate={candidate} />
       <ParamsEditor shader={shader} />
     </div>
   )
 }
 
 /** 盛り上がりの範囲（オートVJがこのシェーダーを選ぶ energy）。つまみを離したときにシェーダーの JSON へ保存する */
-function EnergyRangeEditor({ shader }: { shader: ShaderInfo }) {
+function EnergyRangeEditor({ shader, energy, candidate }: { shader: ShaderInfo; energy: number; candidate: boolean }) {
   const [range, setRange] = useState<[number, number]>(shader.energyRange)
   useEffect(() => setRange(shader.energyRange), [shader.id, shader.energyRange])
   const [lo, hi] = range
@@ -230,6 +241,7 @@ function EnergyRangeEditor({ shader }: { shader: ShaderInfo }) {
       <div className="energy">
         <div className="energy__track">
           <span className="energy__range" style={{ left: `${lo * 100}%`, width: `${(hi - lo) * 100}%` }} />
+          <span className="energy__now" style={{ left: `${Math.min(1, Math.max(0, energy)) * 100}%` }} title={`今の盛り上がり ${energy.toFixed(2)}`} />
         </div>
         <span className="mono small">
           {lo.toFixed(2)} – {hi.toFixed(2)}
@@ -241,7 +253,10 @@ function EnergyRangeEditor({ shader }: { shader: ShaderInfo }) {
         <span className="mono small">MAX</span>
         {slider(1)}
       </div>
-      <p className="small dim">オートVJがこのシェーダーを選ぶ盛り上がりの範囲（0〜1）。シェーダーと同名の JSON に保存する</p>
+      <div className="mono small energy__status">
+        NOW {energy.toFixed(2)} · {candidate ? '候補（オートVJが次に選びうる）' : energy >= lo && energy <= hi ? '範囲内（直近に使ったため今は候補外）' : '範囲外'}
+      </div>
+      <p className="small dim">オートVJがこのシェーダーを選ぶ盛り上がりの範囲（0〜1）。縦線は今の盛り上がり。シェーダーと同名の JSON に保存する</p>
     </section>
   )
 }
