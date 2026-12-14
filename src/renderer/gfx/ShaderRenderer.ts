@@ -26,6 +26,9 @@ const UNIFORM_KEYS = [
   'u_bpm',
   'u_energy',
   'u_hue',
+  'u_timeDelta',
+  'u_frame',
+  'u_date',
 ] as const
 type UniformKey = (typeof UNIFORM_KEYS)[number]
 
@@ -164,8 +167,19 @@ export class ShaderRenderer {
     }
   }
 
+  /** 描いたフレームの数と、前のフレームの時刻（Shadertoy 形式の iFrame・iTimeDelta） */
+  private frameNo = 0
+  private lastTime: number | null = null
+  private timeDelta = 0
+  private date: [number, number, number, number] = [0, 0, 0, 0]
+
   render(u: Omit<ShaderUniforms, 'width' | 'height'>): void {
     if (this.lost) return
+    this.timeDelta = this.lastTime === null ? 0 : Math.max(0, u.time - this.lastTime)
+    this.lastTime = u.time
+    const d = new Date()
+    this.date = [d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000]
+    this.frameNo++
     const gl = this.gl
     const w = this.canvas.width
     const h = this.canvas.height
@@ -212,6 +226,9 @@ export class ShaderRenderer {
     gl.uniform1f(loc.u_bpm, u.bpm)
     gl.uniform1f(loc.u_energy, u.energy)
     gl.uniform1f(loc.u_hue, u.hue)
+    gl.uniform1f(loc.u_timeDelta, this.timeDelta)
+    gl.uniform1i(loc.u_frame, this.frameNo)
+    gl.uniform4f(loc.u_date, this.date[0], this.date[1], this.date[2], this.date[3])
     for (const [name, v] of Object.entries(p.params)) {
       let l = p.paramLoc.get(name)
       if (l === undefined) {

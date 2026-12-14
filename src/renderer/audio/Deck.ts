@@ -316,32 +316,6 @@ export class Deck {
     return true
   }
 
-  /**
-   * ビートマッチング（F-12）：抜ける曲を、at（AudioContext 時刻）から伸縮した音に切り替える（今は使っていない。入る曲を合わせる）。
-   */
-  switchStretched(at: number, stretched: AudioBuffer, plan: TempoPlan): boolean {
-    if (!this.buffer || !this.source || this.stretch) return false
-    at = this.frameTime(Math.max(at, this.ctx.currentTime + 0.02))
-    if (at >= this.plannedStop) return false
-    const old = this.source
-    const head = this.voice(stretched, at, 0, XFADE_SEC)
-    const tailAt = this.frameTime(at + stretched.length / stretched.sampleRate)
-    const tailOff = plan.inEnd - this.bufStart
-    const tail = this.voice(this.buffer, tailAt, Math.max(0, Math.min(tailOff, this.buffer.duration - 0.001)), 0)
-    this.fadeOut(old, at)
-    if (Number.isFinite(this.plannedStop)) {
-      head.node.stop(this.plannedStop)
-      tail.node.stop(this.plannedStop)
-    }
-    this.source = head
-    // 切り替えるまでは、今までどおりの位置の数え方を使う
-    this.stretch = { plan, tail, tailAt, preCtx: this.startCtxTime, preOffset: this.startOffset }
-    this.loop = null
-    this.startCtxTime = at
-    this.startOffset = plan.segments[0]?.inStart ?? 0
-    return true
-  }
-
   load(trackId: string, buffer: AudioBuffer, fullDuration?: number, bufStart = 0): void {
     this.stop()
     this.trackId = trackId

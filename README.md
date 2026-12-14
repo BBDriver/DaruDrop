@@ -69,6 +69,9 @@ tests/          単体テスト
 | `u_bpm` | 今聞こえている曲の BPM（拍が分からなければ 0） |
 | `u_energy` | 盛り上がり（0〜1、数十秒でならした値） |
 | `u_hue` | 色相のずれ（0〜1 周）。オートVJが静かな区間で動かす。使うと色が変わるようになる |
+| `u_timeDelta` | 前のフレームからの時間（秒） |
+| `u_frame` | 描いたフレームの数（int） |
+| `u_date` | 今の日時（年, 月（0〜11）, 日, 0時からの秒） |
 
 拍の値は出力デバイスの遅延を差し引いた「耳に届いている拍」に合わせてある。ずれて見えるときは SETTINGS › AUDIO の A/V OFFSET で合わせる。
 
@@ -83,7 +86,8 @@ void main() {
 ```
 
 ```glsl
-// 2) Shadertoy 形式：mainImage と iTime / iResolution が使える
+// 2) Shadertoy 形式：mainImage と iTime / iResolution / iTimeDelta / iFrame / iDate が使える
+//    （iMouse はいつも 0、iSampleRate は 48000。iChannel0〜3 はまだ使えない）
 void mainImage(out vec4 c, in vec2 p) {
   c = vec4(p / iResolution.xy, 0.5 + 0.5 * sin(iTime), 1.0);
 }

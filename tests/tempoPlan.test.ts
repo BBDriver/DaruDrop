@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { beatMatchAllowed, buildOutTempoPlan, buildTempoPlan, inAtOut, outAtIn, tempoAtOut } from '../src/shared/tempoPlan'
+import { beatMatchAllowed, buildTempoPlan, inAtOut, outAtIn, tempoAtOut } from '../src/shared/tempoPlan'
 
 const beats = (bpm: number, n: number, from = 0) => Array.from({ length: n }, (_, i) => from + (i * 60) / bpm)
 
@@ -33,32 +33,11 @@ describe('beatMatchAllowed', () => {
   })
 })
 
-describe('buildOutTempoPlan（抜ける曲を入る曲の BPM に合わせる）', () => {
+describe('outAtIn・beatMatchAllowed', () => {
   const beats = (bpm: number, n: number, from = 0): number[] => Array.from({ length: n + 1 }, (_, k) => from + (k * 60) / bpm)
 
-  it('近づける区間は 1 から tempo へ段階的、合わせる区間は tempo のまま', () => {
-    // OUT 125 BPM → IN 128 BPM：OUT を 128/125 倍に
-    const r = 128 / 125
-    const plan = buildOutTempoPlan(beats(125, 24, 10), r, 8, 16)
-    expect(plan.segments).toHaveLength(24)
-    const ts = plan.segments.map((s) => s.tempo)
-    for (let k = 1; k < 8; k++) expect(ts[k]).toBeGreaterThan(ts[k - 1])
-    expect(ts[0]).toBeGreaterThan(1)
-    expect(ts[7]).toBeLessThan(r)
-    for (let k = 8; k < 24; k++) expect(ts[k]).toBeCloseTo(r, 12)
-    // 合わせる区間の1拍は IN の拍の長さ
-    const s = plan.segments[10]
-    expect(s.outEnd - s.outStart).toBeCloseTo(60 / 128, 9)
-  })
-
-  it('近づける拍が 0 なら最初から tempo（MIX NOW）', () => {
-    const plan = buildOutTempoPlan(beats(120, 8), 1.05, 0, 8)
-    expect(plan.segments.every((s) => Math.abs(s.tempo - 1.05) < 1e-12)).toBe(true)
-    expect(plan.outDuration).toBeCloseTo(4 / 1.05, 9)
-  })
-
   it('outAtIn は inAtOut の逆', () => {
-    const plan = buildOutTempoPlan(beats(124, 12, 3), 1.03, 4, 8)
+    const plan = buildTempoPlan(beats(124, 12, 3), 1.03, 8, 4)
     for (const t of [3, 3.4, 5.01, 8.2]) {
       const o = outAtIn(plan, t)!
       expect(inAtOut(plan, o)).toBeCloseTo(t, 9)

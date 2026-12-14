@@ -69,7 +69,7 @@ Dec 12, 2026 · @Mr.BBD
 - `u_resolution`：出力解像度
 - `u_bass` / `u_mid` / `u_high`：各帯域の強さ（0〜1）
 - `u_level`：全体音量（0〜1）
-- v1で追加：`u_beat`（ビート直後に1になり減衰する値）、`u_beatPhase`（拍内の位置 0〜1）、`u_bpm`、`u_energy`（数十秒単位の盛り上がり：全体の大きさを、最近いちばん大きい音から18dB下までで0〜1にし、12秒でならす）、`u_hue`（色相のずれ 0〜1 周。オートVJが静かな区間で動かす。使うかはシェーダー次第）
+- v1で追加：`u_beat`（ビート直後に1になり減衰する値）、`u_beatPhase`（拍内の位置 0〜1）、`u_bpm`、`u_energy`（数十秒単位の盛り上がり：全体の大きさを、最近いちばん大きい音から18dB下までで0〜1にし、12秒でならす）、`u_hue`（色相のずれ 0〜1 周。オートVJが静かな区間で動かす。使うかはシェーダー次第）、`u_timeDelta`（前のフレームからの秒）、`u_frame`（フレーム数）、`u_date`（年・月・日・0時からの秒）。Shadertoy 形式（mainImage）では iTime・iResolution・iTimeDelta・iFrame・iDate・iMouse（いつも 0）・iSampleRate（48000）の名前でも使える
 
 **オートVJの切り替えルール（初期値・実機で調整）**
 

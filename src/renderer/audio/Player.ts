@@ -1235,6 +1235,8 @@ export class Player {
     if (!cur.isRunning) return
     const remaining = cur.naturalEndCtxTime - now
     const nextId = this.queue.peekNext(this.repeat)
+    // 次の曲の波形だけ先に作る（LIVE のデッキ B に出す。音の先読みは曲の終わり近くまで待つ）
+    if (nextId && !this.failed.has(nextId)) this.ensureWaveform(nextId)
 
     // 先読み（長いつなぎでも間に合うよう早めに）
     if (nextId && !this.failed.has(nextId) && remaining < PRELOAD_AHEAD_SEC + 75) {
@@ -1625,6 +1627,33 @@ export class Player {
     let start = 0
     for (const id of ['A', 'B'] as DeckId[]) if (this.decks[id].trackId === trackId && this.decks[id].isRunning) start = this.decks[id].position() + 10
     void this.newJob(trackId, 'rubberband', start).catch(() => {})
+  }
+
+  private waveformLoading = new Set<string>()
+  /** 波形を作れなかった曲（何度も読みに行かない） */
+  private waveformFailed = new Set<string>()
+
+  /**
+   * 波形だけを作る。デコードした音は持たずに捨てる（次の曲の音を早くから抱えるとメモリが増えるため）。
+   * 鳴らしている曲の伸縮などと取り合わないよう、1曲ずつ
+   */
+  private ensureWaveform(trackId: string): void {
+    if (this.waveforms.has(trackId) || this.waveformFailed.has(trackId) || this.waveformLoading.size > 0) return
+    this.waveformLoading.add(trackId)
+    void (async () => {
+      try {
+        const res = await fetch(mediaUrl(trackId))
+        if (!res.ok) throw new Error(String(res.status))
+        const buf = await this.ctx.decodeAudioData(await res.arrayBuffer())
+        if (!this.waveforms.has(trackId)) this.waveforms.set(trackId, computeWaveform(buf))
+        this.emit()
+      } catch {
+        // 読めない曲は、鳴らすときに飛ばす（ここでは覚えておくだけ）
+        this.waveformFailed.add(trackId)
+      } finally {
+        this.waveformLoading.delete(trackId)
+      }
+    })()
   }
 
   /** 元の音（デコードしただけ） */

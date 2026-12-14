@@ -43,27 +43,6 @@ export function buildTempoPlan(beatTimes: number[], tempo: number, matchBeats: n
   return { segments, outDuration: out, inEnd: segments.length ? segments[segments.length - 1].inEnd : beatTimes[0] ?? 0 }
 }
 
-/**
- * 抜ける曲（OUT）を入る曲（IN）の BPM に合わせる計画。beatTimes は OUT の拍の頭の時刻（秒、昇順）。
- * 最初の rampBeats 拍で 1 から tempo へ（拍ごとの段階で）近づけ、そのあと matchBeats 拍は tempo のまま。
- * tempo = IN の BPM ÷ OUT の BPM（1 より大きいと OUT を速くする）
- */
-export function buildOutTempoPlan(beatTimes: number[], tempo: number, rampBeats: number, matchBeats: number): TempoPlan {
-  const segments: TempoSegment[] = []
-  let out = 0
-  const total = Math.min(beatTimes.length - 1, rampBeats + matchBeats)
-  for (let k = 0; k < total; k++) {
-    // 区間の真ん中での値で段階的に近づける
-    const t = k < rampBeats ? 1 + (tempo - 1) * ((k + 0.5) / rampBeats) : tempo
-    const inStart = beatTimes[k]
-    const inEnd = beatTimes[k + 1]
-    const len = (inEnd - inStart) / t
-    segments.push({ inStart, inEnd, tempo: t, outStart: out, outEnd: out + len })
-    out += len
-  }
-  return { segments, outDuration: out, inEnd: segments.length ? segments[segments.length - 1].inEnd : beatTimes[0] ?? 0 }
-}
-
 /** 元の曲の中の位置（秒）→ 伸縮後の時刻（秒）。計画の範囲の外は null */
 export function outAtIn(plan: TempoPlan, inSec: number): number | null {
   for (const s of plan.segments) {

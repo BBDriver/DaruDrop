@@ -73,9 +73,17 @@ uniform float u_beatPhase;
 uniform float u_bpm;
 uniform float u_energy;
 uniform float u_hue;
+uniform float u_timeDelta;
+uniform int u_frame;
+uniform vec4 u_date;
 out vec4 fragColor;
 #define iTime u_time
 #define iResolution vec3(u_resolution, 1.0)
+#define iTimeDelta u_timeDelta
+#define iFrame u_frame
+#define iDate u_date
+#define iMouse vec4(0.0)
+#define iSampleRate 48000.0
 #line 1
 `
 
