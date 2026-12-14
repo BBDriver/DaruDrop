@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { dedupeTracksByPath } from './library/dedupe'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, net, protocol, session, shell } from 'electron'
 import { IPC, MEDIA_SCHEME } from '@shared/ipc'
@@ -138,6 +139,9 @@ function createControlWindow(): BrowserWindow {
 
 app.whenReady().then(async () => {
   await store.load()
+  // タグを書き換えて曲 ID が変わり、同じファイルが2つ並んでいたら1つにまとめる
+  const merged = await dedupeTracksByPath(store)
+  if (merged > 0) console.log(`[library] 同じファイルの曲を ${merged} 件まとめました`)
   registerMediaProtocol()
   registerIpc(store, (patch) => {
     if ('shaderFolder' in patch) void openShaderFolder()

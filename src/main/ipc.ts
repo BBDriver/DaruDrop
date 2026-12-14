@@ -5,6 +5,7 @@ import { IPC } from '@shared/ipc'
 import type { ImportProgress, ImportResult, Playlist, Settings, Track, TrackPatch } from '@shared/types'
 import type { TransitionChoice } from '@shared/transition'
 import { collectAudioFiles, readTracks } from './library/scanner'
+import { isSameSong, mergeTrack, pickBase } from '@shared/trackMerge'
 import type { LibraryStore } from './store/libraryStore'
 
 export function broadcast(channel: string, payload: unknown): void {
@@ -103,6 +104,7 @@ async function importPaths(store: LibraryStore, paths: string[]): Promise<Import
   const byFolder = folders.map((f) => ({ path: f, name: basename(f) || f, trackIds: [] as string[] }))
   const changed: Track[] = []
   const seen = new Set<string>()
+  let merged = false
   results.forEach((r, i) => {
     if (r instanceof Error) {
       result.failed.push({ filePath: files[i], reason: r.message })
@@ -116,6 +118,17 @@ async function importPaths(store: LibraryStore, paths: string[]): Promise<Import
     }
     if (seen.has(r.id)) return // 同じ中身のファイルが2つある
     seen.add(r.id)
+    // 同じパスに前の ID の曲がある（タグを書き換えた）：前の曲の BPM・1拍目などを引き継いでまとめる
+    const olds = store.tracksAtPath(r.filePath, r.id).filter((t) => isSameSong(t, r))
+    if (olds.length > 0) {
+      const cur = store.getTrack(r.id)
+      store.mergeTracks([{ oldIds: olds.map((t) => t.id), merged: mergeTrack(pickBase(cur ? [...olds, cur] : olds), r) }])
+      merged = true
+      result.updated++
+      result.trackIds.push(r.id)
+      changed.push(store.getTrack(r.id)!)
+      return
+    }
     const kind = store.upsertTrack(r)
     if (kind === 'added') result.added++
     else result.updated++
@@ -123,7 +136,9 @@ async function importPaths(store: LibraryStore, paths: string[]): Promise<Import
     changed.push(store.getTrack(r.id)!)
   })
   result.folders = byFolder.filter((g) => g.trackIds.length > 0)
-  if (changed.length > 0) broadcast(IPC.tracksChanged, changed)
+  // まとめた曲があれば、プレイリスト・つなぎも変わるので丸ごと送り直す
+  if (merged) broadcast(IPC.libraryReplaced, store.snapshot())
+  else if (changed.length > 0) broadcast(IPC.tracksChanged, changed)
   sendProgress({ total: files.length, done: files.length, current: null, finished: true })
   return result
 }

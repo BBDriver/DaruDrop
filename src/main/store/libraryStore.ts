@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { pathKey, remapPlaylists, remapTransitions } from '@shared/trackMerge'
 import { sanitizeLayers } from '@shared/layers'
 import { sanitizeScenes } from '@shared/scene'
 import { sanitizeTimeline } from '@shared/timeline'
@@ -96,6 +97,38 @@ export class LibraryStore {
     })
     this.saveTracks()
     return 'updated'
+  }
+
+  /** パスが同じで ID が違う、ほかの曲（タグを書き換える前の同じファイル） */
+  tracksAtPath(filePath: string, exceptId: string): Track[] {
+    const key = pathKey(filePath)
+    return this.allTracks().filter((t) => t.id !== exceptId && pathKey(t.filePath) === key)
+  }
+
+  /**
+   * 同じファイルの前の曲（oldIds）を、新しい曲 merged にまとめる。
+   * プレイリスト・BPM の変更・つなぎの設定の曲 ID も置き換える
+   */
+  mergeTracks(merges: { oldIds: string[]; merged: Track }[]): void {
+    if (merges.length === 0) return
+    const map = new Map<string, string>()
+    for (const m of merges) {
+      for (const id of m.oldIds) {
+        if (id !== m.merged.id) {
+          this.tracks.delete(id)
+          map.set(id, m.merged.id)
+        }
+      }
+      this.tracks.set(m.merged.id, m.merged)
+    }
+    this.saveTracks()
+    const pl = remapPlaylists(this.playlists, map)
+    if (pl.changed) this.savePlaylists(pl.playlists)
+    const tr = remapTransitions([...this.transitions.values()], map)
+    if (tr.changed) {
+      this.transitions = new Map(tr.records.map((x) => [transitionKey(x.fromId, x.toId), x]))
+      this.transitionsWriter.schedule({ version: 1, transitions: tr.records })
+    }
   }
 
   updateTrack(id: string, patch: TrackPatch): Track | null {

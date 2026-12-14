@@ -155,6 +155,11 @@ export const useLibrary = create<LibraryState>((set, get) => {
           return { tracks: next }
         })
       })
+      window.daru.onLibraryReplaced((snap) => {
+        const tracks: Record<string, Track> = {}
+        for (const t of snap.tracks) tracks[t.id] = t
+        set({ tracks, playlists: snap.playlists, transitions: toTransitionMap(snap.transitions) })
+      })
       window.daru.onImportProgress((p) => set({ importProgress: p.finished ? null : p }))
       window.daru.onSettingsChanged((settings) => set({ settings }))
     },

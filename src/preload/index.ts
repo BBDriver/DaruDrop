@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC, type DaruApi, type ShaderLibrarySnapshot } from '@shared/ipc'
 import { OUTPUT_PORT_MESSAGE, type OutputState } from '@shared/output'
-import type { ImportProgress, Settings, Track } from '@shared/types'
+import type { ImportProgress, LibrarySnapshot, Settings, Track } from '@shared/types'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: Electron.IpcRendererEvent, payload: T): void => cb(payload)
@@ -26,6 +26,7 @@ const api: DaruApi = {
   getPathForFile: (file) => webUtils.getPathForFile(file),
   onImportProgress: (cb) => subscribe<ImportProgress>(IPC.importProgress, cb),
   onTracksChanged: (cb) => subscribe<Track[]>(IPC.tracksChanged, cb),
+  onLibraryReplaced: (cb) => subscribe<LibrarySnapshot>(IPC.libraryReplaced, cb),
   onSettingsChanged: (cb) => subscribe<Settings>(IPC.settingsChanged, cb),
 
   shaders: {

@@ -21,6 +21,8 @@ export const IPC = {
   rescanFolders: 'library:rescanFolders',
   importProgress: 'library:importProgress',
   tracksChanged: 'library:tracksChanged',
+  /** 曲をまとめたとき（同じファイルの ID が変わった）：曲・プレイリスト・つなぎを丸ごと送り直す */
+  libraryReplaced: 'library:replaced',
   settingsChanged: 'settings:changed',
   updateTrack: 'tracks:update',
   savePlaylists: 'playlists:save',
@@ -94,6 +96,7 @@ export interface DaruApi {
   getPathForFile(file: File): string
   onImportProgress(cb: (p: ImportProgress) => void): () => void
   onTracksChanged(cb: (tracks: Track[]) => void): () => void
+  onLibraryReplaced(cb: (snap: LibrarySnapshot) => void): () => void
   onSettingsChanged(cb: (settings: Settings) => void): () => void
 
   shaders: {
