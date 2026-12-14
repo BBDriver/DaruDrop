@@ -8,7 +8,7 @@ import { Frame } from '../components/Frame'
 import { ShaderPreview } from '../components/ShaderPreview'
 import { useDetailWaveform } from '../components/useDetailWaveform'
 import { useLibrary } from '../state/library'
-import { player, trackGrid, usePlayer } from '../state/player'
+import { player, tempoInPlaylist, trackGrid, usePlayer } from '../state/player'
 import { useShaders } from '../state/shaders'
 import {
   addSegment,
@@ -17,7 +17,10 @@ import {
   closeTimeline,
   deleteSegment,
   patchSegment,
+  pushHistory,
+  redoTimeline,
   revertTimeline,
+  undoTimeline,
   saveTimeline,
   setDraft,
   timelineDirty,
@@ -43,6 +46,9 @@ export function TimelineScreen() {
   const selected = useTimelineEdit((s) => s.selected)
   const brush = useTimelineEdit((s) => s.brush)
   const dirty = useTimelineEdit((s) => timelineDirty(s))
+  const canUndo = useTimelineEdit((s) => s.past.length > 0)
+  const canRedo = useTimelineEdit((s) => s.future.length > 0)
+  const playing = usePlayer((s) => s.status === 'playing' && s.currentTrackId === trackId)
   const list = useShaders((s) => s.list)
   const [zoom, setZoom] = useState(1)
   const [snap, setSnap] = useState(4)
@@ -58,14 +64,36 @@ export function TimelineScreen() {
     closeTimeline()
   }
 
-  // Ctrl+S で保存、Delete で選んだ区間を消す、Esc で戻る
+  // キーの操作で使う値（イベントは一度だけ付けるので ref で読む）
+  const keyRef = useRef({ snap, totalBars })
+  keyRef.current = { snap, totalBars }
+
+  // Ctrl+S で保存、Ctrl+Z・Ctrl+Shift+Z（Ctrl+Y）で戻す・やり直す、Delete で選んだ区間を消す、
+  // ←→ で選んだ区間を動かす、Shift+←→ で長さを変える（SNAP の小節ずつ）、Esc で戻る
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement
-      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+      const mod = e.ctrlKey || e.metaKey
+      if (mod && (e.key === 's' || e.key === 'S')) {
         e.preventDefault()
         e.stopPropagation()
         saveTimeline()
+      } else if (!typing && mod && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.shiftKey) redoTimeline()
+        else undoTimeline()
+      } else if (!typing && mod && (e.key === 'y' || e.key === 'Y')) {
+        e.preventDefault()
+        e.stopPropagation()
+        redoTimeline()
+      } else if (!typing && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        if (useTimelineEdit.getState().selected === null) return
+        e.preventDefault()
+        e.stopPropagation()
+        const d = (e.key === 'ArrowLeft' ? -1 : 1) * (e.altKey ? 1 : keyRef.current.snap)
+        if (e.shiftKey) nudgeSelected(0, d, keyRef.current.totalBars)
+        else nudgeSelected(d, 0, keyRef.current.totalBars)
       } else if (!typing && (e.key === 'Delete' || e.key === 'Backspace')) {
         const s = useTimelineEdit.getState().selected
         if (s !== null) {
@@ -93,14 +121,17 @@ export function TimelineScreen() {
     )
   }
 
+  // 1曲だけ聞く：次の曲へつながず、曲の終わりで止める。プレイリストで BPM を変えた曲は、その速さで鳴らす
+  // （鳴らす位置は伸縮した後の秒なので、元の曲の秒を速さの倍率で割る）
   const playFrom = (bar: number): void => {
     if (!grid) return
     const lib = useLibrary.getState()
     const pl =
       lib.playlists.find((p) => p.id === usePlayer.getState().playlistId && p.trackIds.includes(track.id)) ?? lib.playlists.find((p) => p.trackIds.includes(track.id))
-    const sec = Math.max(0, msAtBar(grid, bar) / 1000)
-    if (pl) void player.playPlaylist(pl.id, pl.trackIds, false, track.id, sec)
-    else void player.playPlaylist(`track:${track.id}`, [track.id], false, track.id, sec)
+    const tempo = pl ? tempoInPlaylist(pl.id, track.id) : 1
+    const sec = Math.max(0, msAtBar(grid, bar) / 1000 / (tempo > 0 ? tempo : 1))
+    if (pl) void player.playPlaylist(pl.id, pl.trackIds, false, track.id, sec, true)
+    else void player.playPlaylist(`track:${track.id}`, [track.id], false, track.id, sec, true)
   }
 
   return (
@@ -132,6 +163,15 @@ export function TimelineScreen() {
         </button>
         <button className="btn btn--small" disabled={!grid} onClick={() => playFrom(sel?.start ?? 0)} title="選んだ区間の頭（選んでいなければ曲の頭）から鳴らす">
           ▶ {sel ? `BAR ${sel.start + 1} から` : '頭から'}
+        </button>
+        <button className="btn btn--small" disabled={!playing} onClick={() => player.stop()} title="止める">
+          ■
+        </button>
+        <button className="btn btn--small" disabled={!canUndo} onClick={undoTimeline} title="元に戻す（Ctrl+Z）">
+          UNDO
+        </button>
+        <button className="btn btn--small" disabled={!canRedo} onClick={redoTimeline} title="やり直す（Ctrl+Shift+Z）">
+          REDO
         </button>
         <button
           className="btn btn--small"
@@ -173,12 +213,12 @@ export function TimelineScreen() {
             <Lane grid={grid} durationMs={track.durationMs} wave={wave} totalBars={totalBars} zoom={zoom} snap={snap} trackId={track.id} />
           )}
           <p className="small dim tl-hint">
-            下の帯で左右にドラッグすると区間を作ります（クリックだけなら SNAP の長さ）。区間は真ん中をドラッグで移動、端をドラッグで長さ、Delete で削除。割り当てていない所はオートVJが選びます（AUTO VJ が ON のとき。HOLD 中は止まる）。
+            下の帯で左右にドラッグすると区間を作ります（クリックだけなら SNAP の長さ）。区間は真ん中をドラッグで移動、端をドラッグで長さ、Delete で削除。選んだ区間は ←→ で移動、Shift+←→ で長さ（SNAP ずつ。Alt を足すと 1 小節ずつ）。Ctrl+Z で戻せます。ここで鳴らすと、曲の終わりまで次の曲へつながずに鳴ります。割り当てていない所はオートVJが選びます（AUTO VJ が ON のとき。HOLD 中は止まる）。
           </p>
           <Palette />
         </section>
         <aside className="tl-side">
-          <SegmentDetail seg={sel} list={list} totalBars={totalBars} onPlay={playFrom} />
+          <SegmentDetail seg={sel} list={list} totalBars={totalBars} snap={snap} onPlay={playFrom} />
         </aside>
       </div>
     </div>
@@ -298,14 +338,21 @@ function Lane({ grid, durationMs, wave, totalBars, zoom, snap, trackId }: { grid
     if (e.button !== 0) return
     e.stopPropagation()
     const el = e.currentTarget as HTMLElement
-    el.setPointerCapture(e.pointerId)
     const r = el.getBoundingClientRect()
     const mode = e.clientX - r.left < EDGE_PX ? 'start' : r.right - e.clientX < EDGE_PX ? 'end' : 'move'
     const orig = useTimelineEdit.getState().draft
     const startX = e.clientX
     setDraft(orig, seg.start)
+    // 区間が動くと帯の部品が作り直されるので、ドラッグは window で追う（離すまで続けて動かせる）
+    let pushed = false
     const move = (ev: PointerEvent): void => {
       const d = Math.round((ev.clientX - startX) / px / snap) * snap
+      if (d !== 0 && !pushed) {
+        // UNDO に積むのは、実際に動かし始めたときに1回だけ（積む前の形は orig）
+        pushed = true
+        useTimelineEdit.setState({ draft: orig })
+        pushHistory()
+      }
       if (d === 0) return setDraft(orig, seg.start)
       let next: TimelineSegment[]
       if (mode === 'move') {
@@ -322,11 +369,13 @@ function Lane({ grid, durationMs, wave, totalBars, zoom, snap, trackId }: { grid
       setDraft(next, moved?.start ?? seg.start)
     }
     const up = (): void => {
-      el.removeEventListener('pointermove', move)
-      el.removeEventListener('pointerup', up)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
     }
-    el.addEventListener('pointermove', move)
-    el.addEventListener('pointerup', up)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
 
   const ticks = []
@@ -383,15 +432,11 @@ function Palette() {
   const list = useShaders((s) => s.list)
   const errors = useShaders((s) => s.errors)
   const brush = useTimelineEdit((s) => s.brush)
-  const selected = useTimelineEdit((s) => s.selected)
   const scenes = list.filter((x) => isSceneKey(x.id))
   const shaders = list.filter((x) => !isSceneKey(x.id))
-  const selTarget = useTimelineEdit((s) => s.draft.find((x) => x.start === s.selected)?.target)
-  const cur = selTarget ?? brush ?? list[0]?.id ?? null
-  const pick = (id: string): void => {
-    useTimelineEdit.setState({ brush: id })
-    if (selected !== null) patchSegment(selected, { target: id })
-  }
+  const cur = brush ?? list[0]?.id ?? null
+  // 押しても、置いてある区間は変えない（差し替えは右の「出すもの」で）
+  const pick = (id: string): void => useTimelineEdit.setState({ brush: id })
   const chip = (id: string, name: string, scene: boolean) => (
     <button key={id} className={`tl-chip ${scene ? 'is-scene' : ''} ${cur === id ? 'is-on' : ''}`} disabled={!!errors[id]} onClick={() => pick(id)}>
       {name}
@@ -400,7 +445,7 @@ function Palette() {
   return (
     <div className="tl-palette">
       <span className="label">USE</span>
-      <span className="small dim">{selected !== null ? '押すと選んだ区間を差し替え' : '新しい区間に入れるもの'}</span>
+      <span className="small dim">新しい区間に入れるもの（置いた区間の差し替えは、右の「出すもの」で）</span>
       <div className="tl-palette__row">
         <span className="label">SCENES</span>
         {scenes.length === 0 ? <span className="small dim">なし（VISUAL › SCENES で作れる）</span> : scenes.map((s) => chip(s.id, s.name, true))}
@@ -413,7 +458,7 @@ function Palette() {
   )
 }
 
-function SegmentDetail({ seg, list, totalBars, onPlay }: { seg: TimelineSegment | null; list: { id: string; name: string }[]; totalBars: number; onPlay: (bar: number) => void }) {
+function SegmentDetail({ seg, list, totalBars, snap, onPlay }: { seg: TimelineSegment | null; list: { id: string; name: string }[]; totalBars: number; snap: number; onPlay: (bar: number) => void }) {
   const brush = useTimelineEdit((s) => s.brush)
   const draft = useTimelineEdit((s) => s.draft)
   const showId = seg?.target ?? brush ?? list[0]?.id ?? null
@@ -478,8 +523,8 @@ function SegmentDetail({ seg, list, totalBars, onPlay }: { seg: TimelineSegment 
               ))}
             </div>
           </div>
-          <BarField label="始まり（小節）" value={seg.start + 1} min={1} max={totalBars} onChange={(v) => moveTo(seg, v - 1, seg.bars)} />
-          <BarField label="長さ（小節）" value={seg.bars} min={1} max={totalBars} onChange={(v) => moveTo(seg, seg.start, v)} />
+          <BarField label="始まり（小節）" value={seg.start + 1} min={1} max={totalBars} onChange={(v) => moveTo(seg, v - 1, seg.bars)} onStep={(d) => nudgeSelected(d, 0, totalBars)} snap={snap} />
+          <BarField label="長さ（小節）" value={seg.bars} min={1} max={totalBars} onChange={(v) => moveTo(seg, seg.start, v)} onStep={(d) => nudgeSelected(0, d, totalBars)} snap={snap} />
           <p className="small dim">
             BAR {seg.start + 1}–{seg.start + seg.bars}。区間の頭の小節で切り替わり、区間の後はオートVJに戻ります。
           </p>
@@ -489,14 +534,41 @@ function SegmentDetail({ seg, list, totalBars, onPlay }: { seg: TimelineSegment 
   )
 }
 
+/** 選んだ区間を dMove 小節動かす（ほかの区間は飛び越えず、ぶつかる手前で止める）・長さを dLen 小節変える */
+function nudgeSelected(dMove: number, dLen: number, totalBars: number): void {
+  const st = useTimelineEdit.getState()
+  const seg = st.draft.find((x) => x.start === st.selected)
+  if (!seg) return
+  if (dMove !== 0) {
+    const others = st.draft.filter((x) => x.start !== seg.start)
+    let ns = Math.max(0, Math.min(totalBars - seg.bars, seg.start + dMove))
+    // ぶつかるなら、ぶつかる手前まで
+    for (const o of others) {
+      if (ns < o.start + o.bars && o.start < ns + seg.bars) ns = dMove > 0 ? Math.min(ns, o.start - seg.bars) : Math.max(ns, o.start + o.bars)
+    }
+    if (ns === seg.start || ns < 0) return
+    pushHistory()
+    setDraft(placeSegment(others, { ...seg, start: ns }), ns)
+    return
+  }
+  if (dLen !== 0) {
+    const bars = Math.max(1, Math.min(totalBars - seg.start, seg.bars + dLen))
+    const next = resizeSegment(st.draft, seg.start, seg.start, bars)
+    if (JSON.stringify(next) === JSON.stringify(st.draft)) return
+    pushHistory()
+    setDraft(next, seg.start)
+  }
+}
+
 function moveTo(seg: TimelineSegment, start: number, bars: number): void {
+  pushHistory()
   const draft = useTimelineEdit.getState().draft
   const next = resizeSegment(draft, seg.start, start, bars)
   const moved = segmentAt(next, Math.max(0, start)) ?? next.find((x) => x.target === seg.target)
   setDraft(next, moved?.start ?? null)
 }
 
-function BarField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+function BarField({ label, value, min, max, onChange, onStep, snap }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void; onStep: (d: number) => void; snap: number }) {
   const [text, setText] = useState(String(value))
   useEffect(() => setText(String(value)), [value])
   const commit = (): void => {
@@ -507,8 +579,33 @@ function BarField({ label, value, min, max, onChange }: { label: string; value: 
   return (
     <label className="params__row">
       <span className="small">{label}</span>
-      <input className="input" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
-      <span />
+      <input
+        className="input"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit()
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            onStep((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? snap : 1))
+          }
+        }}
+      />
+      <span className="btn-row tl-steps">
+        <button className="btn btn--small" onClick={(e) => (e.preventDefault(), onStep(-snap))} title={`−${snap} 小節`}>
+          −{snap}
+        </button>
+        <button className="btn btn--small" onClick={(e) => (e.preventDefault(), onStep(-1))} title="−1 小節">
+          −1
+        </button>
+        <button className="btn btn--small" onClick={(e) => (e.preventDefault(), onStep(1))} title="+1 小節">
+          +1
+        </button>
+        <button className="btn btn--small" onClick={(e) => (e.preventDefault(), onStep(snap))} title={`+${snap} 小節`}>
+          +{snap}
+        </button>
+      </span>
     </label>
   )
 }

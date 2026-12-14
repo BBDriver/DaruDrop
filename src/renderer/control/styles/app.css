@@ -2853,3 +2853,7 @@ input[type='range'] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* タイムラインの小節の ± ボタン（始まり・長さ） */
+.tl-side .params__row:has(.tl-steps) { grid-template-columns: 96px 56px minmax(0, 1fr); }
+.tl-steps { display: flex; gap: 2px; justify-content: flex-end; }
+.tl-steps .btn { min-width: 0; padding: 0 5px; }

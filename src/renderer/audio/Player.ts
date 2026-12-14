@@ -193,6 +193,8 @@ export class Player {
   /** 予約済み・進行中のつなぎ */
   private mix: ActiveMix | null = null
   private repeat = true
+  /** 1曲だけ聞く（TIMELINE で曲を通して聞きながら編集する）：次の曲へつながず、曲の終わりで止める */
+  private solo = false
   private failed = new Set<string>()
   /** 曲ごとのデコード結果（今の曲と次の曲だけ残す） */
   private buffers = new Map<string, Promise<AudioBuffer>>()
@@ -583,7 +585,7 @@ export class Player {
       status: this.status,
       playlistId: this.playlistId,
       currentTrackId: this.currentTrackId,
-      nextTrackId: this.mix?.toId ?? this.queue?.peekNext(this.repeat) ?? null,
+      nextTrackId: this.mix?.toId ?? this.peekNext() ?? null,
       activeDeck: this.active,
       deckTracks: { A: this.decks.A.trackId, B: this.decks.B.trackId },
       upcoming: this.queue?.upcoming() ?? [],
@@ -818,10 +820,13 @@ export class Player {
     trackIds: string[],
     shuffle: boolean,
     startTrackId?: string,
-    /** 最初の曲をどこから鳴らすか（秒） */
+    /** 最初の曲をどこから鳴らすか（秒。伸縮して鳴らす曲なら、伸縮した後の秒） */
     startAt = 0,
+    /** 1曲だけ聞く（次の曲へつながない） */
+    solo = false,
   ): Promise<void> {
     this.playlistId = playlistId
+    this.solo = solo
     this.queue = new PlaybackQueue(trackIds, shuffle)
     this.failed.clear()
     let first: string | null
@@ -843,8 +848,25 @@ export class Player {
     this.queue.setShuffle(shuffle)
     this.queue.setTrackIds(trackIds)
     // まだ始まっていないつなぎの相手がリストから消えた・順番が変わったら予約し直す
-    if (this.mix && this.mix.toId !== this.queue.peekNext(this.repeat)) this.cancelPendingMix()
+    if (this.mix && this.mix.toId !== this.peekNext()) this.cancelPendingMix()
     this.emit()
+  }
+
+  /** 次の曲（1曲だけ聞くときは無し） */
+  private peekNext(): string | null {
+    return this.solo ? null : (this.queue?.peekNext(this.repeat) ?? null)
+  }
+
+  /** 1曲だけ聞くモードを切り替える。抜けたら、次のつなぎをいつもどおり予約する */
+  setSolo(solo: boolean): void {
+    if (this.solo === solo) return
+    this.solo = solo
+    if (solo) this.cancelPendingMix()
+    this.emit()
+  }
+
+  get isSolo(): boolean {
+    return this.solo
   }
 
   setRepeat(repeat: boolean): void {
@@ -984,7 +1006,7 @@ export class Player {
   async mixNow(): Promise<void> {
     if (this.status !== 'playing' || !this.queue || !this.currentTrackId) return
     if (this.mix && this.ctx.currentTime >= this.mix.rampStartCtx) return
-    const nextId = this.queue.peekNext(this.repeat)
+    const nextId = this.peekNext()
     if (!nextId || this.failed.has(nextId)) return
     const token = this.playToken
     let src: MixSource
@@ -1019,7 +1041,7 @@ export class Player {
   getNextMix(): MixInfo | null {
     if (this.mix) return this.toInfo(this.mix, true)
     if (this.status !== 'playing' && this.status !== 'paused') return null
-    const nextId = this.queue?.peekNext(this.repeat)
+    const nextId = this.peekNext()
     if (!nextId || !this.currentTrackId) return null
     const src = this.mixSource(nextId)
     const plan = this.planMix(nextId, src?.duration ?? Infinity)
@@ -1234,7 +1256,7 @@ export class Player {
     const cur = this.decks[this.active]
     if (!cur.isRunning) return
     const remaining = cur.naturalEndCtxTime - now
-    const nextId = this.queue.peekNext(this.repeat)
+    const nextId = this.peekNext()
     // 次の曲の波形だけ先に作る（LIVE のデッキ B に出す。音の先読みは曲の終わり近くまで待つ）
     if (nextId && !this.failed.has(nextId)) this.ensureWaveform(nextId)
 
@@ -1693,7 +1715,7 @@ export class Player {
       if (t) keepTrack(t, this.deckTempo[id])
     }
     if (this.currentTrackId) keepTrack(this.currentTrackId, this.tempoOf(this.currentTrackId))
-    const n = this.queue?.peekNext(this.repeat)
+    const n = this.peekNext()
     if (n) keepTrack(n, this.getTrackTempo(n))
     for (const id of [...this.buffers.keys()]) {
       if (!keep.has(id)) {
