@@ -156,6 +156,10 @@ th{background:var(--soft);font:600 14px "IBM Plex Mono",monospace}
 .live .stat{padding:6px 10px;font:13px "IBM Plex Mono",monospace;border-top:1.5px solid var(--line);min-height:36px}
 .live .stat.bad{background:var(--b);color:#fff}
 .live.on{outline:3px solid var(--b);outline-offset:2px}
+.live .codeov{position:absolute;inset:0;margin:0;padding:30px 12px 10px;border:0 !important;background:transparent !important;font:11px/15px "IBM Plex Mono",monospace;color:#fff;white-space:pre;overflow:hidden;pointer-events:none;text-shadow:0 0 6px rgba(0,0,0,.9);opacity:var(--ov,.35)}
+.live .codeov[hidden]{display:none}
+.live .codeov span.new{background:rgba(255,216,77,.35);transition:background 1.2s}
+.live .codeov span{display:block;transition:background 1.2s}
 .tlm{border:1.5px solid var(--line);margin-top:12px;background:var(--bg)}
 .tlm .lane{position:relative;height:46px;background:repeating-linear-gradient(90deg,transparent 0 calc(100%/32 - 1px),color-mix(in srgb,var(--line) 15%,transparent) calc(100%/32 - 1px) calc(100%/32))}
 .tlm .seg{position:absolute;top:6px;bottom:6px;border:1.5px solid var(--line);font:12px "IBM Plex Mono",monospace;padding:2px 6px;overflow:hidden;white-space:nowrap}
@@ -344,21 +348,25 @@ float a = fract(u_barTime) * 6.2831853;</code></pre>
 <section class="band" id="g7"><div class="wrap">
   <h2><span class="tag b">G-7</span>本番中のライブコーディング：書いたものを、そのまま出力に出す</h2>
   <p>今のエディタは、出力に出すときに ON AIR を押します。これを、エディタを出力に直接つなぐモード（LIVE CODE）にします。入ると、エディタの枠が赤くなり、オートVJは HOLD になります（勝手に切り替わらないように）。</p>
+  <p>LIVE CODE 中は、出力の映像の上に、送ったコードを薄く重ねて見せます（見ている人にも、その場で書いていることが伝わるように）。送るたびに、変わった行が一瞬黄色く光ります。濃さは変えられ、重ねないこともできます。</p>
   <p>下で試せます。左のコードを書き換えると、上の「試し見」はすぐ変わります。LIVE CODE に入ってから Ctrl+Enter（または SEND）を押すと、下の「出力」にも出ます。書き間違えてエラーになっても、出力は直前の映像のまま止まりません。</p>
   <div class="ctl">
     <button id="g7live" aria-pressed="false">● LIVE CODE に入る</button>
     <button id="g7send" disabled>SEND（Ctrl+Enter）</button>
     <button id="g7auto" aria-pressed="false" disabled>止まったら自動で送る</button>
     <button id="g7err">わざとエラー</button>
+    <button id="g7ovb" class="on" aria-pressed="true">出力にコードを重ねる</button>
+    <label class="label" for="g7ovr">濃さ</label><input id="g7ovr" type="range" min="0.1" max="0.8" step="0.05" value="0.35" style="width:140px">
   </div>
   <div class="live" id="g7box">
     <textarea id="g7src" spellcheck="false" aria-label="GLSL のコード"></textarea>
     <div class="outs">
       <div class="frame ar"><canvas id="g7a"></canvas><span class="corner tl">試し見（打つたびに）</span></div>
-      <div class="frame ar"><canvas id="g7b"></canvas><span class="corner tl" id="g7olab">出力（ON AIR 中のシェーダー）</span></div>
+      <div class="frame ar"><canvas id="g7b"></canvas><pre class="codeov" id="g7ov" hidden aria-hidden="true"></pre><span class="corner tl" id="g7olab">出力（ON AIR 中のシェーダー）</span></div>
       <div class="stat" id="g7stat">LIVE CODE に入っていません。出力は変わりません。</div>
     </div>
   </div>
+  <p class="note">重ねるコードは、出力の解像度に合わせた大きさの等幅の文字で、映像の左上から並べます。長いコードは、カーソルのある行のあたりが見えるように送ります。重ねるのは LIVE CODE 中だけで、抜けたら消えます（SETTINGS で「抜けても次に切り替わるまで残す」も選べるようにします）。</p>
   <p class="note">LIVE CODE を抜けるときに、保存するか・捨てるかを聞きます。捨てても、出力は次に切り替わるまで最後に送った映像のままです。送った内容は、保存しなくてもアプリのデータフォルダに書きためておき、落ちても戻せるようにします。</p>
 </div></section>
 
@@ -408,7 +416,10 @@ float a = fract(u_barTime) * 6.2831853;</code></pre>
   <div class="decide"><h4>4. LIVE CODE で出力へ送るタイミング（G-7）</h4><ul>
     <li><span class="rec">おすすめ</span> Ctrl+Enter で送る（打ちかけの変な映像が出ない）。「止まったら自動で送る」も選べる</li>
     <li>打つのを止めたら毎回送る（今のエディタの試し見と同じ）</li></ul></div>
-  <div class="decide"><h4>5. どこまで作るか</h4><ul>
+  <div class="decide"><h4>5. LIVE CODE 中に、出力にコードを重ねるか（G-7）</h4><ul>
+    <li><span class="rec">おすすめ</span> 既定で重ねる（濃さ 35%）。送るたびに変わった行を光らせる。ボタンで消せる</li>
+    <li>既定では重ねない（ボタンで出す）</li></ul></div>
+  <div class="decide"><h4>6. どこまで作るか</h4><ul>
     <li><span class="rec">おすすめ</span> 全部（G-1 → G-3 → G-2 → G-5 → G-6 → G-7 → G-4 の FILL の順。約 5 日）</li>
     <li>★ の 3 つ（G-1・G-2・G-3）だけ先に作り、残りはそのあと決める（約 2 日半）</li></ul></div>
 </div></section>
@@ -728,13 +739,28 @@ void mainImage(out vec4 c, vec2 f){
   const stat = document.getElementById('g7stat'), box = document.getElementById('g7box'), olab = document.getElementById('g7olab');
   const bLive = document.getElementById('g7live'), bSend = document.getElementById('g7send'), bAuto = document.getElementById('g7auto');
   let live = false, autoSend = false, timer = 0, previewErr = null;
+  const ov = document.getElementById('g7ov'), ovb = document.getElementById('g7ovb'), ovr = document.getElementById('g7ovr');
+  let ovOn = true, sentLines = LIVE_SRC.split('\n');
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  const showOv = (lines, changed = new Set()) => {
+    ov.innerHTML = lines.map((l, i) => `<span class="${changed.has(i) ? 'new' : ''}">${esc(l) || ' '}</span>`).join('');
+    if (changed.size) setTimeout(() => { for (const s of ov.querySelectorAll('.new')) s.classList.remove('new'); }, 60);
+  };
+  const ovVisible = () => { ov.hidden = !(live && ovOn); };
+  ovb.addEventListener('click', () => { ovOn = !ovOn; ovb.classList.toggle('on', ovOn); ovb.setAttribute('aria-pressed', String(ovOn)); ovVisible(); });
+  ovr.addEventListener('input', () => ov.style.setProperty('--ov', ovr.value));
+  showOv(sentLines);
   let Pa = Ga?.prog(wrap(LIVE_SRC)), Pb = Gb?.prog(wrap(LIVE_SRC));
   const setStat = (txt, bad = false) => { stat.textContent = txt; stat.classList.toggle('bad', bad); };
   const send = () => {
     if (!live || !Gb) return;
     const P = Gb.prog(wrap(ta.value));
     if (P.error) setStat(`送れませんでした（出力は直前の映像のまま）：${firstError(P.error)}`, true);
-    else { Pb = P; setStat(`出力に送りました（${new Date().toLocaleTimeString()}）`); }
+    else {
+      Pb = P; setStat(`出力に送りました（${new Date().toLocaleTimeString()}）`);
+      const lines = ta.value.split('\n'); const changed = new Set(lines.map((l, i) => (l !== sentLines[i] ? i : -1)).filter((i) => i >= 0));
+      sentLines = lines; showOv(lines, changed);
+    }
   };
   const compilePreview = () => {
     if (!Ga) return;
@@ -749,7 +775,7 @@ void mainImage(out vec4 c, vec2 f){
   bLive.addEventListener('click', () => {
     live = !live; box.classList.toggle('on', live); bLive.classList.toggle('on', live); bLive.setAttribute('aria-pressed', String(live));
     bLive.textContent = live ? '■ LIVE CODE を抜ける' : '● LIVE CODE に入る';
-    bSend.disabled = bAuto.disabled = !live;
+    bSend.disabled = bAuto.disabled = !live; ovVisible();
     olab.textContent = live ? '出力（LIVE CODE · オートVJは HOLD）' : '出力（ON AIR 中のシェーダー）';
     setStat(live ? 'LIVE CODE 中です。Ctrl+Enter（または SEND）で出力に送ります。' : 'LIVE CODE を抜けました。出力は最後に送った映像のままです。');
   });
