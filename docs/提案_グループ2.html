@@ -74,21 +74,47 @@ section.band:nth-of-type(even) pre{background:var(--bg)}
 .detail{padding:12px;display:grid;gap:10px;align-content:start}
 .row{display:grid;grid-template-columns:7em minmax(0,1fr) 3.5em;gap:8px;align-items:center;font:13px "IBM Plex Mono",monospace}
 input[type=range]{width:100%;accent-color:var(--a);height:28px}
-/* エディタのモック */
-.editor{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
-@media(max-width:900px){.editor{grid-template-columns:minmax(0,1fr)}}
-.code{display:grid;grid-template-columns:3.2em minmax(0,1fr);border-right:1.5px solid var(--line);height:420px;overflow:hidden;background:var(--bg)}
-@media(max-width:900px){.code{border-right:0;border-bottom:1.5px solid var(--line);height:340px}}
-.gut{overflow:hidden;border-right:1.5px solid var(--line);background:var(--soft);font:13px/20px "IBM Plex Mono",monospace;text-align:right;padding:8px 6px 8px 0;color:var(--ink2)}
-.gut div.bad{background:var(--err);color:#fff}
-textarea#src{border:0;resize:none;padding:8px 10px;font:13px/20px "IBM Plex Mono",monospace;background:transparent;color:var(--ink);white-space:pre;overflow:auto;tab-size:2}
-.side{padding:12px;display:grid;gap:10px;align-content:start}
-.msg{font:13px/1.5 "IBM Plex Mono",monospace;min-height:3em;border:1.5px solid var(--line);padding:6px 8px;white-space:pre-wrap}
-.msg.ok{color:var(--ink2)}.msg.bad{border-color:var(--err);color:var(--err)}
-.meters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;font:12px "IBM Plex Mono",monospace}
-.meters div{border:1.5px solid var(--line);padding:2px 6px}.meters b{display:block;height:6px;background:var(--a);margin-top:3px;transition:none}
-.snips{display:flex;flex-wrap:wrap;gap:6px}
-.snips button{min-height:36px;font-size:13px;padding:0 10px}
+/* エディタ：映像の上にコードを重ね、右に欄を並べる */
+.ked{display:grid;grid-template-columns:minmax(0,1fr) 320px}
+@media(max-width:960px){.ked{grid-template-columns:minmax(0,1fr)}}
+.ktabs{display:flex;border-bottom:1.5px solid var(--line);font:13px "IBM Plex Mono",monospace;overflow-x:auto}
+.ktabs button{min-height:36px;border:0;border-right:1.5px solid var(--line);padding:0 14px;font-size:13px}
+.ktabs .sp{flex:1}
+.ktabs label{display:flex;gap:6px;align-items:center;padding:0 12px;border-left:1.5px solid var(--line);white-space:nowrap}
+.stage{position:relative;height:520px;background:#000;overflow:hidden}
+@media(max-width:960px){.stage{height:440px}}
+.stage canvas{position:absolute;inset:0}
+.ov{position:absolute;inset:0;display:grid;grid-template-columns:3.4em minmax(0,1fr);font:13px/20px "IBM Plex Mono",monospace}
+.ov.hide{display:none}
+.ln{overflow:hidden;padding:10px 0;text-align:right}
+.ln div{height:20px;padding-right:8px}
+.ln span{background:rgba(255,255,255,var(--chip));color:#666;padding:1px 4px}
+.ln .bad span{background:var(--err);color:#fff}
+.box{position:relative;overflow:hidden}
+#mir{position:absolute;left:0;top:0;margin:0;padding:10px 12px;border:0;background:none;font:inherit;white-space:pre;color:transparent;pointer-events:none}
+.mir span{background:rgba(255,255,255,var(--chip));padding:1px 0;box-shadow:4px 0 0 rgba(255,255,255,var(--chip)),-4px 0 0 rgba(255,255,255,var(--chip))}
+.mir span.bad{background:#ffd3cf;box-shadow:4px 0 0 #ffd3cf,-4px 0 0 #ffd3cf}
+.mir span.cur{background:var(--hl);box-shadow:4px 0 0 var(--hl),-4px 0 0 var(--hl)}
+textarea#src{position:absolute;inset:0;width:100%;height:100%;border:0;resize:none;margin:0;padding:10px 12px;font:inherit;background:transparent;color:#111;caret-color:var(--b);white-space:pre;overflow:auto;tab-size:2}
+textarea#src::selection{background:rgba(49,96,220,.35)}
+.err{position:absolute;left:12px;right:12px;bottom:12px;background:var(--err);color:#fff;font:13px/1.5 "IBM Plex Mono",monospace;padding:6px 10px;white-space:pre-wrap}
+.err[hidden]{display:none}
+.insp{border-left:1.5px solid var(--line);background:var(--bg);max-height:557px;overflow:auto}
+@media(max-width:960px){.insp{border-left:0;border-top:1.5px solid var(--line);max-height:none}}
+.insp details{border-bottom:1.5px solid var(--line)}
+.insp summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;padding:6px 10px;font:600 13px "IBM Plex Mono",monospace;background:var(--soft);list-style:none;min-height:36px}
+.insp summary::-webkit-details-marker{display:none}
+.insp summary::before{content:"▸";margin-right:4px}.insp details[open] summary::before{content:"▾"}
+.insp summary span{flex:1}.insp summary i{font-style:normal;font-weight:400;color:var(--ink2)}
+.kv{display:grid;grid-template-columns:6.5em minmax(0,1fr) auto;gap:6px 8px;align-items:center;padding:8px 10px;font:13px "IBM Plex Mono",monospace}
+.kv b{font-weight:400;color:var(--ink2)}
+.kv button{min-height:32px;font-size:13px;padding:0 8px}
+.kv input[type=text]{font:13px "IBM Plex Mono",monospace;border:1.5px solid var(--line);padding:4px 6px;background:var(--bg);color:var(--ink);min-height:32px}
+.graph{display:block;width:100%;height:84px;background:#000}
+.lv{height:8px;background:var(--a)}
+.lv.o{background:var(--b)}
+.snips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px}
+.snips button{min-height:34px;font-size:13px;padding:0 10px}
 .note{font-size:13px;color:var(--ink2)}
 footer{border-top:1.5px solid var(--line)}
 table{border-collapse:collapse;width:100%;font-size:15px}
@@ -110,7 +136,7 @@ th{background:var(--soft);font:600 14px "IBM Plex Mono",monospace}
       <div><b>V-1</b><span>音の形を渡す<br>約半日</span></div>
       <div><b>V-2</b><span>前のフレーム<br>約半日</span></div>
       <div><b>S-1</b><span>試し見<br>約半日</span></div>
-      <div><b>E-1〜4</b><span>エディタ<br>約1日半</span></div>
+      <div><b>E-1〜5</b><span>エディタ<br>約2日</span></div>
     </div>
   </div>
   <div class="frame ar"><canvas id="hero"></canvas>
@@ -198,25 +224,51 @@ fragColor = vec4(max(prev, ring), 1.0);</code></pre>
 </div></section>
 
 <section class="band" id="ed"><div class="wrap">
-  <h2><span class="tag b">E-1〜4</span>アプリの中で GLSL を書き、打った端から映像が変わる</h2>
+  <h2><span class="tag b">E-1〜5</span>アプリの中で GLSL を書き、打った端から映像が変わる</h2>
   <dl class="ba">
     <dt class="now">今</dt><dd>外のエディタで書いて保存し、ホットリロードで映像を見る。エラーは SHADERS の詳細に文字で出るだけ。</dd>
-    <dt>提案</dt><dd>SHADERS の EDIT から開く画面。左にコード、右に今の音で動く映像。打つのを 0.3 秒止めると自動で反映し、エラーならその行に赤い印を付けて、直前に動いていた映像を出し続ける。</dd>
+    <dt>提案</dt><dd>SHADERS の EDIT から開く画面。今の音で動く映像を大きく出し、その上にコードを重ねて書く。右の欄で、時間・音の値・スペクトラム・前のフレーム・パラメータを見ながら直せる。打つのを 0.3 秒止めると自動で反映し、エラーならその行を赤くして、直前に動いていた映像を出し続ける。</dd>
   </dl>
   <div class="app" aria-label="GLSL エディタのイメージ">
-    <div class="appbar"><span>← SHADERS　EDIT · my-rings.frag <span id="dirty"></span></span><span>
+    <div class="appbar"><span>← SHADERS　EDIT · my-rings <span id="dirty"></span></span><span>
       <button id="save">SAVE</button> <button id="revert">REVERT</button> <button>ON AIR</button></span></div>
-    <div class="editor">
-      <div class="code"><div class="gut" id="gut"></div><textarea id="src" spellcheck="false" aria-label="GLSL のコード"></textarea></div>
-      <div class="side">
-        <div class="frame ar"><canvas id="edc"></canvas><span class="corner tl">PREVIEW</span></div>
-        <div class="meters" id="meters"></div>
-        <div class="msg ok" id="msg">コンパイル OK</div>
-        <div><p class="label" style="margin:0 0 6px">スニペット（E-4・押すと入れ替わる）</p><div class="snips" id="snips"></div></div>
+    <div class="ked">
+      <div>
+        <div class="ktabs"><button class="on" id="tfrag">my-rings.frag</button><button id="tjson">my-rings.json</button><span class="sp"></span>
+          <label><input type="checkbox" id="showcode" checked> CODE</label>
+          <label>濃さ <input type="range" id="chip" min="0.3" max="1" step="0.05" value="0.86" style="width:80px"></label></div>
+        <div class="stage" id="stage">
+          <canvas id="edc"></canvas>
+          <div class="ov" id="ov" style="--chip:.86">
+            <div class="ln" id="gut"></div>
+            <div class="box"><pre class="mir" id="mir"></pre><textarea id="src" spellcheck="false" aria-label="GLSL のコード"></textarea></div>
+          </div>
+          <div class="err" id="msg" hidden></div>
+        </div>
       </div>
+      <aside class="insp" aria-label="パラメータの欄">
+        <details open><summary><span>CLOCK</span><i>u_time</i></summary>
+          <div class="kv"><b>TIME</b><span id="ktime">0.00</span><button id="kpause">⏸</button>
+            <b>SPEED</b><input type="range" id="kspeed" min="0" max="2" step="0.05" value="1"><span id="kspv">1.00</span>
+            <b></b><span class="note">0 秒に戻す</span><button id="kreset">⟲</button></div></details>
+        <details open><summary><span>AUDIO</span><i>u_bass · u_mid · u_high</i></summary>
+          <canvas class="graph" id="kgraph"></canvas>
+          <div class="kv"><b>BASS</b><div><div class="lv" id="lb"></div></div><span>〜150</span>
+            <b>MID</b><div><div class="lv" id="lm"></div></div><span>〜2k</span>
+            <b>HIGH</b><div><div class="lv o" id="lh"></div></div><span>〜16k</span>
+            <b>BEAT</b><div><div class="lv o" id="lt"></div></div><span>150</span></div></details>
+        <details open><summary><span>SPECTRUM</span><i>u_spectrum</i></summary>
+          <div style="padding:8px 10px"><div class="strip" style="margin:0"><canvas id="kstrip"></canvas></div></div></details>
+        <details><summary><span>FEEDBACK</span><i>u_prev</i></summary>
+          <div class="kv"><b>状態</b><span id="kfb">使っていない</span><button id="kclear">黒に戻す</button></div></details>
+        <details open><summary><span>PARAMS</span><i>my-rings.json</i></summary>
+          <div class="kv" id="kparams"></div>
+          <div class="kv"><input type="text" id="pname" value="glow" aria-label="足すパラメータの名前"><span class="note">float 0〜1</span><button id="padd">＋</button></div></details>
+        <details open><summary><span>SNIPPETS</span><i>E-4</i></summary><div class="snips" id="snips"></div></details>
+      </aside>
     </div>
   </div>
-  <p class="note" style="margin-top:8px">このエディタは本当に動きます。数字を書き換えたり、わざと 1 文字消したりしてみてください。見本なので保存はされません。アプリでは CodeMirror を使い、色分けと u_ の候補（E-2）も付きます。</p>
+  <p class="note" style="margin-top:8px">このエディタは本当に動きます。数字を書き換えたり、わざと 1 文字消したりしてみてください。PARAMS の ＋ でスライダーと uniform の宣言が足されます。CODE を外すと映像だけになります。見本なので保存はされません。アプリでは CodeMirror を使い、色分けと u_ の候補（E-2）も付きます。</p>
   <table class="stack" style="margin-top:16px">
     <thead><tr><th>段階</th><th>中身</th><th>大きさ</th></tr></thead>
     <tbody>
@@ -306,7 +358,7 @@ function demo(canvas, src, feedback){
     const r = build(HEAD + body);
     if (r.error) return r.error;
     if (d.prog) gl.deleteProgram(d.prog);
-    d.prog = r.prog; d.loc = {};
+    d.prog = r.prog; d.loc = {}; if (d.extraLoc) d.extraLoc = {};
     for (const n of ['u_time','u_resolution','u_bass','u_mid','u_high','u_beat','u_energy','u_p1','u_p2','u_feedback','u_spectrum','u_prev']) d.loc[n] = gl.getUniformLocation(d.prog, n);
     d.clear = true;
     return null;
@@ -340,10 +392,11 @@ function demo(canvas, src, feedback){
     gl.viewport(0, 0, d.w, d.h);
     gl.useProgram(d.prog);
     const L = d.loc;
-    gl.uniform1f(L.u_time, t*d.p2); gl.uniform2f(L.u_resolution, d.w, d.h);
+    gl.uniform1f(L.u_time, d.clock ? d.clock() : t*d.p2); gl.uniform2f(L.u_resolution, d.w, d.h);
     gl.uniform1f(L.u_bass, A.bass); gl.uniform1f(L.u_mid, A.mid); gl.uniform1f(L.u_high, A.high); gl.uniform1f(L.u_beat, A.beat); gl.uniform1f(L.u_energy, A.energy);
     gl.uniform1f(L.u_p1, d.p1); gl.uniform1f(L.u_p2, d.p2); gl.uniform1f(L.u_feedback, d.fb);
     gl.uniform1i(L.u_spectrum, 0); gl.uniform1i(L.u_prev, 1);
+    if (d.extra) for (const [n, v] of Object.entries(d.extra)) { if (!(n in d.extraLoc)) d.extraLoc[n] = gl.getUniformLocation(d.prog, n); if (d.extraLoc[n]) gl.uniform1f(d.extraLoc[n], v); }
     if (feedback){
       const src = d.tex[d.i], dst = d.fbo[1-d.i];
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src);
@@ -440,7 +493,8 @@ add('hero', S.heroFx, true);
 add('v1c', S.bars, false);
 const v2 = add('v2c', S.trails, true);
 const cue = add('cue', S.plasma, false);
-const ed = add('edc', '', false);
+const ed = add('edc', '', true);
+if (ed) { ed.extra = {}; ed.extraLoc = {}; }
 
 /* V-1：渡す画像そのものを描く */
 const sc = document.getElementById('v1s'), sx = sc.getContext('2d');
@@ -483,25 +537,26 @@ for (const [k, key] of [['p1','p1'], ['p2','p2']]){
   el.addEventListener('input', () => { if (cue) cue[key] = +el.value; out.textContent = (+el.value).toFixed(2); });
 }
 
-/* エディタ：0.3 秒止まったら反映。エラーなら行に印を付けて、前の映像を出し続ける */
+/* エディタ：0.3 秒止まったら反映。エラーなら行を赤くして、前の映像を出し続ける */
 const SNIPS = {
+  '輪（はじめ）': `// 輪：ringCount は右の PARAMS のスライダー
+uniform float ringCount;
+
+void main(){
+  vec2 uv = gl_FragCoord.xy/u_resolution*2.0 - 1.0;
+  uv.x *= u_resolution.x/u_resolution.y;
+  float r = length(uv) / (0.6 + u_bass*0.8);
+  float k = sin(r*ringCount - u_time*3.0);
+  vec3 col = mix(vec3(0.19,0.38,0.86), vec3(0.89,0.34,0.17), r);
+  fragColor = vec4(col * smoothstep(0.6, 1.0, k), 1.0);
+}`,
   '拍で光る': `// 拍で光る：u_beat は拍の頭で 1、すぐ減る
 void main(){
   vec2 uv = gl_FragCoord.xy/u_resolution*2.0 - 1.0;
   uv.x *= u_resolution.x/u_resolution.y;
   float r = length(uv);
   float glow = 0.02/abs(r - 0.35 - u_beat*0.25);
-  vec3 col = vec3(0.19, 0.38, 0.86) * glow;
-  fragColor = vec4(col, 1.0);
-}`,
-  '低音で広がる': `// 低音で広がる：u_bass で輪の数と大きさを変える
-void main(){
-  vec2 uv = gl_FragCoord.xy/u_resolution*2.0 - 1.0;
-  uv.x *= u_resolution.x/u_resolution.y;
-  float r = length(uv) / (0.6 + u_bass*0.8);
-  float k = sin(r*18.0 - u_time*3.0);
-  vec3 col = mix(vec3(0.19,0.38,0.86), vec3(0.89,0.34,0.17), r);
-  fragColor = vec4(col * smoothstep(0.6, 1.0, k), 1.0);
+  fragColor = vec4(vec3(0.19, 0.38, 0.86) * glow, 1.0);
 }`,
   'スペクトラムの花': `// スペクトラムの花：角度ごとに周波数の強さを読む（V-1）
 void main(){
@@ -509,27 +564,41 @@ void main(){
   uv.x *= u_resolution.x/u_resolution.y;
   float a = abs(atan(uv.y, uv.x)) / 3.14159;
   float s = texture(u_spectrum, vec2(a*0.6 + 0.01, 0.25)).r;
-  float r = length(uv);
-  float petal = smoothstep(0.01, 0.0, r - (0.15 + s*0.75));
+  float petal = smoothstep(0.01, 0.0, length(uv) - (0.15 + s*0.75));
   vec3 col = mix(vec3(0.19,0.38,0.86), vec3(0.89,0.34,0.17), a);
   fragColor = vec4(col * petal, 1.0);
 }`,
-  'わざとエラー': `// わざと間違えた例：赤い行の印と、直前の映像が残るのを確かめる
+  '残像（u_prev）': `// 前のフレームを少し拡大して薄めると、光が外へ流れる（V-2）
+void main(){
+  vec2 uv = gl_FragCoord.xy/u_resolution;
+  vec2 c = uv - 0.5; c.x *= u_resolution.x/u_resolution.y;
+  vec3 prev = texture(u_prev, 0.5 + (uv-0.5)*0.982).rgb * 0.95;
+  float a = u_time*1.5;
+  float d = length(c - vec2(cos(a), sin(a*1.3))*0.3);
+  float dot1 = smoothstep(0.03 + u_beat*0.04, 0.0, d);
+  vec3 col = mix(vec3(0.19,0.38,0.86), vec3(0.89,0.34,0.17), 0.5+0.5*sin(u_time));
+  fragColor = vec4(max(prev, col*dot1*1.5), 1.0);
+}`,
+  'わざとエラー': `// わざと間違えた例：赤い行と、直前の映像が残るのを確かめる
 void main(){
   vec2 uv = gl_FragCoord.xy/u_resolution;
   float v = sin(uv.x * 10.0 + u_time)
   fragColor = vec4(vec3(v), 1.0);
 }`
 };
-const srcEl = document.getElementById('src'), gut = document.getElementById('gut'), msg = document.getElementById('msg'), dirty = document.getElementById('dirty');
-let saved = SNIPS['低音で広がる'], badLines = new Set(), timer = 0;
-function gutter(){
-  const n = srcEl.value.split('\n').length;
-  let h = ''; for (let i = 1; i <= n; i++) h += `<div${badLines.has(i) ? ' class="bad"' : ''}>${i}</div>`;
-  gut.innerHTML = h; gut.scrollTop = srcEl.scrollTop;
+const srcEl = document.getElementById('src'), gut = document.getElementById('gut'), mir = document.getElementById('mir'), msg = document.getElementById('msg'), dirty = document.getElementById('dirty');
+const params = { ringCount: { v: 18, min: 2, max: 40 } };
+let saved = SNIPS['輪（はじめ）'], badLines = new Set(), timer = 0, tab = 'frag';
+function paint(){
+  const ls = srcEl.value.split('\n');
+  const cur = srcEl.value.slice(0, srcEl.selectionStart).split('\n').length;
+  mir.innerHTML = ls.map((l, i) => `<span class="${badLines.has(i+1) ? 'bad' : i+1 === cur ? 'cur' : ''}">${esc(l) || ' '}</span>`).join('\n');
+  gut.innerHTML = ls.map((_, i) => `<div class="${badLines.has(i+1) ? 'bad' : ''}"><span>${i+1}</span></div>`).join('');
+  sync();
 }
+function sync(){ mir.style.transform = `translate(${-srcEl.scrollLeft}px,${-srcEl.scrollTop}px)`; gut.scrollTop = srcEl.scrollTop; }
 function compile(){
-  if (!ed) return;
+  if (!ed || tab !== 'frag') return;
   const err = ed.set(srcEl.value);
   badLines = new Set();
   if (err){
@@ -538,27 +607,88 @@ function compile(){
       if (!m) return l;
       const ln = +m[1] - HEAD_LINES; badLines.add(ln); return `${ln} 行目：${m[2]}`;
     });
-    msg.className = 'msg bad'; msg.textContent = 'コンパイルエラー（直前の映像を出し続けています）\n' + lines.slice(0, 3).join('\n');
-  } else { msg.className = 'msg ok'; msg.textContent = 'コンパイル OK（0.3 秒止まると自動で反映）'; }
-  gutter();
+    msg.hidden = false; msg.textContent = 'コンパイルエラー · 直前の映像を出し続けています\n' + lines.slice(0, 2).join('\n');
+  } else msg.hidden = true;
+  document.getElementById('kfb').textContent = /u_prev/.test(srcEl.value) ? '使っている（絵2枚で回す）' : '使っていない';
+  paint();
 }
-function load(code){ srcEl.value = code; compile(); dirty.textContent = code === saved ? '' : '● 未保存'; }
-srcEl.addEventListener('input', () => { dirty.textContent = srcEl.value === saved ? '' : '● 未保存'; gutter(); clearTimeout(timer); timer = setTimeout(compile, 300); });
-srcEl.addEventListener('scroll', () => { gut.scrollTop = srcEl.scrollTop; });
+let frag = '';
+function load(code){ tab = 'frag'; setTab(); srcEl.value = code; compile(); dirty.textContent = code === saved ? '' : '● 未保存'; }
+const jsonText = () => JSON.stringify({ params: Object.entries(params).map(([name, p]) => ({ name, type: 'float', min: p.min, max: p.max, default: +p.v.toFixed(2) })) }, null, 2);
+function setTab(){
+  document.getElementById('tfrag').classList.toggle('on', tab === 'frag');
+  document.getElementById('tjson').classList.toggle('on', tab === 'json');
+  srcEl.readOnly = tab === 'json';
+}
+document.getElementById('tjson').addEventListener('click', () => { if (tab === 'json') return; frag = srcEl.value; tab = 'json'; setTab(); srcEl.value = jsonText(); badLines = new Set(); paint(); });
+document.getElementById('tfrag').addEventListener('click', () => { if (tab === 'frag') return; tab = 'frag'; setTab(); srcEl.value = frag; compile(); });
+srcEl.addEventListener('input', () => { if (tab !== 'frag') return; dirty.textContent = srcEl.value === saved ? '' : '● 未保存'; paint(); clearTimeout(timer); timer = setTimeout(compile, 300); });
+srcEl.addEventListener('scroll', sync);
+for (const ev of ['keyup', 'click']) srcEl.addEventListener(ev, paint);
 srcEl.addEventListener('keydown', (e) => {
   if (e.key === 'Tab'){ e.preventDefault(); const s = srcEl.selectionStart; srcEl.setRangeText('  ', s, srcEl.selectionEnd, 'end'); srcEl.dispatchEvent(new Event('input')); }
-  if ((e.ctrlKey || e.metaKey) && e.key === 's'){ e.preventDefault(); saved = srcEl.value; dirty.textContent = '✓ 保存（見本なので実際には書かない）'; }
+  if ((e.ctrlKey || e.metaKey) && e.key === 's'){ e.preventDefault(); doSave(); }
 });
-document.getElementById('save').addEventListener('click', () => { saved = srcEl.value; dirty.textContent = '✓ 保存（見本なので実際には書かない）'; });
+const doSave = () => { if (tab === 'frag') saved = srcEl.value; dirty.textContent = '✓ 保存（見本なので実際には書かない）'; };
+document.getElementById('save').addEventListener('click', doSave);
 document.getElementById('revert').addEventListener('click', () => load(saved));
 document.getElementById('snips').innerHTML = Object.keys(SNIPS).map(k => `<button data-k="${esc(k)}">${esc(k)}</button>`).join('');
 document.getElementById('snips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) load(SNIPS[b.dataset.k]); });
+document.getElementById('showcode').addEventListener('change', (e) => document.getElementById('ov').classList.toggle('hide', !e.target.checked));
+document.getElementById('chip').addEventListener('input', (e) => document.getElementById('ov').style.setProperty('--chip', e.target.value));
+
+/* PARAMS：スライダーと、＋で足す（uniform の宣言もコードの頭に書き足す） */
+const kparams = document.getElementById('kparams');
+function drawParams(){
+  kparams.innerHTML = Object.entries(params).map(([n, p]) => `<b>${esc(n)}</b><input type="range" data-n="${esc(n)}" min="${p.min}" max="${p.max}" step="${(p.max-p.min)/200}" value="${p.v}"><span id="pv-${esc(n)}">${p.v.toFixed(2)}</span>`).join('');
+  if (ed) for (const [n, p] of Object.entries(params)) ed.extra[n] = p.v;
+}
+kparams.addEventListener('input', (e) => { const n = e.target.dataset.n; if (!n) return; params[n].v = +e.target.value; if (ed) ed.extra[n] = params[n].v; document.getElementById('pv-' + n).textContent = params[n].v.toFixed(2); });
+document.getElementById('padd').addEventListener('click', () => {
+  const el = document.getElementById('pname'), n = el.value.trim();
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n) || params[n]) { el.focus(); return; }
+  params[n] = { v: 0.5, min: 0, max: 1 }; drawParams();
+  if (tab === 'json') document.getElementById('tfrag').click();
+  srcEl.value = srcEl.value.replace(/(\n?)(void main)/, `uniform float ${n};\n$1$2`); srcEl.dispatchEvent(new Event('input'));
+  el.value = '';
+});
+drawParams();
+
+/* CLOCK */
+let clockT = 0, clockLast = performance.now(), paused = false, speed = 1;
+if (ed) ed.clock = () => clockT;
+document.getElementById('kpause').addEventListener('click', (e) => { paused = !paused; e.target.textContent = paused ? '▶' : '⏸'; });
+document.getElementById('kreset').addEventListener('click', () => { clockT = 0; if (ed) ed.clear = true; });
+document.getElementById('kspeed').addEventListener('input', (e) => { speed = +e.target.value; document.getElementById('kspv').textContent = speed.toFixed(2); });
+document.getElementById('kclear').addEventListener('click', () => { if (ed) ed.clear = true; });
 load(saved);
 
-/* 解析値のメーター（エディタの下） */
-const meters = document.getElementById('meters');
-meters.innerHTML = ['u_bass','u_mid','u_high','u_beat'].map(n => `<div>${n}<b id="m-${n}"></b></div>`).join('');
-const mEls = ['bass','mid','high','beat'].map(k => [k, document.getElementById('m-u_'+k)]);
+/* 右の欄の、音のグラフとメーター */
+const kg = document.getElementById('kgraph'), kgx = kg.getContext('2d');
+const kst = document.getElementById('kstrip'), kstx = kst.getContext('2d'), kimg = kstx.createImageData(N, 2);
+const bars = [['lb','bass'],['lm','mid'],['lh','high'],['lt','beat']].map(([id, k]) => [document.getElementById(id), k]);
+function drawInsp(now){
+  const dt = Math.min(0.1, (now - clockLast)/1000); clockLast = now;
+  if (!paused) clockT += dt*speed;
+  document.getElementById('ktime').textContent = clockT.toFixed(2);
+  const w = kg.clientWidth, h = kg.clientHeight;
+  if (kg.width !== w) { kg.width = w; kg.height = h; }
+  kgx.fillStyle = '#000'; kgx.fillRect(0, 0, w, h);
+  // 低音・中音・高音の範囲（150Hz・2kHz で区切る）
+  const xOf = (hz) => Math.log(hz/20)/Math.log(16000/20)*w;
+  kgx.fillStyle = 'rgba(49,96,220,.35)'; kgx.fillRect(0, h*(1-A.bass), xOf(150), h*A.bass);
+  kgx.fillStyle = 'rgba(255,255,255,.18)'; kgx.fillRect(xOf(150), h*(1-A.mid), xOf(2000)-xOf(150), h*A.mid);
+  kgx.fillStyle = 'rgba(226,86,43,.4)'; kgx.fillRect(xOf(2000), h*(1-A.high), w-xOf(2000), h*A.high);
+  kgx.strokeStyle = '#fff'; kgx.lineWidth = 1.2; kgx.beginPath();
+  for (let i = 0; i < N; i++) { const x = i/(N-1)*w, y = h - spec[i]/255*h*0.95; i ? kgx.lineTo(x, y) : kgx.moveTo(x, y); }
+  kgx.stroke();
+  kgx.fillStyle = '#ccc'; kgx.font = '11px monospace';
+  for (const hz of [150, 2000]) { kgx.fillRect(xOf(hz), 0, 1, h); kgx.fillText(hz >= 1000 ? hz/1000 + 'k' : hz, xOf(hz) + 3, 11); }
+  for (const [el, k] of bars) el.style.width = Math.round(Math.min(1, A[k])*100) + '%';
+  if (kst.width !== N) { kst.width = N; kst.height = 2; kst.style.imageRendering = 'pixelated'; }
+  for (let i = 0; i < N*2; i++) { const v = spec[i]; kimg.data.set([v, v, v, 255], i*4); }
+  kstx.putImageData(kimg, 0, 0);
+}
 
 /* 見えている見本だけ描く。動きを減らす設定なら止めた絵1枚 */
 const visible = new Set();
@@ -571,7 +701,7 @@ function frame(now){
   audio(t);
   for (const d of demos) if (visible.has(d.canvas) || still) d.render(t);
   drawStrip();
-  for (const [k, el] of mEls) el.style.width = Math.round(Math.min(1, A[k])*100) + '%';
+  drawInsp(now);
   if (!still) requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
