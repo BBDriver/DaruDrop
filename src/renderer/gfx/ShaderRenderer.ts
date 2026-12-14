@@ -3,8 +3,10 @@ import {
   buildFragmentSource,
   formatGlslErrors,
   parseGlslLog,
+  usesPrevFrame,
   type ShaderUniforms,
 } from '@shared/shader'
+import { SPECTRUM_BINS } from '@shared/spectrum'
 
 const VERTEX = `#version 300 es
 void main() {
@@ -13,6 +15,19 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 `
+
+/** 前のフレームの絵を画面に写すだけのシェーダー（V-2） */
+const COPY = `#version 300 es
+precision highp float;
+uniform sampler2D u_src;
+uniform vec2 u_resolution;
+out vec4 fragColor;
+void main() { fragColor = vec4(texture(u_src, gl_FragCoord.xy / u_resolution).rgb, 1.0); }
+`
+
+/** テクスチャの番号：0 はスペクトラム、1 は前のフレーム */
+const UNIT_SPECTRUM = 0
+const UNIT_PREV = 1
 
 const UNIFORM_KEYS = [
   'u_time',
@@ -29,6 +44,8 @@ const UNIFORM_KEYS = [
   'u_timeDelta',
   'u_frame',
   'u_date',
+  'u_spectrum',
+  'u_prev',
 ] as const
 type UniformKey = (typeof UNIFORM_KEYS)[number]
 
@@ -43,6 +60,19 @@ interface Program {
   params: ParamValues
   /** パラメータの uniform の場所（名前 → 場所。シェーダーに無ければ null） */
   paramLoc: Map<string, WebGLUniformLocation | null>
+  /** 前のフレームを使うか（V-2）。使うものは、画面の外の絵2枚に交互に描く */
+  usesPrev: boolean
+  fb: Feedback | null
+}
+
+/** 前のフレーム用の絵2枚（V-2） */
+interface Feedback {
+  tex: [WebGLTexture, WebGLTexture]
+  fbo: [WebGLFramebuffer, WebGLFramebuffer]
+  /** 今の「前のフレーム」が入っている方 */
+  i: 0 | 1
+  w: number
+  h: number
 }
 
 export type CompileResult = { ok: true } | { ok: false; error: string }
@@ -62,6 +92,12 @@ export class ShaderRenderer {
   /** コンテキストが失われたとき、作り直すために覚えておく */
   private wanted: { id: string; source: string; params: ParamValues } | null = null
   private lost = false
+  /** スペクトラムの絵（V-1）と、最後に受け取った中身（コンテキストを作り直したとき戻す） */
+  private spectrumTex: WebGLTexture | null = null
+  private spectrumData = new Uint8Array(SPECTRUM_BINS * 2).fill(0)
+  private copy: { program: WebGLProgram; src: WebGLUniformLocation | null; res: WebGLUniformLocation | null } | null = null
+  /** 16bit の絵に描けるか（なければ 8bit。ゆっくり消える残像で色の段差が出やすい） */
+  private halfFloat = false
 
   onContextRestored: (() => void) | null = null
 
@@ -136,7 +172,7 @@ export class ShaderRenderer {
     const loc = {} as Program['loc']
     for (const k of UNIFORM_KEYS) loc[k] = gl.getUniformLocation(program, k)
     // フェード中にまた切り替えたら、抜けていく途中のものは捨てる
-    if (this.previous) gl.deleteProgram(this.previous.program)
+    if (this.previous) this.free(this.previous)
     this.previous = null
     this.fade = null
     if (this.current) {
@@ -144,9 +180,9 @@ export class ShaderRenderer {
       if (fadeSec > 0 && this.current.id !== id) {
         this.previous = this.current
         this.fade = { start: performance.now(), dur: fadeSec * 1000 }
-      } else gl.deleteProgram(this.current.program)
+      } else this.free(this.current)
     }
-    this.current = { id, source, program, loc, params: { ...params }, paramLoc: new Map() }
+    this.current = { id, source, program, loc, params: { ...params }, paramLoc: new Map(), usesPrev: usesPrevFrame(source), fb: null }
     this.wanted = { id, source, params }
     return { ok: true }
   }
@@ -181,6 +217,12 @@ export class ShaderRenderer {
     this.date = [d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000]
     this.frameNo++
     const gl = this.gl
+    if (u.spectrum && u.spectrum.length === this.spectrumData.length) this.spectrumData.set(u.spectrum)
+    if (this.spectrumTex) {
+      gl.activeTexture(gl.TEXTURE0 + UNIT_SPECTRUM)
+      gl.bindTexture(gl.TEXTURE_2D, this.spectrumTex)
+      if (u.spectrum) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPECTRUM_BINS, 2, gl.RED, gl.UNSIGNED_BYTE, this.spectrumData)
+    }
     const w = this.canvas.width
     const h = this.canvas.height
     gl.viewport(0, 0, w, h)
@@ -194,24 +236,120 @@ export class ShaderRenderer {
     if (this.previous && this.fade) {
       t = Math.min(1, (performance.now() - this.fade.start) / this.fade.dur)
       if (t >= 1) {
-        gl.deleteProgram(this.previous.program)
+        this.free(this.previous)
         this.previous = null
         this.fade = null
       }
     }
     if (this.previous && t < 1) {
-      this.draw(this.previous, u, w, h)
-      gl.enable(gl.BLEND)
+      this.draw(this.previous, u, w, h, false)
       gl.blendColor(0, 0, 0, t * t * (3 - 2 * t))
       gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA)
-      this.draw(this.current, u, w, h)
-      gl.disable(gl.BLEND)
+      this.draw(this.current, u, w, h, true)
       return
     }
-    this.draw(this.current, u, w, h)
+    this.draw(this.current, u, w, h, false)
   }
 
-  private draw(p: Program, u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number): void {
+  /**
+   * 1つのシェーダーを描く。blend なら、画面へ出すときだけ重ねる（クロスフェード）。
+   * 前のフレームを使うシェーダーは、画面の外の絵に描いてから画面へ写す（V-2）
+   */
+  private draw(p: Program, u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number, blend: boolean): void {
+    const gl = this.gl
+    const fb = p.usesPrev ? this.feedback(p, w, h) : null
+    if (fb) {
+      gl.disable(gl.BLEND)
+      gl.activeTexture(gl.TEXTURE0 + UNIT_PREV)
+      gl.bindTexture(gl.TEXTURE_2D, fb.tex[fb.i])
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb.fbo[1 - fb.i])
+      gl.viewport(0, 0, w, h)
+    } else if (blend) gl.enable(gl.BLEND)
+    this.drawProgram(p, u, w, h)
+    if (fb && this.copy) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, 0, w, h)
+      if (blend) gl.enable(gl.BLEND)
+      fb.i = (1 - fb.i) as 0 | 1
+      gl.useProgram(this.copy.program)
+      gl.activeTexture(gl.TEXTURE0 + UNIT_PREV)
+      gl.bindTexture(gl.TEXTURE_2D, fb.tex[fb.i])
+      gl.uniform1i(this.copy.src, UNIT_PREV)
+      gl.uniform2f(this.copy.res, w, h)
+      gl.bindVertexArray(this.vao)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
+    gl.disable(gl.BLEND)
+  }
+
+  /** 前のフレーム用の絵2枚を用意する。大きさが変わったら作り直して黒から始める */
+  private feedback(p: Program, w: number, h: number): Feedback | null {
+    if (p.fb && p.fb.w === w && p.fb.h === h) return p.fb
+    const gl = this.gl
+    this.freeFeedback(p)
+    const tex: WebGLTexture[] = []
+    const fbo: WebGLFramebuffer[] = []
+    for (let k = 0; k < 2; k++) {
+      const t = gl.createTexture()!
+      gl.activeTexture(gl.TEXTURE0 + UNIT_PREV)
+      gl.bindTexture(gl.TEXTURE_2D, t)
+      if (this.halfFloat) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null)
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      const f = gl.createFramebuffer()!
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0)
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        gl.deleteFramebuffer(f)
+        gl.deleteTexture(t)
+        for (const x of tex) gl.deleteTexture(x)
+        for (const x of fbo) gl.deleteFramebuffer(x)
+        // 16bit が使えなければ 8bit でやり直す。それもだめなら前のフレームなし（黒）で描く
+        if (this.halfFloat) {
+          this.halfFloat = false
+          return this.feedback(p, w, h)
+        }
+        p.usesPrev = false
+        return null
+      }
+      gl.clearColor(0, 0, 0, 1)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      tex.push(t)
+      fbo.push(f)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    p.fb = { tex: [tex[0], tex[1]], fbo: [fbo[0], fbo[1]], i: 0, w, h }
+    return p.fb
+  }
+
+  private freeFeedback(p: Program): void {
+    if (!p.fb) return
+    const gl = this.gl
+    for (const t of p.fb.tex) gl.deleteTexture(t)
+    for (const f of p.fb.fbo) gl.deleteFramebuffer(f)
+    p.fb = null
+  }
+
+  private free(p: Program): void {
+    this.freeFeedback(p)
+    this.gl.deleteProgram(p.program)
+  }
+
+  /** 前のフレームを黒に戻す（エディタの「黒に戻す」） */
+  clearFeedback(): void {
+    for (const p of [this.current, this.previous]) if (p) this.freeFeedback(p)
+  }
+
+  /** 前のフレームを使っているか（エディタの表示用） */
+  get usesPrev(): boolean {
+    return !!this.current?.usesPrev
+  }
+
+  private drawProgram(p: Program, u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number): void {
     const gl = this.gl
     const { program, loc } = p
     gl.useProgram(program)
@@ -229,6 +367,8 @@ export class ShaderRenderer {
     gl.uniform1f(loc.u_timeDelta, this.timeDelta)
     gl.uniform1i(loc.u_frame, this.frameNo)
     gl.uniform4f(loc.u_date, this.date[0], this.date[1], this.date[2], this.date[3])
+    gl.uniform1i(loc.u_spectrum, UNIT_SPECTRUM)
+    gl.uniform1i(loc.u_prev, UNIT_PREV)
     for (const [name, v] of Object.entries(p.params)) {
       let l = p.paramLoc.get(name)
       if (l === undefined) {
@@ -248,9 +388,11 @@ export class ShaderRenderer {
 
   dispose(): void {
     const gl = this.gl
-    if (this.current) gl.deleteProgram(this.current.program)
-    if (this.previous) gl.deleteProgram(this.previous.program)
+    if (this.current) this.free(this.current)
+    if (this.previous) this.free(this.previous)
     this.previous = null
+    if (this.spectrumTex) gl.deleteTexture(this.spectrumTex)
+    if (this.copy) gl.deleteProgram(this.copy.program)
     if (this.vs) gl.deleteShader(this.vs)
     if (this.vao) gl.deleteVertexArray(this.vao)
     this.current = null
@@ -267,13 +409,37 @@ export class ShaderRenderer {
       throw new Error('頂点シェーダーのコンパイルに失敗: ' + gl.getShaderInfoLog(vs))
     }
     this.vs = vs
+    this.halfFloat = !!gl.getExtension('EXT_color_buffer_float')
+    // スペクトラムの絵（512×2、1チャンネル）
+    const st = gl.createTexture()!
+    gl.activeTexture(gl.TEXTURE0 + UNIT_SPECTRUM)
+    gl.bindTexture(gl.TEXTURE_2D, st)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, SPECTRUM_BINS, 2, 0, gl.RED, gl.UNSIGNED_BYTE, this.spectrumData)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    this.spectrumTex = st
+    // 前のフレームを画面に写すシェーダー
+    const fs = gl.createShader(gl.FRAGMENT_SHADER)!
+    gl.shaderSource(fs, COPY)
+    gl.compileShader(fs)
+    const cp = gl.createProgram()!
+    gl.attachShader(cp, vs)
+    gl.attachShader(cp, fs)
+    gl.linkProgram(cp)
+    gl.deleteShader(fs)
+    this.copy = gl.getProgramParameter(cp, gl.LINK_STATUS)
+      ? { program: cp, src: gl.getUniformLocation(cp, 'u_src'), res: gl.getUniformLocation(cp, 'u_resolution') }
+      : null
   }
 }
 
 /** 解析値と拍から uniform を組み立てる */
 export function makeUniforms(
   time: number,
-  a: { bass: number; mid: number; high: number; level: number; energy?: number },
+  a: { bass: number; mid: number; high: number; level: number; energy?: number; spectrum?: Uint8Array },
   b: BeatValues = NO_BEAT,
   hue = 0,
 ): Omit<ShaderUniforms, 'width' | 'height'> {
@@ -288,5 +454,6 @@ export function makeUniforms(
     bpm: b.bpm,
     energy: a.energy ?? a.level,
     hue,
+    spectrum: a.spectrum,
   }
 }

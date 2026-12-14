@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react'
-import type { AnalysisFrame } from '@shared/analysis'
 import { player } from '../state/player'
 
 const DOTS = 14
-const BANDS: { key: keyof AnalysisFrame; label: string }[] = [
+const BANDS: { key: 'bass' | 'mid' | 'high' | 'level'; label: string }[] = [
   { key: 'bass', label: 'BASS' },
   { key: 'mid', label: 'MID' },
   { key: 'high', label: 'HIGH' },

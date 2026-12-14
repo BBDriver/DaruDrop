@@ -53,6 +53,13 @@ export interface ShaderUniforms {
   energy: number
   /** 色相をずらす量（0〜1 周）。オートVJが静かな区間で動かす。使うかはシェーダー次第 */
   hue: number
+  /** スペクトラムと波形（V-1。512×2 のバイト列）。無ければ前のまま */
+  spectrum?: Uint8Array
+}
+
+/** 前のフレームを使うシェーダーか（V-2）。使うものだけ、画面の外に絵を2枚用意する */
+export function usesPrevFrame(source: string): boolean {
+  return /\b(u_prev|iChannel1)\b/.test(source)
 }
 
 /**
@@ -76,6 +83,8 @@ uniform float u_hue;
 uniform float u_timeDelta;
 uniform int u_frame;
 uniform vec4 u_date;
+uniform sampler2D u_spectrum;
+uniform sampler2D u_prev;
 out vec4 fragColor;
 #define iTime u_time
 #define iResolution vec3(u_resolution, 1.0)
@@ -84,6 +93,8 @@ out vec4 fragColor;
 #define iDate u_date
 #define iMouse vec4(0.0)
 #define iSampleRate 48000.0
+#define iChannel0 u_spectrum
+#define iChannel1 u_prev
 #line 1
 `
 

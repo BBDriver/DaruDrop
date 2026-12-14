@@ -1,0 +1,8 @@
+{
+  "name": "Trail Orbit",
+  "tags": ["intense"],
+  "energyRange": [0.35, 1],
+  "params": [
+    { "name": "u_decay", "type": "float", "min": 0.8, "max": 0.99, "default": 0.95 }
+  ]
+}

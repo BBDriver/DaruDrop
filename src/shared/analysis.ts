@@ -12,6 +12,8 @@ export interface AnalysisFrame {
   energy: number
   /** 今の大きさ 0〜1（ならさない。曲の中で一番大きいところを1とする。オートVJが小節ごとに平均する） */
   loudness: number
+  /** シェーダーに渡すスペクトラムと波形（V-1。512×2 のバイト列、@shared/spectrum） */
+  spectrum?: Uint8Array
 }
 
 export const SILENT_FRAME: AnalysisFrame = { bass: 0, mid: 0, high: 0, level: 0, energy: 0, loudness: 0 }

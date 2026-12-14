@@ -1,3 +1,4 @@
+import { decaySpectrum, packSpectrum, SPECTRUM_BINS, updateSpectrum } from '@shared/spectrum'
 import { BANDS, SILENT_FRAME, type AnalysisFrame } from '@shared/analysis'
 
 /**
@@ -119,6 +120,9 @@ export class Analyzer {
   /** ブロックごとの RMS を少しならしたもの（1フレームの瞬間値だとキックの間で大きく揺れる） */
   private slowDb = -Infinity
   private listeners = new Set<(f: AnalysisFrame) => void>()
+  /** スペクトラムのならした値と、渡すバイト列（V-1） */
+  private readonly specState = new Float32Array(SPECTRUM_BINS)
+  private readonly specBytes = new Uint8Array(SPECTRUM_BINS * 2)
 
   constructor(
     private readonly ctx: AudioContext,
@@ -169,7 +173,10 @@ export class Analyzer {
         // 一時停止中は盛り上がりを動かさない（再開したときに急に落ちないように）
         energy: this.energyMeter.energy,
         loudness: 0,
+        spectrum: this.specBytes,
       }
+      decaySpectrum(this.specState, dt)
+      packSpectrum(this.specState, null, this.specBytes)
     } else {
       this.node.getFloatFrequencyData(this.freq)
       this.node.getFloatTimeDomainData(this.time)
@@ -192,7 +199,10 @@ export class Analyzer {
         mid: this.norm.mid.update(bandPowerDb(this.freq, binHz, ...BANDS.mid), dt),
         high: this.norm.high.update(bandPowerDb(this.freq, binHz, ...BANDS.high), dt),
         level: this.norm.level.update(db, dt),
+        spectrum: this.specBytes,
       }
+      updateSpectrum(this.freq, binHz, this.specState, dt)
+      packSpectrum(this.specState, this.time, this.specBytes)
     }
     for (const fn of this.listeners) fn(this.frame)
   }
