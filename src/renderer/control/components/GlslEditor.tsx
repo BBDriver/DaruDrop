@@ -35,6 +35,8 @@ const GLSL_WORDS = 'texture mix smoothstep step clamp fract floor ceil mod abs s
 export interface GlslEditorHandle {
   /** カーソルの位置に入れる（スニペット） */
   insert(text: string): void
+  /** 中身をまるごと入れ替える（Ctrl+Z で戻せる） */
+  replaceAll(text: string): void
   focus(): void
 }
 
@@ -68,17 +70,35 @@ const highlight = HighlightStyle.define([
 const theme = EditorView.theme({
   '&': { height: '100%', backgroundColor: 'transparent', fontSize: '13px' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '20px' },
+  // 行の高さは 1px 単位でぴったり 20px（帯の 3px〜18px と合わせる。端数があると帯の間がそろわない）
+  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '20px !important' },
+  '.cm-line, .cm-gutterElement': { lineHeight: '20px', height: '20px' },
   '.cm-content': { padding: '10px 0', caretColor: 'var(--b-mid)' },
-  '.cm-line': { width: 'fit-content', minWidth: '1ch', padding: '0 6px', backgroundColor: 'rgba(255,255,255,var(--chip, .86))', color: '#111' },
-  '.cm-activeLine': { backgroundColor: 'var(--meter) !important' },
-  '.cm-errLine': { backgroundColor: '#ffd3cf !important', boxShadow: 'inset 3px 0 0 #d8261c' },
+  // 帯は文字の高さ（15px）だけにして、行の高さ 20px との差の 5px から映像が見えるようにする
+  '.cm-line': {
+    width: 'fit-content',
+    minWidth: '1ch',
+    padding: '0 6px',
+    color: '#111',
+    '--cl': 'rgba(255,255,255,var(--chip, .86))',
+    background: 'linear-gradient(to bottom, transparent 3px, var(--cl) 3px, var(--cl) 18px, transparent 18px)',
+  },
+  '.cm-activeLine': { backgroundColor: 'transparent', '--cl': 'var(--meter)' },
+  '.cm-errLine': { '--cl': '#ffd3cf', boxShadow: 'inset 3px 0 0 #d8261c' },
   '.cm-gutters': { backgroundColor: 'transparent', border: 'none' },
   '.cm-gutterElement': { color: '#666' },
-  '.cm-lineNumbers .cm-gutterElement': { padding: '0 6px', margin: '0 4px 0 0', backgroundColor: 'rgba(255,255,255,var(--chip, .86))' },
-  '.cm-activeLineGutter': { backgroundColor: 'var(--meter) !important', color: '#111' },
+  '.cm-lineNumbers .cm-gutterElement': {
+    padding: '0 6px',
+    margin: '0 4px 0 0',
+    '--cl': 'rgba(255,255,255,var(--chip, .86))',
+    background: 'linear-gradient(to bottom, transparent 3px, var(--cl) 3px, var(--cl) 18px, transparent 18px)',
+  },
+  '.cm-activeLineGutter': { backgroundColor: 'transparent', '--cl': 'var(--meter)', color: '#111' },
   '.cm-foldGutter .cm-gutterElement': { backgroundColor: 'transparent', color: '#ddd' },
-  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { backgroundColor: 'rgba(61,107,224,.35) !important' },
+  // 選んだところ：ふつうは帯の下に描かれて隠れるので、帯の上に乗算で重ねる（文字の黒はそのまま残る）
+  '.cm-selectionLayer': { zIndex: '1 !important', mixBlendMode: 'multiply' },
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { background: '#9dbaf5 !important' },
+  '.cm-content ::selection': { backgroundColor: 'transparent !important' },
   '.cm-cursor': { borderLeftColor: 'var(--b-mid)', borderLeftWidth: '2px' },
   '.cm-matchingBracket': { backgroundColor: 'var(--a-outer) !important', outline: '1px solid var(--a-mid)' },
   '.cm-tooltip': { border: '1px solid #111', backgroundColor: '#fff', fontFamily: 'var(--font-mono)' },
@@ -111,6 +131,12 @@ export const GlslEditor = forwardRef<
       if (!v) return
       const sel = v.state.selection.main
       v.dispatch({ changes: { from: sel.from, to: sel.to, insert: text }, selection: { anchor: sel.from + text.length }, scrollIntoView: true })
+      v.focus()
+    },
+    replaceAll(text) {
+      const v = view.current
+      if (!v) return
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: 0 }, scrollIntoView: true })
       v.focus()
     },
     focus() {

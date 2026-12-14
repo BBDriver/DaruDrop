@@ -12,6 +12,7 @@ import { player } from '../state/player'
 import { useShaders } from '../state/shaders'
 import {
   addParam,
+  addParamDef,
   closeShaderEditor,
   editParamValues,
   isDirty,
@@ -27,6 +28,68 @@ import {
   setParamRange,
   useShaderEdit,
 } from '../state/shaderEdit'
+
+/** まるごと入れ替える見本（提案書と同じ）。使うパラメータも一緒に足す */
+const EXAMPLES: { label: string; source: string; params?: ShaderParam[] }[] = [
+  {
+    label: '輪',
+    params: [{ name: 'ringCount', type: 'float', min: 2, max: 24, default: 10 }],
+    source: `// 輪：ringCount は右の PARAMS のスライダー
+uniform float ringCount;
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_resolution * 2.0 - 1.0;
+  uv.x *= u_resolution.x / u_resolution.y;
+  float r = length(uv) / (0.6 + u_bass * 0.8);
+  float k = sin(r * ringCount - u_time * 3.0);
+  vec3 col = mix(vec3(0.19, 0.38, 0.86), vec3(0.89, 0.34, 0.17), r);
+  fragColor = vec4(col * smoothstep(0.6, 1.0, k), 1.0);
+}
+`,
+  },
+  {
+    label: '拍で光る',
+    source: `// 拍で光る：u_beat は拍の頭で 1、すぐ減る
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_resolution * 2.0 - 1.0;
+  uv.x *= u_resolution.x / u_resolution.y;
+  float r = length(uv);
+  float glow = 0.02 / abs(r - 0.35 - u_beat * 0.25);
+  fragColor = vec4(vec3(0.19, 0.38, 0.86) * glow, 1.0);
+}
+`,
+  },
+  {
+    label: 'スペクトラムの花',
+    source: `// スペクトラムの花：角度ごとに周波数の強さを読む（u_spectrum の1行目）
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_resolution * 2.0 - 1.0;
+  uv.x *= u_resolution.x / u_resolution.y;
+  float a = abs(atan(uv.y, uv.x)) / 3.14159;
+  float s = texture(u_spectrum, vec2(a * 0.6 + 0.01, 0.25)).r;
+  float petal = smoothstep(0.01, 0.0, length(uv) - (0.15 + s * 0.75));
+  vec3 col = mix(vec3(0.19, 0.38, 0.86), vec3(0.89, 0.34, 0.17), a);
+  fragColor = vec4(col * petal, 1.0);
+}
+`,
+  },
+  {
+    label: '残像',
+    source: `// 前のフレーム（u_prev）を少し拡大して薄めると、光が外へ流れる
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_resolution;
+  vec2 c = uv - 0.5;
+  c.x *= u_resolution.x / u_resolution.y;
+  vec3 prev = texture(u_prev, 0.5 + (uv - 0.5) * 0.982).rgb * 0.95;
+  float a = u_time * 1.5;
+  float d = length(c - vec2(cos(a), sin(a * 1.3)) * 0.3);
+  float dot1 = smoothstep(0.03 + u_beat * 0.04, 0.0, d);
+  vec3 col = mix(vec3(0.19, 0.38, 0.86), vec3(0.89, 0.34, 0.17), 0.5 + 0.5 * sin(u_time));
+  fragColor = vec4(max(prev, col * dot1 * 1.5), 1.0);
+}
+`,
+  },
+]
 
 /** 入れるとカーソルの位置に入る、よく使う形（E-4） */
 const SNIPPETS: [string, string][] = [
@@ -208,6 +271,34 @@ export function ShaderEditScreen() {
               </button>
             </div>
           </Section>
+          <Section title="SNIPPETS" note="見本・部品">
+            <div className="sedit__pad">
+              <div className="small dim">見本（まるごと入れ替え。Ctrl+Z で戻せる）</div>
+              <div className="sedit__snips">
+                {EXAMPLES.map((x) => (
+                  <button
+                    key={x.label}
+                    className="btn btn--small"
+                    disabled={tab !== 'frag'}
+                    onClick={() => {
+                      editor.current?.replaceAll(x.source)
+                      for (const p of x.params ?? []) addParamDef(p)
+                    }}
+                  >
+                    {x.label}
+                  </button>
+                ))}
+              </div>
+              <div className="small dim">部品（カーソルの位置に入れる）</div>
+              <div className="sedit__snips">
+                {SNIPPETS.map(([label, text]) => (
+                  <button key={label} className="btn btn--small" onClick={() => editor.current?.insert(text)} disabled={tab !== 'frag'}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </Section>
           <Section title="AUDIO" note="u_bass · u_mid · u_high">
             <AudioGraph />
           </Section>
@@ -225,15 +316,6 @@ export function ShaderEditScreen() {
           </Section>
           <Section title="PARAMS" note="JSON の params">
             <ParamsPanel params={params} />
-          </Section>
-          <Section title="SNIPPETS" note="カーソルの位置に入れる">
-            <div className="sedit__snips">
-              {SNIPPETS.map(([label, text]) => (
-                <button key={label} className="btn btn--small" onClick={() => editor.current?.insert(text)} disabled={tab !== 'frag'}>
-                  {label}
-                </button>
-              ))}
-            </div>
           </Section>
           <Section title="VERSIONS" note="保存の前の版" open={false}>
             {id === null ? (

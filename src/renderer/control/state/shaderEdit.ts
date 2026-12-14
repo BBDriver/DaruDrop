@@ -177,6 +177,11 @@ export function addParam(name: string, type: ShaderParam['type']): boolean {
   return true
 }
 
+/** 見本で使うパラメータを足す（もうあれば何もしない。宣言は見本のコードに書いてある） */
+export function addParamDef(p: ShaderParam): void {
+  useShaderEdit.setState((s) => (s.params.some((x) => x.name === p.name) ? s : { params: [...s.params, { ...p }] }))
+}
+
 export function setParamDefault(name: string, value: ShaderParam['default']): void {
   useShaderEdit.setState((s) => ({ params: s.params.map((p) => (p.name === name ? { ...p, default: value } : p)) }))
 }
