@@ -1,3 +1,6 @@
+import type { ParamMod } from './paramMod'
+import type { ChannelMap, ExtraPasses, ShaderCode } from './passes'
+
 /** シェーダーのパラメータ（F-18、スライダーはステップ6） */
 export interface ShaderParam {
   name: string
@@ -5,6 +8,8 @@ export interface ShaderParam {
   min?: number
   max?: number
   default: number | number[] | boolean
+  /** 拍で動かす（G-6。float だけ） */
+  mod?: ParamMod
 }
 
 /** シェーダーと同名の JSON に書く内容（すべて任意） */
@@ -15,6 +20,12 @@ export interface ShaderMeta {
   params?: ShaderParam[]
   favorite?: boolean
   excluded?: boolean
+  /** 描く解像度の倍率（G-1。0.25〜1。全体の設定と小さい方を使う） */
+  renderScale?: number
+  /** 引き伸ばし方（G-1。nearest はドットのまま） */
+  upscale?: 'linear' | 'nearest'
+  /** 各パスの iChannel0〜3（G-2。JSON の "passes"） */
+  passes?: ChannelMap
 }
 
 /** シェーダー定義（要件定義「データ設計」） */
@@ -34,6 +45,21 @@ export interface ShaderInfo {
   /** 同名 JSON が読めなかったときの理由 */
   metaError: string | null
   mtimeMs: number
+  /** Image 以外のパス（Buffer A〜D・Common、G-2） */
+  passes?: ExtraPasses
+  /** 各パスの iChannel0〜3 */
+  channels?: ChannelMap
+  renderScale?: number
+  upscale?: 'linear' | 'nearest'
+}
+
+/** 描くのに要るコード（複数のパスならバッファ・Common・つなぎ方も） */
+export function shaderCode(s: Pick<ShaderInfo, 'source' | 'passes' | 'channels'>): ShaderCode {
+  const p = s.passes
+  if (!p || Object.keys(p).length === 0) return { image: s.source, channels: s.channels }
+  const buffers: ShaderCode['buffers'] = {}
+  for (const b of ['bufferA', 'bufferB', 'bufferC', 'bufferD'] as const) if (p[b]) buffers[b] = p[b]
+  return { image: s.source, common: p.common, buffers, channels: s.channels }
 }
 
 export const SHADER_EXTENSIONS = ['.frag', '.glsl', '.fs'] as const
@@ -53,20 +79,30 @@ export interface ShaderUniforms {
   energy: number
   /** 色相をずらす量（0〜1 周）。オートVJが静かな区間で動かす。使うかはシェーダー次第 */
   hue: number
+  /** 曲の1拍目から数えた拍（端数あり、G-3）。止まっていれば進まない */
+  beatTime: number
+  /** 小節（端数あり）＝ beatTime / beatsPerBar */
+  barTime: number
+  beatsPerBar: number
   /** スペクトラムと波形（V-1。512×2 のバイト列）。無ければ前のまま */
   spectrum?: Uint8Array
 }
 
-/** 前のフレームを使うシェーダーか（V-2）。使うものだけ、画面の外に絵を2枚用意する */
-export function usesPrevFrame(source: string): boolean {
-  return /\b(u_prev|iChannel1)\b/.test(source) || /\buniform\s+sampler2D\s+backbuffer\b/.test(source)
+/**
+ * 前のフレームを使うシェーダーか（V-2）。使うものだけ、画面の外に絵を2枚用意する。
+ * channels を渡したとき（iChannel のつなぎ方を決めたとき）は、prev につないだ iChannel を使っているかで決める
+ */
+export function usesPrevFrame(source: string, channels?: readonly string[]): boolean {
+  if (/\bu_prev\b/.test(source) || /\buniform\s+sampler2D\s+backbuffer\b/.test(source)) return true
+  if (!channels) return /\biChannel1\b/.test(source)
+  return channels.some((c, i) => c === 'prev' && new RegExp(`\\biChannel${i}\\b`).test(source))
 }
 
 /**
  * 自動で前に付ける宣言。#line 1 で、エラーの行番号がユーザーのファイルの行と一致する。
  * Shadertoy 形式（mainImage）の名前もいくつか使えるようにする。
  */
-const HEADER = `#version 300 es
+const HEADER_TOP = `#version 300 es
 precision highp float;
 precision highp int;
 uniform float u_time;
@@ -90,6 +126,10 @@ uniform sampler2D u_tex0;
 uniform sampler2D u_tex1;
 uniform sampler2D u_tex2;
 uniform sampler2D u_tex3;
+uniform float u_beatTime;
+uniform float u_barTime;
+uniform float u_beatsPerBar;
+uniform vec3 iChannelResolution[4];
 out vec4 fragColor;
 #define iTime u_time
 #define iResolution vec3(u_resolution, 1.0)
@@ -98,11 +138,18 @@ out vec4 fragColor;
 #define iDate u_date
 #define iMouse vec4(0.0)
 #define iSampleRate 48000.0
-#define iChannel0 u_spectrum
+`
+/** 1パス：iChannel は決まったものにつなぐ（今までどおり） */
+const CHANNEL_DEFINES = `#define iChannel0 u_spectrum
 #define iChannel1 u_prev
 #define iChannel2 u_tex0
 #define iChannel3 u_tex1
-#line 1
+`
+/** 複数のパス・つなぎ方を決めたとき：iChannel は本物の uniform（描く側がパスごとにつなぐ） */
+const CHANNEL_UNIFORMS = `uniform sampler2D iChannel0;
+uniform sampler2D iChannel1;
+uniform sampler2D iChannel2;
+uniform sampler2D iChannel3;
 `
 
 const MAIN_IMAGE_FOOTER = `
@@ -110,6 +157,14 @@ void main() {
   vec4 c = vec4(0.0);
   mainImage(c, gl_FragCoord.xy);
   fragColor = vec4(c.rgb, 1.0);
+}
+`
+/** バッファは透明度にも値をためることがあるので、そのまま書く（Shadertoy と同じ） */
+const MAIN_IMAGE_FOOTER_ALPHA = `
+void main() {
+  vec4 c = vec4(0.0);
+  mainImage(c, gl_FragCoord.xy);
+  fragColor = c;
 }
 `
 
@@ -146,6 +201,7 @@ export function adaptCommonGlsl(body: string): string {
 const OWN_UNIFORMS = new Set([
   'u_time', 'u_resolution', 'u_bass', 'u_mid', 'u_high', 'u_level', 'u_beat', 'u_beatPhase', 'u_bpm', 'u_energy', 'u_hue',
   'u_timeDelta', 'u_frame', 'u_date', 'u_mouse', 'u_spectrum', 'u_prev', 'u_tex0', 'u_tex1', 'u_tex2', 'u_tex3',
+  'u_beatTime', 'u_barTime', 'u_beatsPerBar', 'iChannelResolution',
   'iTime', 'iResolution', 'iTimeDelta', 'iFrame', 'iDate', 'iMouse', 'iSampleRate', 'iChannel0', 'iChannel1', 'iChannel2', 'iChannel3',
 ])
 
@@ -161,18 +217,35 @@ const ALIASES: Record<string, string> = {
   'vec3 spectrum': 'vec3(u_bass, u_mid, u_high)',
 }
 
-export function buildFragmentSource(source: string): string {
+export interface BuildOptions {
+  /** Common（全部のパスの頭に付ける。エラーは「Common の何行目」と出る） */
+  common?: string
+  /** iChannel を本物の uniform にする（複数のパス・つなぎ方を決めたとき） */
+  channelUniforms?: boolean
+  /** 透明度もそのまま書く（バッファ） */
+  keepAlpha?: boolean
+}
+
+/** 本文のエラーは 0 番、Common のエラーは 1 番のファイルとして数える（#line の 2つ目の数） */
+export const COMMON_SOURCE_NO = 1
+
+export function buildFragmentSource(source: string, opts: BuildOptions = {}): string {
   if (/^\s*#version/m.test(source)) return source
   const body = adaptCommonGlsl(source.replace(/^﻿/, ''))
+  const header = HEADER_TOP + (opts.channelUniforms ? CHANNEL_UNIFORMS : CHANNEL_DEFINES)
+  const common = opts.common?.trim() ? `#line 1 ${COMMON_SOURCE_NO}\n${adaptCommonGlsl(opts.common.replace(/^﻿/, ''))}\n` : ''
+  const head = header + common + '#line 1 0\n'
   if (/\bvoid\s+mainImage\s*\(/.test(body) && !/\bvoid\s+main\s*\(/.test(body)) {
-    return HEADER + body + MAIN_IMAGE_FOOTER
+    return head + body + (opts.keepAlpha ? MAIN_IMAGE_FOOTER_ALPHA : MAIN_IMAGE_FOOTER)
   }
-  return HEADER + body
+  return head + body
 }
 
 export interface GlslError {
   line: number | null
   message: string
+  /** Common のエラーなら true */
+  common?: boolean
 }
 
 /** WebGL のコンパイルログ（"ERROR: 0:12: 'x' : undeclared identifier"）を行ごとに分ける */
@@ -181,13 +254,13 @@ export function parseGlslLog(log: string): GlslError[] {
   for (const raw of log.split(/\r?\n/)) {
     const line = raw.trim()
     if (!line || line === '\u0000') continue
-    const m = /^(?:ERROR|WARNING):\s*\d+:(\d+):\s*(.*)$/.exec(line)
-    if (m) out.push({ line: Number(m[1]), message: m[2] })
+    const m = /^(?:ERROR|WARNING):\s*(\d+):(\d+):\s*(.*)$/.exec(line)
+    if (m) out.push(Number(m[1]) === COMMON_SOURCE_NO ? { line: Number(m[2]), message: m[3], common: true } : { line: Number(m[2]), message: m[3] })
     else out.push({ line: null, message: line.replace(/^ERROR:\s*/, '') })
   }
   return out
 }
 
 export function formatGlslErrors(errors: GlslError[]): string {
-  return errors.map((e) => (e.line !== null ? `L${e.line}: ${e.message}` : e.message)).join('\n')
+  return errors.map((e) => (e.line !== null ? `${e.common ? 'Common ' : ''}L${e.line}: ${e.message}` : e.message)).join('\n')
 }

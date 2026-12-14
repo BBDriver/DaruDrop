@@ -1,0 +1,9 @@
+{
+  "name": "Trails",
+  "tags": ["particles", "feedback"],
+  "energyRange": [0.2, 0.9],
+  "passes": {
+    "image": ["bufferA", "audio", "tex0", "tex1"],
+    "bufferA": ["prev", "audio", "tex0", "tex1"]
+  }
+}

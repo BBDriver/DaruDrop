@@ -46,8 +46,8 @@ describe('shaderEdit（GLSL エディタ）', () => {
   })
   it('エラーの文字を行とメッセージに分け直す', () => {
     expect(parseFormattedErrors("L3: 'x' : syntax error\nリンクに失敗")).toEqual([
-      { line: 3, message: "'x' : syntax error" },
-      { line: null, message: 'リンクに失敗' },
+      { line: 3, message: "'x' : syntax error", pass: 'image' },
+      { line: null, message: 'リンクに失敗', pass: 'image' },
     ])
   })
 })

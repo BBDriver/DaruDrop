@@ -67,6 +67,9 @@ tests/          単体テスト
 | `u_level` | 全体音量（0〜1） |
 | `u_beat` | 拍の頭で1になり、すぐ減っていく値 |
 | `u_beatPhase` | 拍の中の位置（0〜1） |
+| `u_beatTime` | 曲の最初の1拍目から数えた拍（小数。2.5 は3拍目の真ん中）。曲が変わると 0 から数え直す |
+| `u_barTime` | 同じく小節（小数）。`floor(u_barTime / 8.0)` で8小節ごとの場面、`floor(u_beatTime / 4.0)` で4拍ごとのカメラ |
+| `u_beatsPerBar` | 1小節の拍の数（4 など） |
 | `u_bpm` | 今聞こえている曲の BPM（拍が分からなければ 0） |
 | `u_energy` | 盛り上がり（0〜1、数十秒でならした値） |
 | `u_hue` | 色相のずれ（0〜1 周）。オートVJが静かな区間で動かす。使うと色が変わるようになる |
@@ -98,6 +101,54 @@ void mainImage(out vec4 c, in vec2 p) {
   c = vec4(p / iResolution.xy, 0.5 + 0.5 * sin(iTime), 1.0);
 }
 ```
+
+### 複数のパス（Buffer A〜D・Common）
+
+Shadertoy と同じように、絵を作るパス（Buffer）と仕上げのパス（Image）に分けて書ける。ファイルは同じ名前で並べる：
+
+```
+trails.frag          … Image（画面に出るパス）
+trails.bufferA.frag  … Buffer A（bufferB〜bufferD も同じ）
+trails.common.frag   … Common（全部のパスの頭に付く関数など）
+trails.json          … "passes" に、パスごとの iChannel0〜3 のつなぎ方
+```
+
+```json
+{ "passes": { "image": ["bufferA", "audio", "tex0", "tex1"], "bufferA": ["prev", "audio", "tex0", "tex1"] } }
+```
+
+- 選べるもの：`audio`（u_spectrum）・`prev`（そのパスの前のフレーム）・`bufferA`〜`bufferD`・`tex0`〜`tex3`・`none`（黒）
+- 描く順は Buffer A→D→Image。自分か後のバッファを読むと前のフレーム、前のバッファを読むと今のフレーム（Shadertoy と同じ）
+- バッファは 16bit 小数で、透明度も残る。書かなければ今までどおり（iChannel0＝音、iChannel1＝前のフレーム…）
+- エディタではタブ（＋ パス）で足し、上の行で iChannel を選ぶ。エラーは「Buffer A L3」のようにパスと行で出る
+
+### 描く解像度（重いシェーダー）
+
+JSON に `"renderScale": 0.75`（0.25〜1）を書くと、そのシェーダーだけ解像度を下げて描いて引き伸ばす。`"upscale": "nearest"` でドットの見た目になる。
+SETTINGS › OUTPUT の AUTO SCALE（既定 ON）は、2 秒続けて 55 FPS を下回ったら 1 段（1→0.75→0.5→0.35）下げ、余裕が続いたら戻す（下げ止まりは既定 0.5）。今の倍率はタイトルバーの OUT と LIVE のプレビューの隅に出る。
+
+### パラメータを拍で動かす
+
+JSON の params の float に `"mod"` を書くと、拍に合わせて値が変わる（エディタの PARAMS の「拍で」でも決められる）。
+
+```json
+{ "name": "fold", "type": "float", "min": 0, "max": 1.5, "default": 0.5,
+  "mod": { "kind": "step", "values": [0.5, 0.8, 0.3, 1.1], "every": 4, "smooth": true } }
+{ "name": "spin", "type": "float", "min": 0, "max": 1, "default": 0,
+  "mod": { "kind": "wave", "wave": "sin", "period": 8 } }
+```
+
+段（step）は every 拍ごとに values を順に進む（smooth は最後の 1/4 で次へ）。波（wave：sin・saw・square）は period 拍で min〜max を一周する。
+
+### LIVE CODE（本番中に書く）
+
+エディタの ● LIVE CODE で入ると、オートVJが HOLD になり、Ctrl+Enter（または SEND）で書いているコードを出力に直接出す（保存しなくてよい。「止まったら自動で送る」も選べる）。
+エラーのときは送らず、出力は直前の映像のまま。出力には送ったコードを薄く重ね、書き換えた行を一瞬光らせる（濃さ・文字の大きさ・重ねるかを LIVE CODE の行で変えられる）。■ LIVE CODE で抜けると HOLD は入る前に戻る。
+
+### 同梱の見本
+
+3D（トンネル・箱の街・フラクタル・8小節で場面が変わる NEON CITY）と、Buffer A を使う軌跡（trails）を同梱している。
+前からシェーダーフォルダを使っている場合は、SETTINGS › SHADERS の ADD MISSING で、フォルダに無い見本だけを足せる（同じ名前のファイルは上書きしない）。
 
 ### ネットの例をそのまま貼る（互換）
 

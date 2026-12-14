@@ -146,7 +146,7 @@ app.whenReady().then(async () => {
     if ('mediaFolder' in patch) void openMediaFolder()
   })
   registerMediaIpc({ store, media, openMediaFolder, broadcast })
-  registerShaderAndOutputIpc({ store, shaders, output, openShaderFolder, broadcast })
+  registerShaderAndOutputIpc({ store, shaders, output, openShaderFolder, broadcast, bundledFolder: bundledShaderFolder() })
   registerWindowChromeIpc()
 
   // 初回はサンプルシェーダーを既定のフォルダへ入れておく

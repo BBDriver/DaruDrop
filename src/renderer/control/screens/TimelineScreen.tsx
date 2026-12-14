@@ -13,6 +13,7 @@ import { useShaders } from '../state/shaders'
 import {
   addSegment,
   clearTimeline,
+  fillTimeline,
   closeTimeline,
   deleteSegment,
   patchSegment,
@@ -40,6 +41,7 @@ export function TimelineScreen() {
   const returnTo = useTimelineEdit((s) => s.returnTo)
   const draft = useTimelineEdit((s) => s.draft)
   const selected = useTimelineEdit((s) => s.selected)
+  const brush = useTimelineEdit((s) => s.brush)
   const dirty = useTimelineEdit((s) => timelineDirty(s))
   const list = useShaders((s) => s.list)
   const [zoom, setZoom] = useState(1)
@@ -137,6 +139,14 @@ export function TimelineScreen() {
           onClick={() => void askConfirm({ title: '割り当てを全部消しますか？', message: '保存するまでは REVERT で戻せます。', okLabel: '消す', danger: true }).then((ok) => ok && clearTimeline())}
         >
           CLEAR
+        </button>
+        <button
+          className="btn btn--small"
+          disabled={totalBars === 0 || (draft.length === 0 && !brush)}
+          onClick={() => fillTimeline(totalBars)}
+          title="空いている小節を、置いてあるもの（何も無ければ下で選んでいるもの）を順に繰り返して 8 小節ずつ埋める。保存するまでは REVERT で戻せる"
+        >
+          FILL
         </button>
         <button className="btn btn--small" disabled={!dirty} onClick={revertTimeline}>
           REVERT

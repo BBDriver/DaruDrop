@@ -4,7 +4,8 @@ import { IPC, type ShaderLibrarySnapshot } from '@shared/ipc'
 import type { ShaderMeta } from '@shared/shader'
 import type { OutputWindowManager } from '../output/outputWindow'
 import type { LibraryStore } from '../store/libraryStore'
-import type { ShaderLibrary } from './shaderLibrary'
+import { addMissingBundled, type PassPatch, type ShaderLibrary } from './shaderLibrary'
+import type { ChannelMap } from '@shared/passes'
 
 export function registerShaderAndOutputIpc(deps: {
   store: LibraryStore
@@ -12,9 +13,11 @@ export function registerShaderAndOutputIpc(deps: {
   output: OutputWindowManager
   /** 設定でフォルダが変わったときに切り替える */
   openShaderFolder: () => Promise<void>
+  /** 同梱のシェーダーのフォルダ */
+  bundledFolder: string
   broadcast: (channel: string, payload: unknown) => void
 }): void {
-  const { store, shaders, output, openShaderFolder, broadcast } = deps
+  const { store, shaders, output, openShaderFolder, broadcast, bundledFolder } = deps
   const snapshot = (): ShaderLibrarySnapshot => ({ folder: shaders.currentFolder, shaders: shaders.list() })
 
   ipcMain.handle(IPC.shadersGet, () => snapshot())
@@ -25,12 +28,18 @@ export function registerShaderAndOutputIpc(deps: {
 
   // エディタ（E-1・E-5）。前の版はアプリのデータフォルダに残す（シェーダーフォルダを散らかさない）
   const historyDir = (): string => join(app.getPath('userData'), 'shader-history')
-  ipcMain.handle(IPC.shadersSave, (_e, id: string, source: string, params?: unknown) =>
-    shaders.saveSource(String(id), String(source), params, historyDir()),
+  ipcMain.handle(IPC.shadersSave, (_e, id: string, source: string, params?: unknown, passes?: PassPatch, channels?: ChannelMap | null) =>
+    shaders.saveSource(String(id), String(source), params, historyDir(), passes && typeof passes === 'object' ? passes : undefined, channels),
   )
-  ipcMain.handle(IPC.shadersCreate, (_e, name: string, source: string, meta?: { name?: string; params?: unknown; tags?: unknown }) =>
+  ipcMain.handle(IPC.shadersCreate, (_e, name: string, source: string, meta?: { name?: string; params?: unknown; tags?: unknown; passes?: PassPatch; channels?: unknown }) =>
     shaders.createShader(String(name), String(source), meta ?? {}),
   )
+  // 同梱のシェーダーのうち、フォルダに無いものだけコピーする（ユーザーのファイルは上書きしない）
+  ipcMain.handle(IPC.shadersAddBundled, async () => {
+    const n = await addMissingBundled(shaders.currentFolder, bundledFolder)
+    await shaders.reload()
+    return n
+  })
   ipcMain.handle(IPC.shadersVersions, (_e, id: string) => shaders.listVersions(String(id), historyDir()))
   ipcMain.handle(IPC.shadersReadVersion, (_e, id: string, stamp: string) => shaders.readVersion(String(id), String(stamp), historyDir()))
 

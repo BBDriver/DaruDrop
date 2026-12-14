@@ -1,5 +1,7 @@
 // GLSL エディタ（E-1〜E-5）の、メインと画面で共有する決まりごと。純粋な関数は単体テストする
 import type { ShaderParam } from './shader'
+import { sanitizeMod } from './paramMod'
+import type { PassFile } from './passes'
 
 /** 前の版の1件 */
 export interface ShaderVersion {
@@ -75,7 +77,8 @@ export function sanitizeParams(v: unknown): ShaderParam[] | null {
       const min = typeof p.min === 'number' && Number.isFinite(p.min) ? p.min : 0
       const max = typeof p.max === 'number' && Number.isFinite(p.max) && p.max > min ? p.max : min + 1
       const d = typeof p.default === 'number' && Number.isFinite(p.default) ? Math.min(max, Math.max(min, p.default)) : min
-      out.push({ name, type: 'float', min, max, default: d })
+      const mod = sanitizeMod(p.mod)
+      out.push(mod ? { name, type: 'float', min, max, default: d, mod } : { name, type: 'float', min, max, default: d })
     } else if (p.type === 'color') {
       const d = Array.isArray(p.default) && p.default.length === 3 && p.default.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (p.default as number[]).map((x) => Math.min(1, Math.max(0, x))) : [1, 1, 1]
       out.push({ name, type: 'color', default: d })
@@ -87,12 +90,14 @@ export function sanitizeParams(v: unknown): ShaderParam[] | null {
 }
 
 /** 描画の部品が返すエラーの文字（"L12: 'x' : undeclared identifier"）を、行とメッセージに分け直す */
-export function parseFormattedErrors(text: string): { line: number | null; message: string }[] {
+export function parseFormattedErrors(text: string): { line: number | null; message: string; pass: PassFile }[] {
   return text
     .split(/\r?\n/)
     .filter((l) => l.trim())
     .map((l) => {
-      const m = /^L(\d+):\s*(.*)$/.exec(l.trim())
-      return m ? { line: Number(m[1]), message: m[2] } : { line: null, message: l.trim() }
+      const m = /^(?:(Common|Buffer [A-D]) )?L(\d+):\s*(.*)$/.exec(l.trim())
+      if (!m) return { line: null, message: l.trim(), pass: 'image' as PassFile }
+      const pass: PassFile = !m[1] ? 'image' : m[1] === 'Common' ? 'common' : (('buffer' + m[1].slice(-1)) as PassFile)
+      return { line: Number(m[2]), message: m[3], pass }
     })
 }

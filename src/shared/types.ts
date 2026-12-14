@@ -87,6 +87,18 @@ export interface Settings {
   outputDisplayId: number | null
   /** 出力の描画解像度の倍率（重いシェーダー用に下げられる） */
   renderScale: number
+  /** FPS が落ちたら自動で解像度を下げる（G-1） */
+  renderAuto: boolean
+  /** 自動で下げるときの下げ止まり（0.35〜1） */
+  renderAutoMin: number
+  /** LIVE CODE 中に、出力の映像にコードを重ねる（G-7） */
+  liveCodeOverlay: boolean
+  /** 重ねるコードの濃さ（0.1〜0.8） */
+  liveCodeOpacity: number
+  /** 重ねるコードの文字の大きさ（1080p のときの px。画面の高さに合わせて変わる） */
+  liveCodeFontPx: number
+  /** LIVE CODE を抜けても、次に切り替わるまでコードを残す */
+  liveCodeKeep: boolean
   /** 出力画面の FPS を操作画面に表示する */
   showFps: boolean
   lastShaderId: string | null
@@ -143,6 +155,12 @@ export const DEFAULT_SETTINGS: Settings = {
   hotReload: true,
   outputDisplayId: null,
   renderScale: 1,
+  renderAuto: true,
+  renderAutoMin: 0.5,
+  liveCodeOverlay: true,
+  liveCodeOpacity: 0.35,
+  liveCodeFontPx: 16,
+  liveCodeKeep: false,
   showFps: true,
   lastShaderId: null,
   mixDefaultPreset: 'auto',

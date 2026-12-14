@@ -236,7 +236,7 @@ function OutputBar({ onOpenShaders }: { onOpenShaders: () => void }) {
       </button>
       <span className="mono small dim outbar__stats">
         {output.open
-          ? `${output.fullscreen ? 'FULLSCREEN' : 'WINDOW'}${stats ? ` · ${stats.width}×${stats.height} · ${stats.fps} FPS` : ''}`
+          ? `${output.fullscreen ? 'FULLSCREEN' : 'WINDOW'}${stats ? ` · ${stats.width}×${stats.height}${stats.scale < 1 ? ` (×${stats.scale}${stats.auto ? ' AUTO' : ''})` : ''} · ${stats.fps} FPS` : ''}`
           : 'OUTPUT CLOSED'}
       </span>
       <div className="btn-group">

@@ -2323,6 +2323,27 @@ input[type='range'] {
 .sedit__versions li { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 0; border-bottom: var(--line-soft); }
 .sedit__lv.is-ink { background: var(--ink); }
 .sedit__pad > .sedit__snips { padding: 4px 0 8px; }
+/* 複数のパス（G-2）：タブの ×・パスを足す・iChannel のつなぎ方 */
+.sedit__tabs > .sedit__tabX { width: 24px; height: 100%; border: none; border-right: var(--line); background: transparent; font: inherit; cursor: pointer; color: var(--ink-2); }
+.sedit__tabs > .sedit__tabX:hover { background: var(--b-mid); color: #fff; }
+.sedit__addpass { height: 100%; border: none; border-right: var(--line); background: transparent; font: inherit; padding: 0 8px; cursor: pointer; }
+.sedit__tabErr { color: #d8261c; }
+.sedit__channels { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 10px; border-bottom: var(--line); background: var(--panel); }
+.sedit__channels label { display: inline-flex; align-items: center; gap: 4px; }
+.sedit__channels select { max-width: 170px; }
+/* LIVE CODE（G-7） */
+.sedit__livebtn.is-live { background: #d8261c; border-color: #d8261c; color: #fff; }
+.sedit__live { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border: 2px solid #d8261c; background: var(--panel); padding: 5px 8px; }
+.sedit__live label { display: inline-flex; align-items: center; gap: 4px; }
+.sedit__live input[type='range'] { width: 90px; }
+.sedit__sep { width: 1px; height: 18px; background: var(--ink-3, #bbb); }
+.sedit__livemsg { flex: 1; min-width: 200px; }
+.sedit__livemsg.is-bad { color: #d8261c; }
+/* パラメータを拍で動かす（G-6） */
+.sedit__mod { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding-top: 2px; }
+.sedit__mod label { display: inline-flex; align-items: center; gap: 3px; }
+.sedit__steps { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.sedit__steps input { width: 44px; font-family: var(--font-mono); font-size: 11px; border: var(--line-soft); padding: 1px 3px; }
 
 /* ---------- LAYERS（L-1・L-2・L-4・V-5） ---------- */
 .layers {

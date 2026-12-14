@@ -1,7 +1,8 @@
 import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/output'
 import { useLibrary } from './library'
 import { currentBeatClock, player } from './player'
-import { paramValues, setShaderError, useShaders } from './shaders'
+import { isLiveKey, paramValues, renderSpec, setShaderError, useShaders } from './shaders'
+import type { LiveCodeOverlay } from '@shared/output'
 import { currentFx, useLayers } from './layers'
 import { effectiveLayers } from '@shared/scene'
 
@@ -25,7 +26,14 @@ function send(msg: ToOutput): void {
 function sendCurrentShader(fade = false): void {
   const { list, currentId, fadeSec } = useShaders.getState()
   const s = list.find((x) => x.id === currentId)
-  if (s) send({ type: 'shader', id: s.id, source: s.source, fadeSec: fade ? fadeSec : 0, params: paramValues(s.id) })
+  if (s) send({ type: 'shader', id: s.id, ...renderSpec(s), fadeSec: fade ? fadeSec : 0, params: paramValues(s.id) })
+}
+
+/** LIVE CODE のコードを出力に重ねる（null で消す、G-7） */
+let liveOverlay: LiveCodeOverlay | null = null
+export function sendLiveCode(o: LiveCodeOverlay | null): void {
+  liveOverlay = o
+  send({ type: 'liveCode', overlay: o })
 }
 
 function sendLook(): void {
@@ -35,7 +43,7 @@ function sendLook(): void {
 
 function sendConfig(): void {
   const st = useLibrary.getState().settings
-  send({ type: 'config', renderScale: st.renderScale, avOffsetMs: st.avOffsetMs })
+  send({ type: 'config', renderScale: st.renderScale, avOffsetMs: st.avOffsetMs, renderAuto: st.renderAuto, renderAutoMin: st.renderAutoMin })
 }
 
 function sendLayers(): void {
@@ -57,7 +65,7 @@ function onMessage(msg: FromOutput): void {
       sendScene()
       break
     case 'stats':
-      useShaders.setState({ stats: { fps: msg.fps, width: msg.width, height: msg.height } })
+      useShaders.setState({ stats: { fps: msg.fps, width: msg.width, height: msg.height, scale: msg.scale, auto: msg.auto } })
       break
     case 'compiled':
       setShaderError(msg.id, null)
@@ -87,6 +95,7 @@ export function startOutputBridge(): void {
     sendCurrentShader()
     sendLook()
     sendScene()
+    if (liveOverlay) send({ type: 'liveCode', overlay: liveOverlay })
   })
 
   // 解析値を毎フレーム送る
@@ -97,15 +106,32 @@ export function startOutputBridge(): void {
     const cur = s.list.find((x) => x.id === s.currentId)
     const old = prev.list.find((x) => x.id === prev.currentId)
     if (s.currentId !== prev.currentId) {
-      sendCurrentShader(true)
+      sendCurrentShader(!isLiveKey(s.currentId))
       sendLayers()
+      // LIVE CODE から別のシェーダーに切り替わったら、重ねたコードも消す
+      if (liveOverlay && isLiveKey(prev.currentId) && !isLiveKey(s.currentId)) sendLiveCode(null)
     }
-    else if (cur?.source !== old?.source || s.paramShift !== prev.paramShift || cur?.params !== old?.params) sendCurrentShader()
+    else if (
+      cur?.source !== old?.source ||
+      cur?.passes !== old?.passes ||
+      cur?.channels !== old?.channels ||
+      cur?.renderScale !== old?.renderScale ||
+      cur?.upscale !== old?.upscale ||
+      s.paramShift !== prev.paramShift ||
+      cur?.params !== old?.params
+    )
+      sendCurrentShader()
     if (s.look !== prev.look) sendLook()
   })
 
   useLibrary.subscribe((s, prev) => {
-    if (s.settings.renderScale !== prev.settings.renderScale || s.settings.avOffsetMs !== prev.settings.avOffsetMs) sendConfig()
+    if (
+      s.settings.renderScale !== prev.settings.renderScale ||
+      s.settings.avOffsetMs !== prev.settings.avOffsetMs ||
+      s.settings.renderAuto !== prev.settings.renderAuto ||
+      s.settings.renderAutoMin !== prev.settings.renderAutoMin
+    )
+      sendConfig()
     if (s.settings.shaderParams !== prev.settings.shaderParams) sendCurrentShader()
     if (s.settings.layers !== prev.settings.layers || s.settings.scenes !== prev.settings.scenes) sendLayers()
     if (s.settings.scenes !== prev.settings.scenes) sendCurrentShader()

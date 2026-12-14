@@ -1,6 +1,7 @@
 import type { ShaderVersion } from './shaderEdit'
 import type { DisplayInfo, OutputState } from './output'
 import type { ShaderInfo, ShaderMeta, ShaderParam } from './shader'
+import type { BufferName, ChannelMap, ExtraPasses } from './passes'
 import type { MediaSnapshot } from './layers'
 import type { TransitionChoice, TransitionRecord } from './transition'
 import type {
@@ -36,6 +37,7 @@ export const IPC = {
   shadersCreate: 'shaders:create',
   shadersVersions: 'shaders:versions',
   shadersReadVersion: 'shaders:readVersion',
+  shadersAddBundled: 'shaders:addBundled',
 
   mediaList: 'media:list',
   mediaOpenFolder: 'media:openFolder',
@@ -104,12 +106,15 @@ export interface DaruApi {
     pickFolder(): Promise<string | null>
     onChanged(cb: (snap: ShaderLibrarySnapshot) => void): () => void
     /** エディタで保存する。書く前に今のファイルを前の版として残す（E-1・E-5）。params を渡したら JSON の params も書く */
-    save(id: string, source: string, params?: ShaderParam[]): Promise<ShaderInfo | null>
+    /** passes：Image 以外のパス（null はファイルを消す）。channels：JSON の "passes"（null は消す、undefined は変えない） */
+    save(id: string, source: string, params?: ShaderParam[], passes?: Partial<Record<BufferName | 'common', string | null>>, channels?: ChannelMap | null): Promise<ShaderInfo | null>
     /** 新しいシェーダーを作る（名前は英小文字・数字・- _） */
-    create(name: string, source: string, meta: { name?: string; params?: ShaderParam[]; tags?: string[] }): Promise<ShaderInfo>
+    create(name: string, source: string, meta: { name?: string; params?: ShaderParam[]; tags?: string[]; passes?: ExtraPasses; channels?: ChannelMap }): Promise<ShaderInfo>
     /** 前の版の一覧（新しい順） */
     versions(id: string): Promise<ShaderVersion[]>
-    readVersion(id: string, stamp: string): Promise<{ source: string; params: ShaderParam[] | null }>
+    readVersion(id: string, stamp: string): Promise<{ source: string; params: ShaderParam[] | null; passes: ExtraPasses; channels: ChannelMap | null }>
+    /** 同梱のシェーダーのうち、フォルダに無いものだけコピーする。コピーした数 */
+    addBundled(): Promise<number>
   }
 
   /** 素材フォルダ（画像・フォント。アプリは読むだけ） */

@@ -1,0 +1,6 @@
+{
+  "name": "Neon Tunnel",
+  "tags": ["3d", "tunnel", "neon"],
+  "energyRange": [0.4, 1],
+  "renderScale": 0.75
+}

@@ -355,7 +355,23 @@ function OutputSettings() {
             </option>
           ))}
         </select>
-        <span className="small dim">重いシェーダーで FPS が落ちるときに下げる</span>
+        <span className="small dim">重いシェーダーで FPS が落ちるときに下げる（シェーダーの JSON の "renderScale" でも下げられる）</span>
+      </div>
+      <div className="form-row">
+        <span className="label">AUTO SCALE</span>
+        <div className="btn-row">
+          <button className={`btn ${settings.renderAuto ? 'is-on' : ''}`} onClick={() => updateSettings({ renderAuto: !settings.renderAuto })}>
+            {settings.renderAuto ? 'ON' : 'OFF'}
+          </button>
+          <select className="input" value={settings.renderAutoMin} onChange={(e) => updateSettings({ renderAutoMin: Number(e.target.value) })} disabled={!settings.renderAuto} aria-label="下げ止まり">
+            {[1, 0.75, 0.5, 0.35].map((v) => (
+              <option key={v} value={v}>
+                下げ止まり {Math.round(v * 100)}%
+              </option>
+            ))}
+          </select>
+        </div>
+        <span className="small dim">2 秒続けて 55 FPS を下回ったら 1 段下げ、余裕が続いたら戻す</span>
       </div>
       <div className="form-row">
         <span className="label">FPS</span>
@@ -366,7 +382,7 @@ function OutputSettings() {
           {settings.showFps ? 'SHOW' : 'HIDE'}
         </button>
         <span className="mono small">
-          {stats ? `${stats.fps} FPS · ${stats.width}×${stats.height}` : '—'}
+          {stats ? `${stats.fps} FPS · ${stats.width}×${stats.height} · ×${stats.scale}${stats.auto ? '（AUTO で下げている）' : ''}` : '—'}
         </span>
       </div>
     </Panel>
@@ -422,7 +438,37 @@ function ShaderSettings() {
         </button>
         <span className="small dim">保存したらすぐ映像に反映する</span>
       </div>
+      <BundledRow />
+      <div className="form-row">
+        <span className="label">LIVE CODE</span>
+        <button className={`btn ${settings.liveCodeKeep ? 'is-on' : ''}`} onClick={() => updateSettings({ liveCodeKeep: !settings.liveCodeKeep })}>
+          {settings.liveCodeKeep ? 'KEEP' : 'HIDE'}
+        </button>
+        <span className="small dim">LIVE CODE を抜けたあと、出力に重ねたコードを次に切り替わるまで残すか（KEEP）すぐ消すか</span>
+      </div>
     </Panel>
+  )
+}
+
+/** 同梱のシェーダーのうち、フォルダに無いものだけコピーする（新しく増えた見本を入れる） */
+function BundledRow() {
+  const [msg, setMsg] = useState('')
+  return (
+    <div className="form-row">
+      <span className="label">SAMPLES</span>
+      <button
+        className="btn"
+        onClick={() =>
+          void window.daru.shaders.addBundled().then(
+            (n) => setMsg(n > 0 ? `${n} 本を足しました` : '足すものはありません（全部あります）'),
+            (e: Error) => setMsg(`足せませんでした：${e.message}`),
+          )
+        }
+      >
+        ADD MISSING
+      </button>
+      <span className="small dim">{msg || '同梱の見本のうち、フォルダに無いものだけコピーする（同じ名前のファイルは上書きしない）'}</span>
+    </div>
   )
 }
 

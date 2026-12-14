@@ -14,7 +14,7 @@ export function TitleBar({ screen }: { screen: Screen }) {
   const showFps = useLibrary((s) => s.settings.showFps)
   const maximized = useMaximized()
 
-  const out = !output.open ? 'CLOSED' : `${stats ? `${stats.width}×${stats.height}${showFps ? ` · ${stats.fps}FPS` : ''}` : 'OPEN'}${output.fullscreen ? ' · FULL' : ''}`
+  const out = !output.open ? 'CLOSED' : `${stats ? `${stats.width}×${stats.height}${stats.scale < 1 ? ` ×${stats.scale}${stats.auto ? 'A' : ''}` : ''}${showFps ? ` · ${stats.fps}FPS` : ''}` : 'OPEN'}${output.fullscreen ? ' · FULL' : ''}`
   const deckText = status === 'stopped' ? 'IDLE' : `${deck} ${status === 'paused' ? '❚❚' : status === 'loading' ? '…' : '▶'}`
 
   return (

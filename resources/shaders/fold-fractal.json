@@ -1,0 +1,9 @@
+{
+  "name": "Fold Fractal",
+  "tags": ["3d", "fractal"],
+  "energyRange": [0.3, 1],
+  "renderScale": 0.75,
+  "params": [
+    { "name": "fold", "type": "float", "min": 0, "max": 1.5, "default": 0.5, "mod": { "kind": "step", "values": [0.5, 0.8, 0.3, 1.1], "every": 4, "smooth": true } }
+  ]
+}

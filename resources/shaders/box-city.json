@@ -1,0 +1,6 @@
+{
+  "name": "Box City",
+  "tags": ["3d", "city"],
+  "energyRange": [0.2, 0.8],
+  "renderScale": 0.75
+}

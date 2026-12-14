@@ -4,8 +4,11 @@ import {
   formatGlslErrors,
   parseGlslLog,
   usesPrevFrame,
+  type BuildOptions,
   type ShaderUniforms,
 } from '@shared/shader'
+import { BUFFER_NAMES, PASS_LABEL, channelsFor, codeKey, isMultiPass, toCode, type BufferName, type ChannelSrc, type ShaderCode } from '@shared/passes'
+import { modValue, type ParamMod } from '@shared/paramMod'
 import { SPECTRUM_BINS } from '@shared/spectrum'
 import { MAX_LAYER_TEX } from '@shared/layers'
 import type { LayerComposite, LayerScene } from './LayerScene'
@@ -28,10 +31,14 @@ out vec4 fragColor;
 void main() { fragColor = vec4(texture(u_src, gl_FragCoord.xy / u_resolution).rgb, 1.0); }
 `
 
-/** テクスチャの番号：0 はスペクトラム、1 は前のフレーム、2〜5 はレイヤーの画像（u_tex0〜3、L-4）。6 はレイヤーを重ねる部品が使う */
+/**
+ * テクスチャの番号：0 はスペクトラム、1 は前のフレーム、2〜5 はレイヤーの画像（u_tex0〜3、L-4）。
+ * 6 はレイヤーを重ねる部品が使う。7〜10 は、つなぎ方を決めたときの iChannel0〜3（G-2）
+ */
 const UNIT_SPECTRUM = 0
 const UNIT_PREV = 1
 const UNIT_TEX0 = 2
+const UNIT_CH0 = 7
 
 const UNIFORM_KEYS = [
   'u_time',
@@ -55,23 +62,49 @@ const UNIFORM_KEYS = [
   'u_tex1',
   'u_tex2',
   'u_tex3',
+  'u_beatTime',
+  'u_barTime',
+  'u_beatsPerBar',
+  'iChannel0',
+  'iChannel1',
+  'iChannel2',
+  'iChannel3',
+  'iChannelResolution',
 ] as const
 type UniformKey = (typeof UNIFORM_KEYS)[number]
 
 /** シェーダーのパラメータの値（F-18）。float は数、color は [r,g,b]、bool は真偽 */
 export type ParamValues = Record<string, number | number[] | boolean>
 
-interface Program {
-  id: string
-  source: string
+/** 拍で動かすパラメータ（G-6）。min・max は波で動く範囲 */
+export type ParamMods = Record<string, { mod: ParamMod; min: number; max: number }>
+
+/** コンパイルした1つのパス */
+interface PassProg {
   program: WebGLProgram
   loc: Record<UniformKey, WebGLUniformLocation | null>
-  params: ParamValues
   /** パラメータの uniform の場所（名前 → 場所。シェーダーに無ければ null） */
   paramLoc: Map<string, WebGLUniformLocation | null>
+  /** iChannel0〜3 につなぐもの（null は今までどおりの決まったつなぎ方） */
+  channels: ChannelSrc[] | null
+}
+
+/** バッファのパス（G-2）。描いた絵は2枚を交互に使い、自分の前のフレームを読めるようにする */
+interface BufferPass extends PassProg {
+  name: BufferName
+  fb: Feedback | null
+}
+
+interface Program extends PassProg {
+  id: string
+  key: string
+  params: ParamValues
+  mods: ParamMods
   /** 前のフレームを使うか（V-2）。使うものは、画面の外の絵2枚に交互に描く */
   usesPrev: boolean
   fb: Feedback | null
+  /** Image の前に描くバッファ（A→D の順） */
+  buffers: BufferPass[]
 }
 
 /** 前のフレーム用の絵2枚（V-2） */
@@ -99,7 +132,9 @@ export class ShaderRenderer {
   private previous: Program | null = null
   private fade: { start: number; dur: number } | null = null
   /** コンテキストが失われたとき、作り直すために覚えておく */
-  private wanted: { id: string; source: string; params: ParamValues } | null = null
+  private wanted: { id: string; code: ShaderCode | string; params: ParamValues; mods: ParamMods } | null = null
+  /** いまシェーダーに渡しているレイヤーの画像（iChannel に tex0〜3 をつないだときに使う） */
+  private layerTex: (WebGLTexture | null)[] = new Array(MAX_LAYER_TEX).fill(null)
   private lost = false
   /** スペクトラムの絵（V-1）と、最後に受け取った中身（コンテキストを作り直したとき戻す） */
   private spectrumTex: WebGLTexture | null = null
@@ -142,7 +177,7 @@ export class ShaderRenderer {
         this.setup()
         this.previous = null
         this.fade = null
-        if (this.wanted) this.setShader(this.wanted.id, this.wanted.source, 0, this.wanted.params)
+        if (this.wanted) this.setShader(this.wanted.id, this.wanted.code, 0, this.wanted.params, this.wanted.mods)
         this.onContextRestored?.()
       })
     }
@@ -156,36 +191,37 @@ export class ShaderRenderer {
    * シェーダーを差し替える。失敗したら前のものを残してエラーを返す。
    * fadeSec > 0 なら、前のシェーダーから fadeSec 秒かけてクロスフェードする（F-20）
    */
-  setShader(id: string, source: string, fadeSec = 0, params: ParamValues = {}): CompileResult {
-    if (this.current && this.current.id === id && this.current.source === source) {
-      this.setParams(params)
+  setShader(id: string, codeIn: ShaderCode | string, fadeSec = 0, params: ParamValues = {}, mods: ParamMods = {}): CompileResult {
+    const key = codeKey(codeIn)
+    if (this.current && this.current.id === id && this.current.key === key) {
+      this.setParams(params, mods)
       return { ok: true }
     }
     if (this.lost) {
-      this.wanted = { id, source, params }
+      this.wanted = { id, code: codeIn, params, mods }
       return { ok: true }
     }
-    const gl = this.gl
-    const fs = gl.createShader(gl.FRAGMENT_SHADER)!
-    gl.shaderSource(fs, buildFragmentSource(source))
-    gl.compileShader(fs)
-    if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
-      const log = gl.getShaderInfoLog(fs) ?? 'コンパイルに失敗しました'
-      gl.deleteShader(fs)
-      return { ok: false, error: formatGlslErrors(parseGlslLog(log)) }
+    const code = toCode(codeIn)
+    const multi = isMultiPass(code)
+    // バッファがあるか、iChannel のつなぎ方を決めたときは、iChannel を本物の uniform にしてパスごとにつなぐ
+    const imageChannels = multi || code.channels?.image ? channelsFor(code, 'image') : null
+    const image = this.compilePass(code.image, { common: multi ? code.common : undefined, channelUniforms: !!imageChannels }, '', imageChannels)
+    if ('error' in image) return { ok: false, error: image.error }
+    const buffers: BufferPass[] = []
+    if (multi) {
+      for (const name of BUFFER_NAMES) {
+        const src = code.buffers?.[name]
+        if (!src) continue
+        const ch = channelsFor(code, name)
+        const b = this.compilePass(src, { common: code.common, channelUniforms: true, keepAlpha: true }, PASS_LABEL[name] + ' ', ch)
+        if ('error' in b) {
+          this.gl.deleteProgram(image.program)
+          for (const x of buffers) this.gl.deleteProgram(x.program)
+          return { ok: false, error: b.error }
+        }
+        buffers.push({ ...b, name, fb: null })
+      }
     }
-    const program = gl.createProgram()!
-    gl.attachShader(program, this.vs!)
-    gl.attachShader(program, fs)
-    gl.linkProgram(program)
-    gl.deleteShader(fs)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(program) ?? 'リンクに失敗しました'
-      gl.deleteProgram(program)
-      return { ok: false, error: formatGlslErrors(parseGlslLog(log)) }
-    }
-    const loc = {} as Program['loc']
-    for (const k of UNIFORM_KEYS) loc[k] = gl.getUniformLocation(program, k)
     // フェード中にまた切り替えたら、抜けていく途中のものは捨てる
     if (this.previous) this.free(this.previous)
     this.previous = null
@@ -197,15 +233,52 @@ export class ShaderRenderer {
         this.fade = { start: performance.now(), dur: fadeSec * 1000 }
       } else this.free(this.current)
     }
-    this.current = { id, source, program, loc, params: { ...params }, paramLoc: new Map(), usesPrev: usesPrevFrame(source), fb: null }
-    this.wanted = { id, source, params }
+    this.current = { ...image, id, key, params: { ...params }, mods, usesPrev: usesPrevFrame(code.image, imageChannels ?? undefined), fb: null, buffers }
+    this.wanted = { id, code: codeIn, params, mods }
     return { ok: true }
   }
 
+  /** 1つのパスをコンパイルする。label はエラーの頭に付ける（"Buffer A "） */
+  private compilePass(source: string, opts: BuildOptions, label: string, channels: ChannelSrc[] | null): PassProg | { error: string } {
+    const gl = this.gl
+    const fs = gl.createShader(gl.FRAGMENT_SHADER)!
+    gl.shaderSource(fs, buildFragmentSource(source, opts))
+    gl.compileShader(fs)
+    const fmt = (log: string): string =>
+      formatGlslErrors(parseGlslLog(log))
+        .split('\n')
+        .map((l) => (label && /^L\d+:/.test(l) ? label + l : l))
+        .join('\n')
+    if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(fs) ?? 'コンパイルに失敗しました'
+      gl.deleteShader(fs)
+      return { error: fmt(log) }
+    }
+    const program = gl.createProgram()!
+    gl.attachShader(program, this.vs!)
+    gl.attachShader(program, fs)
+    gl.linkProgram(program)
+    gl.deleteShader(fs)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const log = gl.getProgramInfoLog(program) ?? 'リンクに失敗しました'
+      gl.deleteProgram(program)
+      return { error: fmt(log) }
+    }
+    const loc = {} as PassProg['loc']
+    for (const k of UNIFORM_KEYS) loc[k] = gl.getUniformLocation(program, k)
+    return { program, loc, paramLoc: new Map(), channels }
+  }
+
   /** 今のシェーダーのパラメータの値を変える */
-  setParams(params: ParamValues): void {
-    if (this.current) this.current.params = { ...params }
-    if (this.wanted) this.wanted.params = { ...params }
+  setParams(params: ParamValues, mods?: ParamMods): void {
+    if (this.current) {
+      this.current.params = { ...params }
+      if (mods) this.current.mods = mods
+    }
+    if (this.wanted) {
+      this.wanted.params = { ...params }
+      if (mods) this.wanted.mods = mods
+    }
   }
 
   /** 描画バッファの大きさを合わせる（CSS の大きさ × scale） */
@@ -272,6 +345,7 @@ export class ShaderRenderer {
       gl.activeTexture(gl.TEXTURE0 + UNIT_TEX0 + i)
       gl.bindTexture(gl.TEXTURE_2D, bound[i])
     }
+    this.layerTex = bound
   }
 
   private renderShaders(u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number): void {
@@ -307,6 +381,7 @@ export class ShaderRenderer {
    */
   private draw(p: Program, u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number, blend: boolean): void {
     const gl = this.gl
+    if (p.buffers.length) this.renderBuffers(p, u, w, h)
     const fb = p.usesPrev ? this.feedback(p, w, h) : null
     if (fb) {
       gl.disable(gl.BLEND)
@@ -314,8 +389,13 @@ export class ShaderRenderer {
       gl.bindTexture(gl.TEXTURE_2D, fb.tex[fb.i])
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb.fbo[1 - fb.i])
       gl.viewport(0, 0, w, h)
-    } else if (blend) gl.enable(gl.BLEND)
-    this.drawProgram(p, u, w, h)
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.target)
+      gl.viewport(0, 0, w, h)
+      if (blend) gl.enable(gl.BLEND)
+    }
+    if (p.channels) this.bindChannels(p, p.channels, fb ? fb.tex[fb.i] : null, w, h)
+    this.drawProgram(p, p, u, w, h)
     if (fb && this.copy) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.target)
       gl.viewport(0, 0, w, h)
@@ -332,8 +412,56 @@ export class ShaderRenderer {
     gl.disable(gl.BLEND)
   }
 
+  /**
+   * バッファを A→D の順に描く（G-2）。自分自身や後のバッファを読むと前のフレーム、
+   * 前のバッファを読むとこのフレームに描いたもの（Shadertoy と同じ）
+   */
+  private renderBuffers(p: Program, u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number): void {
+    const gl = this.gl
+    gl.disable(gl.BLEND)
+    for (const b of p.buffers) {
+      const fb = this.feedback(b, w, h)
+      if (!fb) continue
+      gl.activeTexture(gl.TEXTURE0 + UNIT_PREV)
+      gl.bindTexture(gl.TEXTURE_2D, fb.tex[fb.i])
+      this.bindChannels(p, b.channels!, fb.tex[fb.i], w, h)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb.fbo[1 - fb.i])
+      gl.viewport(0, 0, w, h)
+      this.drawProgram(b, p, u, w, h)
+      fb.i = (1 - fb.i) as 0 | 1
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target)
+    gl.viewport(0, 0, w, h)
+  }
+
+  /** iChannel0〜3 に、決めたものをつなぐ。prev は own（そのパスの前のフレーム） */
+  private chRes = new Float32Array(12)
+  private bindChannels(p: Program, channels: ChannelSrc[], own: WebGLTexture | null, w: number, h: number): void {
+    const gl = this.gl
+    for (let i = 0; i < 4; i++) {
+      const c = channels[i]
+      let tex: WebGLTexture | null = null
+      let rw = w
+      let rh = h
+      if (c === 'audio') {
+        tex = this.spectrumTex
+        rw = SPECTRUM_BINS
+        rh = 2
+      } else if (c === 'prev') tex = own
+      else if (c.startsWith('buffer')) {
+        const b = p.buffers.find((x) => x.name === c)
+        tex = b?.fb ? b.fb.tex[b.fb.i] : null
+      } else if (c.startsWith('tex')) tex = this.layerTex[Number(c.slice(3))] ?? null
+      gl.activeTexture(gl.TEXTURE0 + UNIT_CH0 + i)
+      gl.bindTexture(gl.TEXTURE_2D, tex)
+      this.chRes[i * 3] = rw
+      this.chRes[i * 3 + 1] = rh
+      this.chRes[i * 3 + 2] = 1
+    }
+  }
+
   /** 前のフレーム用の絵2枚を用意する。大きさが変わったら作り直して黒から始める */
-  private feedback(p: Program, w: number, h: number): Feedback | null {
+  private feedback(p: { fb: Feedback | null; usesPrev?: boolean }, w: number, h: number): Feedback | null {
     if (p.fb && p.fb.w === w && p.fb.h === h) return p.fb
     const gl = this.gl
     this.freeFeedback(p)
@@ -377,7 +505,7 @@ export class ShaderRenderer {
     return p.fb
   }
 
-  private freeFeedback(p: Program): void {
+  private freeFeedback(p: { fb: Feedback | null }): void {
     if (!p.fb) return
     const gl = this.gl
     for (const t of p.fb.tex) gl.deleteTexture(t)
@@ -387,12 +515,20 @@ export class ShaderRenderer {
 
   private free(p: Program): void {
     this.freeFeedback(p)
+    for (const b of p.buffers) {
+      this.freeFeedback(b)
+      this.gl.deleteProgram(b.program)
+    }
     this.gl.deleteProgram(p.program)
   }
 
   /** 前のフレームを黒に戻す（エディタの「黒に戻す」） */
   clearFeedback(): void {
-    for (const p of [this.current, this.previous]) if (p) this.freeFeedback(p)
+    for (const p of [this.current, this.previous]) {
+      if (!p) continue
+      this.freeFeedback(p)
+      for (const b of p.buffers) this.freeFeedback(b)
+    }
   }
 
   /** 前のフレームを使っているか（エディタの表示用） */
@@ -400,7 +536,8 @@ export class ShaderRenderer {
     return !!this.current?.usesPrev
   }
 
-  private drawProgram(p: Program, u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number): void {
+  /** pass を描く。パラメータの値は owner（シェーダー全体）のものを使う */
+  private drawProgram(p: PassProg, owner: Program, u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number): void {
     const gl = this.gl
     const { program, loc } = p
     gl.useProgram(program)
@@ -425,15 +562,30 @@ export class ShaderRenderer {
     gl.uniform1i(loc.u_tex1, UNIT_TEX0 + 1)
     gl.uniform1i(loc.u_tex2, UNIT_TEX0 + 2)
     gl.uniform1i(loc.u_tex3, UNIT_TEX0 + 3)
-    for (const [name, v] of Object.entries(p.params)) {
+    gl.uniform1f(loc.u_beatTime, u.beatTime)
+    gl.uniform1f(loc.u_barTime, u.barTime)
+    gl.uniform1f(loc.u_beatsPerBar, u.beatsPerBar)
+    if (p.channels) {
+      gl.uniform1i(loc.iChannel0, UNIT_CH0)
+      gl.uniform1i(loc.iChannel1, UNIT_CH0 + 1)
+      gl.uniform1i(loc.iChannel2, UNIT_CH0 + 2)
+      gl.uniform1i(loc.iChannel3, UNIT_CH0 + 3)
+      if (loc.iChannelResolution) gl.uniform3fv(loc.iChannelResolution, this.chRes)
+    } else if (loc.iChannelResolution) {
+      // 決まったつなぎ方：iChannel0 は音（512×2）、ほかは描く大きさ
+      this.chRes.set([SPECTRUM_BINS, 2, 1, w, h, 1, w, h, 1, w, h, 1])
+      gl.uniform3fv(loc.iChannelResolution, this.chRes)
+    }
+    for (const [name, v] of Object.entries(owner.params)) {
       let l = p.paramLoc.get(name)
       if (l === undefined) {
         l = gl.getUniformLocation(program, name)
         p.paramLoc.set(name, l)
       }
       if (!l) continue
+      const m = owner.mods[name]
       if (typeof v === 'boolean') gl.uniform1f(l, v ? 1 : 0)
-      else if (typeof v === 'number') gl.uniform1f(l, v)
+      else if (typeof v === 'number') gl.uniform1f(l, m ? modValue(m.mod, v, u.beatTime, m.min, m.max) : v)
       else if (v.length === 3) gl.uniform3f(l, v[0], v[1], v[2])
       else if (v.length === 4) gl.uniform4f(l, v[0], v[1], v[2], v[3])
       else if (v.length === 2) gl.uniform2f(l, v[0], v[1])
@@ -513,6 +665,9 @@ export function makeUniforms(
     bpm: b.bpm,
     energy: a.energy ?? a.level,
     hue,
+    beatTime: b.beatCount + b.beatPhase,
+    barTime: (b.beatCount + b.beatPhase) / Math.max(1, b.beatsPerBar),
+    beatsPerBar: b.beatsPerBar,
     spectrum: a.spectrum,
   }
 }

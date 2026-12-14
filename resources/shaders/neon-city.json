@@ -1,0 +1,6 @@
+{
+  "name": "Neon City",
+  "tags": ["3d", "scenes"],
+  "energyRange": [0.4, 1],
+  "renderScale": 0.75
+}

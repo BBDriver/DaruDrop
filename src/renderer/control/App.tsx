@@ -13,6 +13,7 @@ import { useLibrary } from './state/library'
 import { startAnalysis } from './state/analysis'
 import { heardTrackId, scaleBeat, tap, toggleBeatLock } from './state/beatEdit'
 import { startOutputBridge } from './state/outputBridge'
+import { startLiveCode } from './state/liveCode'
 import { startAutoVj, toggleAutoVj, toggleHold } from './state/autoVj'
 import { useShaders } from './state/shaders'
 import { useUi } from './state/ui'
@@ -35,6 +36,7 @@ export function App() {
       await useLibrary.getState().init()
       await useShaders.getState().init()
       startOutputBridge()
+      startLiveCode()
       startAnalysis()
       startAutoVj()
       startLayers()

@@ -2,7 +2,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { basicSetup } from 'codemirror'
 import { EditorView, keymap, Decoration, type DecorationSet } from '@codemirror/view'
-import { EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { EditorState, StateEffect, StateField, type Extension, Prec } from '@codemirror/state'
 import { cpp } from '@codemirror/lang-cpp'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete'
@@ -33,6 +33,10 @@ const UNIFORMS: [string, string, string][] = [
   ['u_tex1', 'sampler2D', 'LAYERS で「u_tex1」に渡した画像・文字（iChannel3）'],
   ['u_tex2', 'sampler2D', 'LAYERS で「u_tex2」に渡した画像・文字'],
   ['u_tex3', 'sampler2D', 'LAYERS で「u_tex3」に渡した画像・文字'],
+  ['u_beatTime', 'float', '曲の1拍目から数えた拍（端数あり）。floor で何拍目、fract で拍の中'],
+  ['u_barTime', 'float', '曲の1拍目から数えた小節（端数あり）。floor(u_barTime / 8.0) で 8 小節ごとの場面'],
+  ['u_beatsPerBar', 'float', '1小節の拍の数（ふつう 4）'],
+  ['iChannelResolution', 'vec3[4]', 'iChannel0〜3 の大きさ（px）'],
   ['fragColor', 'vec4', '出す色（out）'],
 ]
 const GLSL_WORDS = 'texture mix smoothstep step clamp fract floor ceil mod abs sign min max length distance dot cross normalize reflect sin cos tan asin acos atan pow exp log sqrt inversesqrt radians degrees gl_FragCoord vec2 vec3 vec4 ivec2 mat2 mat3 float int bool uniform const if else for return void'.split(' ')
@@ -43,6 +47,8 @@ export interface GlslEditorHandle {
   /** 中身をまるごと入れ替える（Ctrl+Z で戻せる） */
   replaceAll(text: string): void
   focus(): void
+  /** カーソルのある行（0 始まり） */
+  cursorLine(): number
 }
 
 const setErrorLines = StateEffect.define<number[]>()
@@ -122,13 +128,15 @@ export const GlslEditor = forwardRef<
     /** 候補に出すパラメータの名前 */
     params: string[]
     onSave: () => void
+    /** Ctrl+Enter（LIVE CODE で出力に送る） */
+    onRun?: () => void
     readOnly?: boolean
   }
->(function GlslEditor({ value, onChange, errors, params, onSave, readOnly = false }, ref) {
+>(function GlslEditor({ value, onChange, errors, params, onSave, onRun, readOnly = false }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const latest = useRef({ onChange, onSave, params })
-  latest.current = { onChange, onSave, params }
+  const latest = useRef({ onChange, onSave, onRun, params })
+  latest.current = { onChange, onSave, onRun, params }
 
   useImperativeHandle(ref, () => ({
     insert(text) {
@@ -146,6 +154,10 @@ export const GlslEditor = forwardRef<
     },
     focus() {
       view.current?.focus()
+    },
+    cursorLine() {
+      const v = view.current
+      return v ? v.state.doc.lineAt(v.state.selection.main.head).number - 1 : 0
     },
   }))
 
@@ -167,7 +179,11 @@ export const GlslEditor = forwardRef<
       theme,
       errorLineField,
       autocompletion({ override: [complete], icons: false }),
-      keymap.of([indentWithTab, { key: 'Mod-s', preventDefault: true, run: () => (latest.current.onSave(), true) }]),
+      Prec.highest(keymap.of([
+        indentWithTab,
+        { key: 'Mod-s', preventDefault: true, run: () => (latest.current.onSave(), true) },
+        { key: 'Mod-Enter', preventDefault: true, run: () => (latest.current.onRun?.(), !!latest.current.onRun) },
+      ])),
       EditorState.tabSize.of(2),
       EditorState.readOnly.of(readOnly),
       EditorView.updateListener.of((u) => {

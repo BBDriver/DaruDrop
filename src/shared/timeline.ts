@@ -81,6 +81,38 @@ export function sanitizeTimeline(raw: unknown): TimelineSegment[] | undefined {
   return out
 }
 
+/**
+ * 空いている小節を埋める（G-4 の FILL）。空きは phrase 小節の区切りで分け、targets を順に繰り返して置く。
+ * 置いてある区間は変えない。totalBars は曲の小節の数
+ */
+export function fillGaps(timeline: readonly TimelineSegment[], totalBars: number, targets: readonly string[], phrase = 8, fade: TimelineFade = 'bar'): TimelineSegment[] {
+  if (targets.length === 0 || totalBars <= 0) return [...timeline]
+  const used = new Array<boolean>(totalBars).fill(false)
+  for (const s of timeline) for (let b = Math.max(0, s.start); b < Math.min(totalBars, s.start + s.bars); b++) used[b] = true
+  const add: TimelineSegment[] = []
+  let k = 0
+  let b = 0
+  while (b < totalBars && timeline.length + add.length < TIMELINE_MAX_SEGMENTS) {
+    if (used[b]) {
+      b++
+      continue
+    }
+    const end = Math.min(totalBars, (Math.floor(b / phrase) + 1) * phrase)
+    let e = b
+    while (e < end && !used[e]) e++
+    add.push({ start: b, bars: e - b, target: targets[k++ % targets.length], fade })
+    b = e
+  }
+  return [...timeline, ...add].sort((x, y) => x.start - y.start)
+}
+
+/** FILL で繰り返すもの：置いてある区間の対象（出てきた順、重複なし）。何も置いていなければ fallback */
+export function fillTargets(timeline: readonly TimelineSegment[], fallback: string | null): string[] {
+  const out: string[] = []
+  for (const s of [...timeline].sort((x, y) => x.start - y.start)) if (!out.includes(s.target)) out.push(s.target)
+  return out.length ? out : fallback ? [fallback] : []
+}
+
 /** 切り替え方 → クロスフェードの秒 */
 export function timelineFadeSec(fade: TimelineFade, bpm: number, beatsPerBar: number): number {
   const spb = 60 / Math.max(1, bpm)

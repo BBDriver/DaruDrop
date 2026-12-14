@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react'
-import { makeUniforms, ShaderRenderer, type CompileResult, type ParamValues } from '../../gfx/ShaderRenderer'
+import { makeUniforms, ShaderRenderer, type CompileResult, type ParamMods, type ParamValues } from '../../gfx/ShaderRenderer'
 import { beatAt, wallMs } from '@shared/beatClock'
 import { useLibrary } from '../state/library'
 import { currentBeatClock, DISPLAY_LEAD_SEC, player } from '../state/player'
-import { paramValues, useShaders } from '../state/shaders'
+import { paramMods, paramValues, useShaders } from '../state/shaders'
+import { shaderCode } from '@shared/shader'
+import type { ShaderCode } from '@shared/passes'
 import { LayerScene } from '../../gfx/LayerScene'
 import { currentFx, useLayers } from '../state/layers'
 import { effectiveLayers } from '@shared/scene'
@@ -32,18 +34,21 @@ export function ShaderPreview({
   layers,
   cues,
   liveFx = true,
+  mods,
 }: {
   scale?: number
   /** 試し見（S-1）：出力中のものではなく、このシェーダーを描く */
   shaderId?: string
-  /** エディタ：保存前のこのコードで描く（shaderId と一緒に使う） */
-  source?: string
+  /** エディタ：保存前のこのコードで描く（shaderId と一緒に使う）。複数のパスならバッファ・Common も */
+  source?: string | ShaderCode
   /** エディタ：コンパイルした結果（失敗しても直前の映像を出し続ける） */
   onCompile?: (r: CompileResult) => void
   /** エディタ：描画の部品を受け取る（前のフレームを黒に戻すなど） */
   onRenderer?: (r: ShaderRenderer | null) => void
   /** エディタ：保存前のパラメータの値 */
   params?: ParamValues
+  /** エディタ：保存前の、拍で動かすパラメータ（G-6） */
+  mods?: ParamMods
   /** エディタ：時間の進む速さ（0 で止める）。無ければオートVJの速さ */
   timeScale?: number
   /** エディタ：変わったら時間を 0 に戻す */
@@ -59,11 +64,11 @@ export function ShaderPreview({
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   // 描画の部品は作り直さず、見せるものだけ差し替える
-  const want = useRef({ shaderId, source, onCompile, params, timeScale, resetKey, layers, cues, liveFx })
-  want.current = { shaderId, source, onCompile, params, timeScale, resetKey, layers, cues, liveFx }
+  const want = useRef({ shaderId, source, onCompile, params, mods, timeScale, resetKey, layers, cues, liveFx })
+  want.current = { shaderId, source, onCompile, params, mods, timeScale, resetKey, layers, cues, liveFx }
   const applyRef = useRef<(() => void) | null>(null)
   const syncRef = useRef<(() => void) | null>(null)
-  useEffect(() => applyRef.current?.(), [shaderId, source, params])
+  useEffect(() => applyRef.current?.(), [shaderId, source, params, mods])
   useEffect(() => syncRef.current?.(), [layers, cues, liveFx, shaderId])
 
   useEffect(() => {
@@ -105,10 +110,10 @@ export function ShaderPreview({
       const id = w.shaderId ?? currentId
       const s = list.find((x) => x.id === id)
       if (!s && w.source === undefined) return
-      const src = w.source ?? s!.source
+      const src = w.source ?? shaderCode(s!)
       // 試し見とエディタはフェードしない。出力のプレビューは出力と同じくフェードする（最初の1回はしない）
       const fade = w.shaderId === undefined && shownId && shownId !== id ? fadeSec : 0
-      const r = renderer.setShader(id ?? 'edit', src, fade, w.params ?? paramValues(id ?? ''))
+      const r = renderer.setShader(id ?? 'edit', src, fade, w.params ?? paramValues(id ?? ''), w.mods ?? paramMods(s))
       w.onCompile?.(r)
       shownId = id
     }

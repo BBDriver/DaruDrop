@@ -6,7 +6,7 @@ describe('buildFragmentSource', () => {
     const out = buildFragmentSource('void main(){ fragColor = vec4(u_bass); }')
     expect(out.startsWith('#version 300 es')).toBe(true)
     expect(out).toContain('uniform float u_bass;')
-    expect(out).toMatch(/#line 1\nvoid main\(\)/)
+    expect(out).toMatch(/#line 1 0\nvoid main\(\)/)
     expect(out).not.toContain('mainImage(c')
   })
 

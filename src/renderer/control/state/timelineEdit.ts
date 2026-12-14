@@ -1,6 +1,6 @@
 // TIMELINE 画面の下書き（曲の小節にシェーダー・シーンを割り当てる）。SAVE で tracks.json に書く
 import { create } from 'zustand'
-import { placeSegment, removeSegment, type TimelineSegment } from '@shared/timeline'
+import { placeSegment, removeSegment, type TimelineSegment, fillGaps, fillTargets } from '@shared/timeline'
 import type { Screen } from '../components/Header'
 import { useLibrary } from './library'
 import { useUi } from './ui'
@@ -63,6 +63,15 @@ export function setDraft(draft: TimelineSegment[], selected: number | null): voi
 
 export function deleteSegment(start: number): void {
   useTimelineEdit.setState((s) => ({ draft: removeSegment(s.draft, start), selected: s.selected === start ? null : s.selected }))
+}
+
+/** 空いている小節を、置いてあるもの（無ければ選んでいるもの）を繰り返して 8 小節ずつ埋める（G-4） */
+export function fillTimeline(totalBars: number): number {
+  const s = useTimelineEdit.getState()
+  const targets = fillTargets(s.draft, s.brush)
+  const next = fillGaps(s.draft, totalBars, targets)
+  useTimelineEdit.setState({ draft: next, selected: null })
+  return next.length - s.draft.length
 }
 
 export function clearTimeline(): void {
