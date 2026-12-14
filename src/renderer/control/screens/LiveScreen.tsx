@@ -9,7 +9,7 @@ import { NextMixStrip } from '../components/NextMix'
 import { Frame, Panel } from '../components/Frame'
 import { ShaderPreview } from '../components/ShaderPreview'
 import { useShaders } from '../state/shaders'
-import { REASON_LABEL, toggleAutoVj, useAutoVj, useVjCandidates } from '../state/autoVj'
+import { REASON_LABEL, toggleAutoVj, toggleHold, useAutoVj, useVjCandidates } from '../state/autoVj'
 import { barsUntilInterval } from '@shared/autoVj'
 import { DECK_COLORS, Waveform } from '../components/Waveform'
 import { useLibrary } from '../state/library'
@@ -95,6 +95,7 @@ export function LiveScreen({
         <div className="btn-row">
           <BeatLockButton />
           <AutoVjButton />
+          <HoldButton />
         </div>
         <AutoVjLine />
       </aside>
@@ -128,6 +129,21 @@ function AutoVjButton() {
   )
 }
 
+function HoldButton() {
+  const on = useLibrary((s) => s.settings.autoVj)
+  const hold = useAutoVj((s) => s.hold)
+  return (
+    <button
+      className={`btn ${hold ? 'is-on' : ''}`}
+      onClick={toggleHold}
+      disabled={!on}
+      title="HOLD（H）：今のシェーダーのまま、オートVJに切り替えさせない（つなぎでも）。静かな区間の色・速さの変化は続ける"
+    >
+      HOLD
+    </button>
+  )
+}
+
 /** オートVJの状態（切り替えてからの小節数・最後の理由・盛り上がり） */
 function AutoVjLine() {
   const on = useLibrary((s) => s.settings.autoVj)
@@ -136,7 +152,7 @@ function AutoVjLine() {
   if (!on) return null
   return (
     <div className="autovj-line mono small">
-      <span>BAR {st.barsSince}/{interval}</span>
+      <span>{st.hold ? 'HOLD' : `BAR ${st.barsSince}/${interval}`}</span>
       <span>{st.lastReason ? REASON_LABEL[st.lastReason] : '—'}</span>
       <span>ENERGY {st.energy.toFixed(2)}</span>
     </div>
@@ -361,7 +377,7 @@ function PreviewMarks() {
     <>
       <span className="preview__mark preview__mark--tl">{out}</span>
       <span className="preview__mark preview__mark--tr">{current ?? '—'}</span>
-      <span className="preview__mark preview__mark--bl">{autoVj ? `AUTO VJ · 次の切り替え ≤ ${left} BAR${left === 1 ? '' : 'S'}` : 'MANUAL'}</span>
+      <span className="preview__mark preview__mark--bl">{autoVj ? (vj.hold ? 'AUTO VJ · HOLD' : `AUTO VJ · 次の切り替え ≤ ${left} BAR${left === 1 ? '' : 'S'}`) : 'MANUAL'}</span>
       {pending && <span className="preview__mark preview__mark--br">NEXT BAR → {pending}</span>}
     </>
   )

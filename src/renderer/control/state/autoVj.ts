@@ -32,9 +32,16 @@ export interface AutoVjStatus {
   switches: number
   /** 最後の判定で見た次の小節の番号（曲の1拍目が 0） */
   nextBar?: number
+  /** HOLD 中：シェーダーを切り替えない（つなぎでも）。静かな区間のパラメータの変化は続ける。保存しない */
+  hold: boolean
 }
 
-export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0 }))
+export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0, hold: false }))
+
+/** HOLD（H）：今のシェーダーのまま、オートVJに切り替えさせない */
+export function toggleHold(): void {
+  useAutoVj.setState((s) => ({ hold: !s.hold }))
+}
 
 export const REASON_LABEL: Record<NonNullable<AutoVjStatus['lastReason']>, string> = {
   mix: 'つなぎ',
@@ -151,7 +158,9 @@ function decide(): void {
   vj = d.state
   useAutoVj.setState({ barsSince: vj.barsSince, energy, nextBar: b ? b.bar + 1 : undefined })
 
-  if (d.switchReason) {
+  if (d.switchReason && useAutoVj.getState().hold) {
+    // HOLD 中は切り替えない（数え直しはする）
+  } else if (d.switchReason) {
     const sh = useShaders.getState()
     const id = pickShader(sh.list, {
       energy,
