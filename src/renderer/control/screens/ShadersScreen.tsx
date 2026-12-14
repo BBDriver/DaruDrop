@@ -1,3 +1,4 @@
+import { ShaderPreview } from '../components/ShaderPreview'
 import { usePlayer } from '../state/player'
 import { toggleTrackExclude, toggleTrackFixed } from '../state/visual'
 import { describeRule } from '@shared/visualRule'
@@ -158,7 +159,12 @@ function ShaderDetail({ shader, energy, candidate }: { shader: ShaderInfo; energ
   return (
     <div className="detail">
       <Frame className="detail__thumb">
-        {thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="label">NO PREVIEW</span>}
+        {error ? (
+          thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="label">NO PREVIEW</span>
+        ) : (
+          <ShaderPreview shaderId={shader.id} />
+        )}
+        <span className="detail__cue mono small">{onAir ? 'ON AIR' : 'CUE · 出力には出ていない'}</span>
       </Frame>
       <h2 className="detail__name">{shader.name}</h2>
       <div className="mono small dim ellipsis" title={shader.filePath}>

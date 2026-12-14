@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { makeUniforms, ShaderRenderer } from '../../gfx/ShaderRenderer'
+import { makeUniforms, ShaderRenderer, type CompileResult } from '../../gfx/ShaderRenderer'
 import { beatAt, wallMs } from '@shared/beatClock'
 import { useLibrary } from '../state/library'
 import { currentBeatClock, DISPLAY_LEAD_SEC, player } from '../state/player'
@@ -12,8 +12,29 @@ import { paramValues, useShaders } from '../state/shaders'
  * canvas はマウントのたびに作り直す。片付けで WebGL のコンテキストを捨てる（loseContext）ので、
  * 同じ canvas を使い回すと、開発時の StrictMode の再マウントで死んだコンテキストを掴んでしまう。
  */
-export function ShaderPreview({ scale = 0.5 }: { scale?: number }) {
+export function ShaderPreview({
+  scale = 0.5,
+  shaderId,
+  source,
+  onCompile,
+  onRenderer,
+}: {
+  scale?: number
+  /** 試し見（S-1）：出力中のものではなく、このシェーダーを描く */
+  shaderId?: string
+  /** エディタ：保存前のこのコードで描く（shaderId と一緒に使う） */
+  source?: string
+  /** エディタ：コンパイルした結果（失敗しても直前の映像を出し続ける） */
+  onCompile?: (r: CompileResult) => void
+  /** エディタ：描画の部品を受け取る（前のフレームを黒に戻すなど） */
+  onRenderer?: (r: ShaderRenderer | null) => void
+}) {
   const hostRef = useRef<HTMLDivElement>(null)
+  // 描画の部品は作り直さず、見せるものだけ差し替える
+  const want = useRef({ shaderId, source, onCompile })
+  want.current = { shaderId, source, onCompile }
+  const applyRef = useRef<(() => void) | null>(null)
+  useEffect(() => applyRef.current?.(), [shaderId, source])
 
   useEffect(() => {
     const host = hostRef.current!
@@ -32,12 +53,19 @@ export function ShaderPreview({ scale = 0.5 }: { scale?: number }) {
     let shownId: string | null = null
     const apply = (): void => {
       const { list, currentId, fadeSec } = useShaders.getState()
-      const s = list.find((x) => x.id === currentId)
-      if (!s) return
-      // 最初に描くときはフェードしない
-      renderer.setShader(s.id, s.source, shownId && shownId !== s.id ? fadeSec : 0, paramValues(s.id))
-      shownId = s.id
+      const w = want.current
+      const id = w.shaderId ?? currentId
+      const s = list.find((x) => x.id === id)
+      if (!s && w.source === undefined) return
+      const src = w.source ?? s!.source
+      // 試し見とエディタはフェードしない。出力のプレビューは出力と同じくフェードする（最初の1回はしない）
+      const fade = w.shaderId === undefined && shownId && shownId !== id ? fadeSec : 0
+      const r = renderer.setShader(id ?? 'edit', src, fade, paramValues(id ?? ''))
+      w.onCompile?.(r)
+      shownId = id
     }
+    applyRef.current = apply
+    onRenderer?.(renderer)
     apply()
     const unsub = useShaders.subscribe(apply)
     const unsubLib = useLibrary.subscribe((st, prev) => {
@@ -64,6 +92,8 @@ export function ShaderPreview({ scale = 0.5 }: { scale?: number }) {
     }
     raf = requestAnimationFrame(frame)
     return () => {
+      applyRef.current = null
+      onRenderer?.(null)
       cancelAnimationFrame(raf)
       unsub()
       unsubLib()
