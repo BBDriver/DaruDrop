@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fxCut } from './layers'
 import { create } from 'zustand'
 import {
   fadeBarsFor,
@@ -213,6 +214,8 @@ function decide(): void {
       selfSwitchId = id
       useShaders.setState({ look: { hue: 0, speed: 1 } })
       useShaders.getState().select(id, true, fadeSec)
+      // つなぎのカット：オートの仕上げならグリッチをかける（V-5）
+      if (reason === 'mix' && fadeSec === 0) fxCut()
       useAutoVj.setState((s) => ({ lastReason: reason, switches: s.switches + 1 }))
     })
   } else if (d.paramShift) {

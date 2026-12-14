@@ -5,8 +5,9 @@ import { usePlayer } from '../state/player'
 import { useTransitionEdit } from '../state/transitionEdit'
 import { useAnalysis } from '../state/analysis'
 import { useShaders } from '../state/shaders'
+import { useLayers } from '../state/layers'
 
-export const SCREENS = ['LIVE', 'LIBRARY', 'TRACKS', 'TRANSITION', 'SHADERS', 'SETTINGS', 'EDITOR'] as const
+export const SCREENS = ['LIVE', 'LIBRARY', 'TRACKS', 'TRANSITION', 'SHADERS', 'LAYERS', 'SETTINGS', 'EDITOR'] as const
 export type Screen = (typeof SCREENS)[number]
 /** 上のタブに出す画面。TRANSITION はプレイリストの曲と曲のあいだ（LIVE の EDIT）から開く */
 export const NAV_SCREENS = SCREENS.filter((s) => s !== 'TRANSITION' && s !== 'EDITOR')
@@ -89,6 +90,10 @@ function ScreenSpec({ screen, deckLine, libLine }: { screen: Screen; deckLine: s
   const shaderErrors = useShaders((s) => Object.keys(s.errors).length)
   const shaderFolder = useShaders((s) => s.folder)
   const autoVj = useLibrary((s) => s.settings.autoVj)
+  const layers = useLibrary((s) => s.settings.layers)
+  const fxAuto = useLibrary((s) => s.settings.fxAuto)
+  const mediaFolder = useLayers((s) => s.media?.folder ?? '')
+  const mediaCount = useLayers((s) => s.media?.files.length ?? 0)
   const all = Object.values(tracks)
   const analysisLine = left > 0 ? `Analysis: ${left} left` : 'Analysis: idle'
   let lines: string[]
@@ -104,6 +109,9 @@ function ScreenSpec({ screen, deckLine, libLine }: { screen: Screen; deckLine: s
     }
     case 'SHADERS':
       lines = [`Shaders: ${shaderCount}${shaderErrors ? ` · ${shaderErrors} errors` : ''}`, `Folder: ${shaderFolder || '—'}`, `Auto VJ: ${autoVj ? 'on' : 'off'}`]
+      break
+    case 'LAYERS':
+      lines = [`Layers: ${layers.length} · shown ${layers.filter((l) => l.visible).length}`, `Media: ${mediaFolder || '—'} · ${mediaCount} files`, `FX: auto ${fxAuto ? 'on' : 'off'}`]
       break
     case 'SETTINGS':
       lines = ['Settings: saved automatically', libLine, `Source: ${folders.length} folders`]

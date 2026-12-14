@@ -4,6 +4,8 @@ import { beatAt, wallMs } from '@shared/beatClock'
 import { useLibrary } from '../state/library'
 import { currentBeatClock, DISPLAY_LEAD_SEC, player } from '../state/player'
 import { paramValues, useShaders } from '../state/shaders'
+import { LayerScene } from '../../gfx/LayerScene'
+import { currentFx, useLayers } from '../state/layers'
 
 /**
  * 出力のプレビュー。出力画面と同じシェーダー・同じ解析値で、操作画面の中に小さく描く。
@@ -24,6 +26,7 @@ export function ShaderPreview({
   params,
   timeScale,
   resetKey,
+  overlay = 'all',
 }: {
   scale?: number
   /** 試し見（S-1）：出力中のものではなく、このシェーダーを描く */
@@ -40,6 +43,8 @@ export function ShaderPreview({
   timeScale?: number
   /** エディタ：変わったら時間を 0 に戻す */
   resetKey?: number
+  /** レイヤーと仕上げ。all は出力と同じ、texOnly はシェーダーに渡す画像（u_tex0〜3）だけ（試し見・エディタ） */
+  overlay?: 'all' | 'texOnly'
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   // 描画の部品は作り直さず、見せるものだけ差し替える
@@ -62,6 +67,21 @@ export function ShaderPreview({
       canvas.remove()
       return
     }
+    // レイヤーと仕上げ（出力と同じ値）
+    const scene = new LayerScene(overlay)
+    renderer.scene = scene
+    const syncScene = (): void => {
+      const ly = useLayers.getState()
+      scene.setLayers(useLibrary.getState().settings.layers)
+      scene.setCues(ly.cues)
+      scene.setNowPlaying(ly.nowPlaying)
+      scene.setFx(currentFx())
+    }
+    syncScene()
+    const unsubLayers = useLayers.subscribe((s, prev) => {
+      if (s.mediaEpoch !== prev.mediaEpoch) scene.reload()
+      syncScene()
+    })
     let shownId: string | null = null
     const apply = (): void => {
       const { list, currentId, fadeSec } = useShaders.getState()
@@ -82,6 +102,7 @@ export function ShaderPreview({
     const unsub = useShaders.subscribe(apply)
     const unsubLib = useLibrary.subscribe((st, prev) => {
       if (st.settings.shaderParams !== prev.settings.shaderParams) apply()
+      if (st.settings.layers !== prev.settings.layers || st.settings.fxAuto !== prev.settings.fxAuto || st.settings.fxAutoAmount !== prev.settings.fxAutoAmount) syncScene()
     })
     // u_mouse：プレビューの上のマウスの位置（離れても最後の位置のまま。glslCanvas と同じ）。
     // エディタではコードが上に重なるので、canvas ではなく親で受ける
@@ -118,7 +139,8 @@ export function ShaderPreview({
       d -= Math.round(d)
       hue += d * (1 - Math.exp(-dt / 0.7))
       hue -= Math.floor(hue)
-      renderer.render(makeUniforms(time, player.analyzer.latest, beatAt(currentBeatClock(), wallMs(), lead), hue))
+      const beat = beatAt(currentBeatClock(), wallMs(), lead)
+      renderer.render(makeUniforms(time, player.analyzer.latest, beat, hue), beat, wallMs() + lead * 1000)
       raf = requestAnimationFrame(frame)
     }
     raf = requestAnimationFrame(frame)
@@ -128,11 +150,12 @@ export function ShaderPreview({
       cancelAnimationFrame(raf)
       unsub()
       unsubLib()
+      unsubLayers()
       area.removeEventListener('pointermove', onMove)
       renderer.dispose()
       canvas.remove()
     }
-  }, [scale])
+  }, [scale, overlay])
 
   return <div ref={hostRef} className="shader-preview" />
 }

@@ -86,6 +86,10 @@ uniform vec4 u_date;
 uniform vec2 u_mouse;
 uniform sampler2D u_spectrum;
 uniform sampler2D u_prev;
+uniform sampler2D u_tex0;
+uniform sampler2D u_tex1;
+uniform sampler2D u_tex2;
+uniform sampler2D u_tex3;
 out vec4 fragColor;
 #define iTime u_time
 #define iResolution vec3(u_resolution, 1.0)
@@ -96,6 +100,8 @@ out vec4 fragColor;
 #define iSampleRate 48000.0
 #define iChannel0 u_spectrum
 #define iChannel1 u_prev
+#define iChannel2 u_tex0
+#define iChannel3 u_tex1
 #line 1
 `
 
@@ -139,8 +145,8 @@ export function adaptCommonGlsl(body: string): string {
 /** アプリが渡している名前（自分で宣言していたら消す）。Shadertoy の名前はアプリが #define しているので同じ扱い */
 const OWN_UNIFORMS = new Set([
   'u_time', 'u_resolution', 'u_bass', 'u_mid', 'u_high', 'u_level', 'u_beat', 'u_beatPhase', 'u_bpm', 'u_energy', 'u_hue',
-  'u_timeDelta', 'u_frame', 'u_date', 'u_mouse', 'u_spectrum', 'u_prev',
-  'iTime', 'iResolution', 'iTimeDelta', 'iFrame', 'iDate', 'iMouse', 'iSampleRate', 'iChannel0', 'iChannel1',
+  'u_timeDelta', 'u_frame', 'u_date', 'u_mouse', 'u_spectrum', 'u_prev', 'u_tex0', 'u_tex1', 'u_tex2', 'u_tex3',
+  'iTime', 'iResolution', 'iTimeDelta', 'iFrame', 'iDate', 'iMouse', 'iSampleRate', 'iChannel0', 'iChannel1', 'iChannel2', 'iChannel3',
 ])
 
 /** 別のツールの名前（「型 名前」で宣言されていたときだけつなぐ。ふつうの変数名とぶつからないように） */

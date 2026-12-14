@@ -1,4 +1,5 @@
 import type { VisualRule } from './visualRule'
+import type { Layer } from './layers'
 import type { PresetId, TransitionRecord } from './transition'
 
 /** テンポ伸縮のエンジン（未決事項：聞き比べて決める） */
@@ -116,6 +117,14 @@ export interface Settings {
   eqGains: number[]
   /** 自分で保存したプリセット */
   eqUserPresets: { name: string; gains: number[] }[]
+  /** 素材フォルダ（L-1・L-2。画像とフォント）。空文字はアプリのデータフォルダ内の media。アプリは読むだけ */
+  mediaFolder: string
+  /** シェーダーの上に重ねるレイヤー（上ほど手前。全曲で共通の1組） */
+  layers: Layer[]
+  /** 全体の仕上げ（V-5）をオートVJに任せる：ドロップでフラッシュとグリッチ、拍で少し RGB */
+  fxAuto: boolean
+  /** オートの仕上げの強さ 0〜1 */
+  fxAutoAmount: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -145,6 +154,10 @@ export const DEFAULT_SETTINGS: Settings = {
   eqEnabled: false,
   eqGains: [0, 0, 0, 0, 0, 0],
   eqUserPresets: [],
+  mediaFolder: '',
+  layers: [],
+  fxAuto: true,
+  fxAutoAmount: 0.7,
 }
 
 export interface LibrarySnapshot {

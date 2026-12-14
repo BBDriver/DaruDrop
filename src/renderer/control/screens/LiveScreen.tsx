@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { FxPads } from './LayersScreen'
+import { cueLayer } from '../state/layers'
 import type { DeckId } from '../../audio/Deck'
 import { camelot } from '@shared/beatDetect'
 import { BeatPanel, formatBpm } from '../components/BeatPanel'
@@ -98,7 +100,29 @@ export function LiveScreen({
           <HoldButton />
         </div>
         <AutoVjLine />
+        <LiveFx />
       </aside>
+    </div>
+  )
+}
+
+/** 仕上げのパッドと、「手で」出す文字のレイヤーのボタン（V-5・L-2） */
+function LiveFx() {
+  // 配列は毎回作り直すと描き直しが止まらないので、レイヤーの一覧そのものを選んでから絞る
+  const layers = useLibrary((s) => s.settings.layers)
+  const manual = layers.filter((l) => l.kind === 'text' && l.show === 'manual' && l.visible)
+  return (
+    <div className="live-fx">
+      <FxPads compact />
+      {manual.length > 0 && (
+        <div className="btn-row live-fx__cues">
+          {manual.map((l) => (
+            <button key={l.id} className="btn btn--small ellipsis" onClick={() => cueLayer(l.id)} title={`「${l.name}」を今出す`}>
+              ▶ {l.name}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

@@ -8,6 +8,8 @@ import { registerShaderAndOutputIpc } from './shaders/shaderIpc'
 import { registerWindowChromeIpc, watchMaximize } from './windowChrome'
 import { seedShaderFolder, ShaderLibrary } from './shaders/shaderLibrary'
 import { LibraryStore } from './store/libraryStore'
+import { MediaLibrary } from './media/mediaLibrary'
+import { registerMediaIpc } from './media/mediaIpc'
 
 // 音源ファイル配信用のスキーム。fetch で読めるように特権を付ける（app ready より前に登録が必要）
 protocol.registerSchemesAsPrivileged([
@@ -40,6 +42,12 @@ const defaultShaderFolder = (): string => join(app.getPath('userData'), 'shaders
 // ビルド結果（out/main）から見たリポジトリ直下の resources/shaders
 const bundledShaderFolder = (): string => join(import.meta.dirname, '..', '..', 'resources', 'shaders')
 
+const media = new MediaLibrary()
+const defaultMediaFolder = (): string => join(app.getPath('userData'), 'media')
+async function openMediaFolder(): Promise<void> {
+  await media.open(store.getSettings().mediaFolder || defaultMediaFolder())
+}
+
 async function openShaderFolder(): Promise<void> {
   const s = store.getSettings()
   await shaders.open(s.shaderFolder || defaultShaderFolder(), s.hotReload)
@@ -50,12 +58,18 @@ function registerMediaProtocol(): void {
   protocol.handle(MEDIA_SCHEME, async (req) => {
     const url = new URL(req.url)
     const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
-    const track = url.hostname === 'track' ? store.getTrack(id) : undefined
+    // daru-media://asset/<相対パス> → 素材フォルダの中のファイルだけ（L-1・L-2）
+    const filePath =
+      url.hostname === 'track'
+        ? store.getTrack(id)?.filePath
+        : url.hostname === 'asset'
+          ? (media.resolveFile(url.pathname.replace(/^\//, '').split('/').map(decodeURIComponent).join('/')) ?? undefined)
+          : undefined
     // 画面は file:// や開発サーバーから読むので、別オリジン扱いになる。読み取りを許可するヘッダーを付ける
     const cors = { 'Access-Control-Allow-Origin': '*' }
-    if (!track) return new Response('not found', { status: 404, headers: cors })
+    if (!filePath) return new Response('not found', { status: 404, headers: cors })
     try {
-      const res = await net.fetch(pathToFileURL(track.filePath).toString())
+      const res = await net.fetch(pathToFileURL(filePath).toString())
       const headers = new Headers(res.headers)
       headers.set('Access-Control-Allow-Origin', '*')
       return new Response(res.body, { status: res.status, headers })
@@ -129,13 +143,16 @@ app.whenReady().then(async () => {
     if ('shaderFolder' in patch) void openShaderFolder()
     else if ('hotReload' in patch) shaders.setHotReload(store.getSettings().hotReload)
     if ('outputDisplayId' in patch) output.moveToPreferredDisplay()
+    if ('mediaFolder' in patch) void openMediaFolder()
   })
+  registerMediaIpc({ store, media, openMediaFolder, broadcast })
   registerShaderAndOutputIpc({ store, shaders, output, openShaderFolder, broadcast })
   registerWindowChromeIpc()
 
   // 初回はサンプルシェーダーを既定のフォルダへ入れておく
   await seedShaderFolder(defaultShaderFolder(), bundledShaderFolder())
   await openShaderFolder()
+  await openMediaFolder()
 
   // 出力デバイス名を表示するため、メディア権限の確認だけ許可する（マイクは使わない）
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => {

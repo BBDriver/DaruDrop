@@ -2,6 +2,7 @@ import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/out
 import { useLibrary } from './library'
 import { currentBeatClock, player } from './player'
 import { paramValues, setShaderError, useShaders } from './shaders'
+import { currentFx, useLayers } from './layers'
 
 /**
  * 出力画面とのつなぎ。メインプロセスから受け取った MessagePort で、
@@ -30,12 +31,23 @@ function sendConfig(): void {
   send({ type: 'config', renderScale: st.renderScale, avOffsetMs: st.avOffsetMs })
 }
 
+function sendLayers(): void {
+  send({ type: 'layers', layers: useLibrary.getState().settings.layers, cues: useLayers.getState().cues })
+}
+
+function sendScene(): void {
+  sendLayers()
+  send({ type: 'nowPlaying', np: useLayers.getState().nowPlaying })
+  send({ type: 'fx', fx: currentFx() })
+}
+
 function onMessage(msg: FromOutput): void {
   switch (msg.type) {
     case 'ready':
       sendConfig()
       sendCurrentShader()
       sendLook()
+      sendScene()
       break
     case 'stats':
       useShaders.setState({ stats: { fps: msg.fps, width: msg.width, height: msg.height } })
@@ -67,6 +79,7 @@ export function startOutputBridge(): void {
     sendConfig()
     sendCurrentShader()
     sendLook()
+    sendScene()
   })
 
   // 解析値を毎フレーム送る
@@ -84,6 +97,16 @@ export function startOutputBridge(): void {
   useLibrary.subscribe((s, prev) => {
     if (s.settings.renderScale !== prev.settings.renderScale || s.settings.avOffsetMs !== prev.settings.avOffsetMs) sendConfig()
     if (s.settings.shaderParams !== prev.settings.shaderParams) sendCurrentShader()
+    if (s.settings.layers !== prev.settings.layers) sendLayers()
+    if (s.settings.fxAuto !== prev.settings.fxAuto || s.settings.fxAutoAmount !== prev.settings.fxAutoAmount) send({ type: 'fx', fx: currentFx() })
+  })
+
+  // レイヤーの「手で」出した時刻・曲の情報・仕上げ・素材の読み直し
+  useLayers.subscribe((s, prev) => {
+    if (s.cues !== prev.cues) sendLayers()
+    if (s.nowPlaying !== prev.nowPlaying) send({ type: 'nowPlaying', np: s.nowPlaying })
+    if (s.held !== prev.held || s.flashAt !== prev.flashAt || s.glitchAt !== prev.glitchAt) send({ type: 'fx', fx: currentFx() })
+    if (s.mediaEpoch !== prev.mediaEpoch && prev.mediaEpoch > 0) send({ type: 'mediaReload' })
   })
 
   void window.daru.output.connect()

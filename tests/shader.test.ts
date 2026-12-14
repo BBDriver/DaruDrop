@@ -80,3 +80,17 @@ describe('adaptCommonGlsl（ネットの例の互換）', () => {
     expect(adaptCommonGlsl('uniform vec3 iResolution;\nuniform float iTime;')).toBe('\n')
   })
 })
+
+describe('レイヤーの画像（L-4）', () => {
+  it('u_tex0〜3 を宣言し、Shadertoy の iChannel2・3 につなぐ', () => {
+    const src = buildFragmentSource('void mainImage(out vec4 c, in vec2 p){ c = texture(iChannel2, p) + texture(u_tex3, p); }')
+    expect(src).toContain('uniform sampler2D u_tex0;')
+    expect(src).toContain('uniform sampler2D u_tex3;')
+    expect(src).toContain('#define iChannel2 u_tex0')
+    expect(src).toContain('#define iChannel3 u_tex1')
+  })
+  it('自分で宣言した u_tex0 は消す（2重の宣言にしない）', () => {
+    const src = buildFragmentSource('uniform sampler2D u_tex0;\nvoid main(){ fragColor = texture(u_tex0, vec2(0.5)); }')
+    expect(src.match(/uniform sampler2D u_tex0;/g)?.length).toBe(1)
+  })
+})

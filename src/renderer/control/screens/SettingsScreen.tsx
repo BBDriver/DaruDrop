@@ -1,5 +1,6 @@
 ﻿import { useEffect, useState } from 'react'
 import { Panel } from '../components/Frame'
+import { useLayers } from '../state/layers'
 import { SyncSettings } from '../components/SyncTest'
 import { EqPanel } from '../components/EqPanel'
 import type { DisplayInfo } from '@shared/output'
@@ -123,6 +124,7 @@ export function SettingsScreen() {
 
       <OutputSettings />
       <ShaderSettings />
+      <LayerSettings />
       <MixSettings />
       <TempoSettings />
 
@@ -424,6 +426,65 @@ function ShaderSettings() {
   )
 }
 
+/** LAYERS：素材フォルダと、全体の仕上げのオート（L-1・V-5） */
+function LayerSettings() {
+  const settings = useLibrary((s) => s.settings)
+  const updateSettings = useLibrary((s) => s.updateSettings)
+  const media = useLayers((s) => s.media)
+  const images = media?.files.filter((f) => f.kind === 'image').length ?? 0
+  const fonts = media?.files.filter((f) => f.kind === 'font').length ?? 0
+  return (
+    <Panel label="LAYERS">
+      <div className="form-row form-row--top">
+        <span className="label">MEDIA</span>
+        <div>
+          <div className="mono small ellipsis" title={media?.folder}>
+            {media?.folder ?? '—'}
+          </div>
+          <div className="small dim">
+            画像 {images} · フォント {fonts}
+            {settings.mediaFolder === '' ? '（既定のフォルダ）' : ''} · アプリは読むだけ
+          </div>
+        </div>
+        <span />
+      </div>
+      <div className="form-row">
+        <span className="label">CHANGE</span>
+        <div className="btn-row">
+          <button className="btn" onClick={() => void window.daru.media.pickFolder()}>
+            CHOOSE…
+          </button>
+          <button className="btn" onClick={() => void window.daru.media.openFolder()}>
+            OPEN
+          </button>
+          <button className="btn" disabled={settings.mediaFolder === ''} onClick={() => updateSettings({ mediaFolder: '' })}>
+            DEFAULT
+          </button>
+        </div>
+        <span />
+      </div>
+      <div className="form-row">
+        <span className="label">FX AUTO</span>
+        <button className={`btn ${settings.fxAuto ? 'is-on' : ''}`} onClick={() => updateSettings({ fxAuto: !settings.fxAuto })}>
+          {settings.fxAuto ? 'ON' : 'OFF'}
+        </button>
+        <span className="small dim">ドロップでフラッシュとグリッチ、拍で少し RGB、つなぎのカットでグリッチ</span>
+      </div>
+      <div className="form-row form-row--stack">
+        <span className="label">FX AMOUNT</span>
+        <div className="btn-row">
+          {[0.3, 0.5, 0.7, 1].map((v) => (
+            <button key={v} className={`btn ${Math.abs(settings.fxAutoAmount - v) < 1e-9 ? 'is-on' : ''}`} onClick={() => updateSettings({ fxAutoAmount: v })}>
+              {Math.round(v * 100)}%
+            </button>
+          ))}
+        </div>
+        <span className="small dim">オートでかける仕上げの強さ（手で押すパッドはいつも 100%）</span>
+      </div>
+    </Panel>
+  )
+}
+
 /** AUTO VJ：間隔、変化の閾値、静かな区間、同じシェーダーを避ける回数（F-19） */
 function AutoVjSettings() {
   const settings = useLibrary((s) => s.settings)
@@ -459,7 +520,7 @@ function AutoVjSettings() {
 }
 
 /** 上の見出しの一覧：押すとその項目へ飛ぶ */
-const SECTIONS = ['AUDIO', 'EQUALIZER', 'LIBRARY', 'OUTPUT', 'SHADERS', 'MIX', 'TEMPO STRETCH', 'AUTO VJ']
+const SECTIONS = ['AUDIO', 'EQUALIZER', 'LIBRARY', 'OUTPUT', 'SHADERS', 'LAYERS', 'MIX', 'TEMPO STRETCH', 'AUTO VJ']
 function SettingsIndex() {
   const go = (label: string): void => {
     const el = document.querySelector(`.settings [data-panel="${label}"]`)

@@ -1,12 +1,22 @@
 // 出力画面：シェーダーの映像だけを出す（ウィンドウ表示のときだけ上に細い帯）。値はすべて操作画面から MessagePort で届く
 import '@fontsource/ibm-plex-mono/400.css'
+// 文字のレイヤー（L-2）で使うフォント（操作画面と同じもの）
+import '@fontsource/ibm-plex-mono/500.css'
+import '@fontsource/space-grotesk/400.css'
+import '@fontsource/space-grotesk/700.css'
+import '@fontsource/noto-sans-jp/400.css'
+import '@fontsource/noto-sans-jp/700.css'
 import { SILENT_FRAME, type AnalysisFrame } from '@shared/analysis'
 import { beatAt, wallMs, type BeatClock } from '@shared/beatClock'
 import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/output'
 import { makeUniforms, ShaderRenderer } from '../gfx/ShaderRenderer'
+import { LayerScene } from '../gfx/LayerScene'
 
 const canvas = document.getElementById('out') as HTMLCanvasElement
 const renderer = new ShaderRenderer(canvas)
+/** 重ねるレイヤーと仕上げ（値は操作画面から届く） */
+const scene = new LayerScene()
+renderer.scene = scene
 
 let port: MessagePort | null = null
 let analysis: AnalysisFrame = { ...SILENT_FRAME }
@@ -46,6 +56,19 @@ function onMessage(msg: ToOutput): void {
     case 'config':
       renderScale = Math.min(1, Math.max(0.25, msg.renderScale))
       avOffsetMs = msg.avOffsetMs
+      break
+    case 'layers':
+      scene.setLayers(msg.layers)
+      scene.setCues(msg.cues)
+      break
+    case 'nowPlaying':
+      scene.setNowPlaying(msg.np)
+      break
+    case 'fx':
+      scene.setFx(msg.fx)
+      break
+    case 'mediaReload':
+      scene.reload()
       break
   }
 }
@@ -92,7 +115,10 @@ function frame(now: number): void {
   lastNow = now
   time += dt * speed
   hue = approachHue(hue, hueTarget, dt)
-  renderer.render(makeUniforms(time, analysis, beatAt(clock, wallMs(), DISPLAY_LEAD_SEC - avOffsetMs / 1000), hue))
+  // 音に合わせて描く時刻（画面に出るまでの遅れの分だけ先回りし、ズレ補正の分だけ遅らせる）
+  const leadSec = DISPLAY_LEAD_SEC - avOffsetMs / 1000
+  const beat = beatAt(clock, wallMs(), leadSec)
+  renderer.render(makeUniforms(time, analysis, beat, hue), beat, wallMs() + leadSec * 1000)
   frames++
   if (now - lastStats >= 1000) {
     send({

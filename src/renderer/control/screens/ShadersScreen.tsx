@@ -166,7 +166,7 @@ function ShaderDetail({ shader, energy, candidate }: { shader: ShaderInfo; energ
         {error ? (
           thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="label">NO PREVIEW</span>
         ) : (
-          <ShaderPreview shaderId={shader.id} />
+          <ShaderPreview shaderId={shader.id} overlay="texOnly" />
         )}
         <span className="detail__cue mono small">{onAir ? 'ON AIR' : 'CUE · 出力には出ていない'}</span>
       </Frame>

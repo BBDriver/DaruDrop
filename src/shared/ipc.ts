@@ -1,6 +1,7 @@
 import type { ShaderVersion } from './shaderEdit'
 import type { DisplayInfo, OutputState } from './output'
 import type { ShaderInfo, ShaderMeta, ShaderParam } from './shader'
+import type { MediaSnapshot } from './layers'
 import type { TransitionChoice, TransitionRecord } from './transition'
 import type {
   ImportProgress,
@@ -36,6 +37,10 @@ export const IPC = {
   shadersVersions: 'shaders:versions',
   shadersReadVersion: 'shaders:readVersion',
 
+  mediaList: 'media:list',
+  mediaOpenFolder: 'media:openFolder',
+  mediaPickFolder: 'media:pickFolder',
+
   outputConnect: 'output:connect',
   outputClose: 'output:close',
   outputFullscreen: 'output:fullscreen',
@@ -57,6 +62,8 @@ export const IPC = {
 /** 音源ファイルを読むURL。パスではなく曲IDで引くので、取り込み済みの曲しか読めない */
 export const MEDIA_SCHEME = 'daru-media'
 export const mediaUrl = (trackId: string): string => `${MEDIA_SCHEME}://track/${trackId}`
+/** 素材フォルダのファイルを読むURL（L-1・L-2）。素材フォルダの中しか読めない */
+export const assetUrl = (relPath: string): string => `${MEDIA_SCHEME}://asset/${relPath.split('/').map(encodeURIComponent).join('/')}`
 
 export interface ShaderLibrarySnapshot {
   folder: string
@@ -103,6 +110,14 @@ export interface DaruApi {
     /** 前の版の一覧（新しい順） */
     versions(id: string): Promise<ShaderVersion[]>
     readVersion(id: string, stamp: string): Promise<{ source: string; params: ShaderParam[] | null }>
+  }
+
+  /** 素材フォルダ（画像・フォント。アプリは読むだけ） */
+  media: {
+    list(): Promise<MediaSnapshot>
+    openFolder(): Promise<void>
+    /** フォルダを選んで切り替える。キャンセル時は null */
+    pickFolder(): Promise<string | null>
   }
 
   output: {

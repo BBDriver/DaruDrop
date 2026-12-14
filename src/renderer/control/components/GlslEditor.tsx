@@ -28,6 +28,11 @@ const UNIFORMS: [string, string, string][] = [
   ['u_date', 'vec4', '年・月・日・0時からの秒'],
   ['u_spectrum', 'sampler2D', 'スペクトラム（y=0.25）と波形（y=0.75）。x は 0〜1'],
   ['u_prev', 'sampler2D', '前のフレームの絵（書くと残像を作れる）'],
+  ['u_mouse', 'vec2', 'マウスの位置（px。プレビューの上）'],
+  ['u_tex0', 'sampler2D', 'LAYERS で「u_tex0」に渡した画像・文字（iChannel2）。uv は左下が 0'],
+  ['u_tex1', 'sampler2D', 'LAYERS で「u_tex1」に渡した画像・文字（iChannel3）'],
+  ['u_tex2', 'sampler2D', 'LAYERS で「u_tex2」に渡した画像・文字'],
+  ['u_tex3', 'sampler2D', 'LAYERS で「u_tex3」に渡した画像・文字'],
   ['fragColor', 'vec4', '出す色（out）'],
 ]
 const GLSL_WORDS = 'texture mix smoothstep step clamp fract floor ceil mod abs sign min max length distance dot cross normalize reflect sin cos tan asin acos atan pow exp log sqrt inversesqrt radians degrees gl_FragCoord vec2 vec3 vec4 ivec2 mat2 mat3 float int bool uniform const if else for return void'.split(' ')

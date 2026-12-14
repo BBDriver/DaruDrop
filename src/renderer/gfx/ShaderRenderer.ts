@@ -7,6 +7,9 @@ import {
   type ShaderUniforms,
 } from '@shared/shader'
 import { SPECTRUM_BINS } from '@shared/spectrum'
+import { MAX_LAYER_TEX } from '@shared/layers'
+import type { LayerComposite, LayerScene } from './LayerScene'
+import { LayerStage } from './LayerStage'
 
 const VERTEX = `#version 300 es
 void main() {
@@ -25,9 +28,10 @@ out vec4 fragColor;
 void main() { fragColor = vec4(texture(u_src, gl_FragCoord.xy / u_resolution).rgb, 1.0); }
 `
 
-/** テクスチャの番号：0 はスペクトラム、1 は前のフレーム */
+/** テクスチャの番号：0 はスペクトラム、1 は前のフレーム、2〜5 はレイヤーの画像（u_tex0〜3、L-4）。6 はレイヤーを重ねる部品が使う */
 const UNIT_SPECTRUM = 0
 const UNIT_PREV = 1
+const UNIT_TEX0 = 2
 
 const UNIFORM_KEYS = [
   'u_time',
@@ -47,6 +51,10 @@ const UNIFORM_KEYS = [
   'u_mouse',
   'u_spectrum',
   'u_prev',
+  'u_tex0',
+  'u_tex1',
+  'u_tex2',
+  'u_tex3',
 ] as const
 type UniformKey = (typeof UNIFORM_KEYS)[number]
 
@@ -99,6 +107,12 @@ export class ShaderRenderer {
   private copy: { program: WebGLProgram; src: WebGLUniformLocation | null; res: WebGLUniformLocation | null } | null = null
   /** 16bit の絵に描けるか（なければ 8bit。ゆっくり消える残像で色の段差が出やすい） */
   private halfFloat = false
+  /** シェーダーを描く先。レイヤーや仕上げがあるときは画面の外の絵、無ければ画面（null） */
+  private target: WebGLFramebuffer | null = null
+  /** レイヤーを重ねて仕上げをかける部品（L-1・V-5） */
+  private stage: LayerStage | null = null
+  /** 重ねるレイヤーと仕上げ。null ならシェーダーだけを画面に描く */
+  scene: LayerScene | null = null
 
   onContextRestored: (() => void) | null = null
 
@@ -212,7 +226,8 @@ export class ShaderRenderer {
   /** マウスの位置（0〜1、左下が 0。glslCanvas の u_mouse と同じ向き）。null なら真ん中 */
   mouse: [number, number] | null = null
 
-  render(u: Omit<ShaderUniforms, 'width' | 'height'>): void {
+  /** beat と nowMs はレイヤーと仕上げ（scene）に使う */
+  render(u: Omit<ShaderUniforms, 'width' | 'height'>, beat: BeatValues = NO_BEAT, nowMs = performance.timeOrigin + performance.now()): void {
     if (this.lost) return
     this.timeDelta = this.lastTime === null ? 0 : Math.max(0, u.time - this.lastTime)
     this.lastTime = u.time
@@ -228,7 +243,39 @@ export class ShaderRenderer {
     }
     const w = this.canvas.width
     const h = this.canvas.height
+    // レイヤーや仕上げがあれば、シェーダーは画面の外の絵に描いてから重ねる
+    const comp = this.stage?.ok && this.scene ? this.scene.prepare(nowMs, beat, u.time) : null
+    this.target = comp ? this.stage!.target(w, h) : null
+    const composite = comp && this.target ? comp : null
+    this.bindLayerTextures(composite)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target)
     gl.viewport(0, 0, w, h)
+    this.renderShaders(u, w, h)
+    if (composite) this.stage!.composite(composite, u.time)
+    else if (this.stage && !comp) this.stage.prune(new Set())
+  }
+
+  /** シェーダーに渡すレイヤーの画像（u_tex0〜3）。渡すものが無い番号は空にする */
+  private bindLayerTextures(c: LayerComposite | null): void {
+    const gl = this.gl
+    const keys = new Set<string>()
+    const bound: (WebGLTexture | null)[] = new Array(MAX_LAYER_TEX).fill(null)
+    if (c && this.stage) {
+      for (const it of c.items) {
+        keys.add(it.key)
+        const tex = this.stage.texture(it)
+        if (it.tex >= 0 && it.tex < MAX_LAYER_TEX) bound[it.tex] = tex
+      }
+      this.stage.prune(keys)
+    }
+    for (let i = 0; i < MAX_LAYER_TEX; i++) {
+      gl.activeTexture(gl.TEXTURE0 + UNIT_TEX0 + i)
+      gl.bindTexture(gl.TEXTURE_2D, bound[i])
+    }
+  }
+
+  private renderShaders(u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number): void {
+    const gl = this.gl
     if (!this.current) {
       gl.clearColor(0, 0, 0, 1)
       gl.clear(gl.COLOR_BUFFER_BIT)
@@ -270,7 +317,7 @@ export class ShaderRenderer {
     } else if (blend) gl.enable(gl.BLEND)
     this.drawProgram(p, u, w, h)
     if (fb && this.copy) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.target)
       gl.viewport(0, 0, w, h)
       if (blend) gl.enable(gl.BLEND)
       fb.i = (1 - fb.i) as 0 | 1
@@ -306,7 +353,7 @@ export class ShaderRenderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, f)
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0)
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.target)
         gl.deleteFramebuffer(f)
         gl.deleteTexture(t)
         for (const x of tex) gl.deleteTexture(x)
@@ -317,6 +364,7 @@ export class ShaderRenderer {
           return this.feedback(p, w, h)
         }
         p.usesPrev = false
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.target)
         return null
       }
       gl.clearColor(0, 0, 0, 1)
@@ -324,7 +372,7 @@ export class ShaderRenderer {
       tex.push(t)
       fbo.push(f)
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target)
     p.fb = { tex: [tex[0], tex[1]], fbo: [fbo[0], fbo[1]], i: 0, w, h }
     return p.fb
   }
@@ -373,6 +421,10 @@ export class ShaderRenderer {
     gl.uniform2f(loc.u_mouse, (this.mouse?.[0] ?? 0.5) * w, (this.mouse?.[1] ?? 0.5) * h)
     gl.uniform1i(loc.u_spectrum, UNIT_SPECTRUM)
     gl.uniform1i(loc.u_prev, UNIT_PREV)
+    gl.uniform1i(loc.u_tex0, UNIT_TEX0)
+    gl.uniform1i(loc.u_tex1, UNIT_TEX0 + 1)
+    gl.uniform1i(loc.u_tex2, UNIT_TEX0 + 2)
+    gl.uniform1i(loc.u_tex3, UNIT_TEX0 + 3)
     for (const [name, v] of Object.entries(p.params)) {
       let l = p.paramLoc.get(name)
       if (l === undefined) {
@@ -397,6 +449,8 @@ export class ShaderRenderer {
     this.previous = null
     if (this.spectrumTex) gl.deleteTexture(this.spectrumTex)
     if (this.copy) gl.deleteProgram(this.copy.program)
+    this.stage?.dispose()
+    this.stage = null
     if (this.vs) gl.deleteShader(this.vs)
     if (this.vao) gl.deleteVertexArray(this.vao)
     this.current = null
@@ -434,6 +488,7 @@ export class ShaderRenderer {
     gl.attachShader(cp, fs)
     gl.linkProgram(cp)
     gl.deleteShader(fs)
+    this.stage = new LayerStage(gl, this.vao)
     this.copy = gl.getProgramParameter(cp, gl.LINK_STATUS)
       ? { program: cp, src: gl.getUniformLocation(cp, 'u_src'), res: gl.getUniformLocation(cp, 'u_resolution') }
       : null

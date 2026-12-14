@@ -76,6 +76,7 @@ tests/          単体テスト
 | `u_spectrum` | 512×2 の絵（sampler2D）。`texture(u_spectrum, vec2(x, 0.25)).r` がスペクトラム（x：0＝20Hz〜1＝16kHz、対数）、`vec2(x, 0.75)` が波形（0.5 が無音） |
 | `u_mouse` | マウスの位置（px、左下が 0）。プレビューの上で動かすと変わる（離れても最後の位置のまま）。出力では真ん中 |
 | `u_prev` | 前のフレームの絵（sampler2D）。`texture(u_prev, gl_FragCoord.xy / u_resolution)` で読む。書いたシェーダーだけ前のフレームを残す（残像・にじみ） |
+| `u_tex0`〜`u_tex3` | LAYERS で「シェーダーへ」に選んだ画像・文字（sampler2D）。`texture(u_tex0, uv)` で読む（uv は左下が 0、透明な所は 0）。渡していなければ黒 |
 
 拍の値は出力デバイスの遅延を差し引いた「耳に届いている拍」に合わせてある。ずれて見えるときは SETTINGS › AUDIO の A/V OFFSET で合わせる。
 
@@ -91,7 +92,8 @@ void main() {
 
 ```glsl
 // 2) Shadertoy 形式：mainImage と iTime / iResolution / iTimeDelta / iFrame / iDate が使える
-//    （iMouse はいつも 0、iSampleRate は 48000。iChannel0 は u_spectrum、iChannel1 は u_prev）
+//    （iMouse はいつも 0、iSampleRate は 48000。iChannel0 は u_spectrum、iChannel1 は u_prev、
+//      iChannel2 は u_tex0、iChannel3 は u_tex1）
 void mainImage(out vec4 c, in vec2 p) {
   c = vec4(p / iResolution.xy, 0.5 + 0.5 * sin(iTime), 1.0);
 }
@@ -204,6 +206,15 @@ LIVE の AUTO VJ（または A キー）で ON。小節の頭ちょうどに、�
 - LOOP で抜ける曲を 1・2・4 小節くり返す。ECHO・REVERB の線で響きの量を動かす
 - ▶ PREVIEW でつなぎの2小節前から鳴らす（本物の再生エンジンで、編集中の線を使う）。SAVE（Ctrl+S）で保存、UNDO / REDO（Ctrl+Z / Ctrl+Y）
 
+## レイヤー（画像・文字・仕上げ）
+
+LAYERS 画面で、シェーダーの上に画像と文字を重ねる（最大8枚、上ほど手前）。
+
+- 画像は素材フォルダ（既定は `%APPDATA%\darudrop\media`、SETTINGS › LAYERS で変更）に PNG・JPG・WebP を置いて RELOAD。フォントも TTF・OTF・WOFF を置くと文字のフォントに出る。アプリは素材フォルダに書かない
+- 文字に `{title}` `{artist}` `{bpm}` `{key}` `{playlist}` と書くと、鳴っている曲の情報になる。出し方を「曲が変わったら」にするとテロップ（4秒）
+- 「シェーダーへ」で u_tex0〜3 を選ぶと、その絵をシェーダーで読める（重ねたくなければ ● で隠す）
+- FX パッド（LAYERS と LIVE。キー 1〜5）は押している間だけ全体にかかる。AUTO は、ドロップでフラッシュとグリッチ、拍で少し RGB、つなぎのカットでグリッチ
+
 ## ショートカット
 
 | キー | 動作 |
@@ -216,3 +227,4 @@ LIVE の AUTO VJ（または A キー）で ON。小節の頭ちょうどに、�
 | L | ビートロックの ON/OFF |
 | A | オートVJ の ON/OFF |
 | H | HOLD（オートVJに切り替えさせない） |
+| 1〜5 | 仕上げ：FLASH・RGB・GLITCH・INVERT・STROBE（押している間だけ。FLASH は1回） |

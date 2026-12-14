@@ -41,6 +41,12 @@ const api: DaruApi = {
     readVersion: (id, stamp) => ipcRenderer.invoke(IPC.shadersReadVersion, id, stamp),
   },
 
+  media: {
+    list: () => ipcRenderer.invoke(IPC.mediaList),
+    openFolder: () => ipcRenderer.invoke(IPC.mediaOpenFolder),
+    pickFolder: () => ipcRenderer.invoke(IPC.mediaPickFolder),
+  },
+
   output: {
     connect: () => ipcRenderer.invoke(IPC.outputConnect),
     close: () => ipcRenderer.invoke(IPC.outputClose),

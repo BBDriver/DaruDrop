@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { sanitizeLayers } from '@shared/layers'
 import { sanitizeRule } from '@shared/visualRule'
 import {
   DEFAULT_SETTINGS,
@@ -53,7 +54,7 @@ export class LibraryStore {
     ])
     this.tracks = new Map((t.tracks ?? []).map((tr) => [tr.id, normalizeTrack(tr)]))
     this.playlists = p.playlists ?? []
-    this.settings = { ...DEFAULT_SETTINGS, ...s }
+    this.settings = { ...DEFAULT_SETTINGS, ...s, layers: sanitizeLayers(s.layers) }
     this.transitions = new Map((tr.transitions ?? []).map((x) => [transitionKey(x.fromId, x.toId), x]))
   }
 
@@ -112,6 +113,7 @@ export class LibraryStore {
 
   saveSettings(patch: Partial<Settings>): Settings {
     this.settings = { ...this.settings, ...patch }
+    if (patch.layers) this.settings.layers = sanitizeLayers(patch.layers)
     this.settingsWriter.schedule(this.settings)
     return this.settings
   }

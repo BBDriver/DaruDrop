@@ -18,6 +18,9 @@ import { useShaders } from './state/shaders'
 import { useUi } from './state/ui'
 import { TransitionScreen } from './screens/TransitionScreen'
 import { ShaderEditScreen } from './screens/ShaderEditScreen'
+import { LayersScreen } from './screens/LayersScreen'
+import { fxDown, fxUp, startLayers } from './state/layers'
+import { FX_KINDS } from '@shared/layers'
 
 export function App() {
   const loaded = useLibrary((s) => s.loaded)
@@ -33,6 +36,7 @@ export function App() {
       startOutputBridge()
       startAnalysis()
       startAutoVj()
+      startLayers()
     })()
   }, [])
 
@@ -73,13 +77,27 @@ export function App() {
         toggleAutoVj()
       } else if (e.key === 'h' || e.key === 'H') {
         toggleHold()
+      } else if (e.key >= '1' && e.key <= '5') {
+        // 仕上げのパッド（押している間だけ効く。V-5）
+        if (!e.repeat) fxDown(FX_KINDS[Number(e.key) - 1])
       } else {
         return
       }
       e.preventDefault()
     }
+    const onKeyUp = (e: KeyboardEvent): void => {
+      if (e.key >= '1' && e.key <= '5') fxUp(FX_KINDS[Number(e.key) - 1])
+    }
+    // ウィンドウから離れたら、押しっぱなしのパッドを離す
+    const onBlur = (): void => FX_KINDS.forEach(fxUp)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
   }, [])
 
   return (
@@ -109,6 +127,8 @@ export function App() {
           <ShaderEditScreen />
         ) : screen === 'SHADERS' ? (
           <ShadersScreen />
+        ) : screen === 'LAYERS' ? (
+          <LayersScreen />
         ) : screen === 'SETTINGS' ? (
           <SettingsScreen />
         ) : (

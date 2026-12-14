@@ -19,9 +19,15 @@ export interface BeatValues {
   bpm: number
   /** 小節の中の拍（0 始まりの整数） */
   beatInBar: number
+  /** 曲の中の拍の番号（整数。1拍目が 0） */
+  beatCount: number
+  /** 曲の中の小節の番号（整数） */
+  barCount: number
+  beatsPerBar: number
+  playing: boolean
 }
 
-export const NO_BEAT: BeatValues = { beat: 0, beatPhase: 0, bpm: 0, beatInBar: 0 }
+export const NO_BEAT: BeatValues = { beat: 0, beatPhase: 0, bpm: 0, beatInBar: 0, beatCount: 0, barCount: 0, beatsPerBar: 4, playing: false }
 
 /** u_beat が1から下がる速さ（1秒あたり、指数） */
 const PULSE_DECAY = 9
@@ -42,6 +48,10 @@ export function beatAt(c: BeatClock | null, nowMs: number, leadSec = 0): BeatVal
     beatPhase: phase,
     bpm: c.bps * 60,
     beatInBar: ((whole % bpb) + bpb) % bpb,
+    beatCount: whole,
+    barCount: Math.floor(whole / bpb),
+    beatsPerBar: bpb,
+    playing: c.playing,
   }
 }
 
