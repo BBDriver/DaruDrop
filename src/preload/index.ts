@@ -35,6 +35,10 @@ const api: DaruApi = {
     openFolder: () => ipcRenderer.invoke(IPC.shadersOpenFolder),
     pickFolder: () => ipcRenderer.invoke(IPC.shadersPickFolder),
     onChanged: (cb) => subscribe<ShaderLibrarySnapshot>(IPC.shadersChanged, cb),
+    save: (id, source, params) => ipcRenderer.invoke(IPC.shadersSave, id, source, params),
+    create: (name, source, meta) => ipcRenderer.invoke(IPC.shadersCreate, name, source, meta),
+    versions: (id) => ipcRenderer.invoke(IPC.shadersVersions, id),
+    readVersion: (id, stamp) => ipcRenderer.invoke(IPC.shadersReadVersion, id, stamp),
   },
 
   output: {

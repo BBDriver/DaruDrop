@@ -7,6 +7,14 @@ import {
   type ShaderParam,
 } from '@shared/shader'
 import { writeJsonAtomic } from '../store/jsonFile'
+import { isValidShaderName, MAX_SHADER_VERSIONS, parseStamp, sanitizeParams, versionStamp, type ShaderVersion } from '@shared/shaderEdit'
+
+/** 書きかけで壊れないよう、別名に書いてから置き換える */
+async function writeTextAtomic(path: string, text: string): Promise<void> {
+  const tmp = `${path}.tmp-${process.pid}`
+  await fs.writeFile(tmp, text, 'utf8')
+  await fs.rename(tmp, path)
+}
 
 export function isShaderFile(name: string): boolean {
   return (SHADER_EXTENSIONS as readonly string[]).includes(extname(name).toLowerCase())
@@ -109,6 +117,111 @@ export class ShaderLibrary {
     await writeJsonAtomic(jsonPath, next)
     await this.reload()
     return this.shaders.find((x) => x.id === id) ?? null
+  }
+
+  /**
+   * エディタで保存する（E-1）。書く前に、今のファイル（と JSON）を前の版として historyDir に残す（E-5）。
+   * params を渡したら JSON の params だけ書き換える（ほかの項目は残す）
+   */
+  async saveSource(id: string, source: string, params: unknown, historyDir: string): Promise<ShaderInfo | null> {
+    const s = this.shaders.find((x) => x.id === id)
+    if (!s) throw new Error('シェーダーが見つかりません（名前が変わったか、消された）')
+    if (typeof source !== 'string' || source.length > 1_000_000) throw new Error('コードが大きすぎます')
+    const jsonPath = join(this.folder, `${basename(s.fileName, extname(s.fileName))}.json`)
+    await this.backup(id, s.filePath, jsonPath, historyDir)
+    await writeTextAtomic(s.filePath, source)
+    const ps = sanitizeParams(params)
+    if (ps) {
+      let current: Record<string, unknown> = {}
+      try {
+        current = JSON.parse(await fs.readFile(jsonPath, 'utf8')) as Record<string, unknown>
+      } catch {
+        // 無い・壊れている：新しく作る
+      }
+      await writeJsonAtomic(jsonPath, { ...current, params: ps })
+    }
+    await this.reload()
+    return this.shaders.find((x) => x.id === id) ?? null
+  }
+
+  /** 新しいシェーダーを作る（名前を付けて保存・新規）。同じ名前があれば失敗 */
+  async createShader(name: string, source: string, meta: { name?: string; params?: unknown; tags?: unknown }): Promise<ShaderInfo> {
+    if (!isValidShaderName(name)) throw new Error('名前は英小文字・数字・- _ で付けてください')
+    if (this.shaders.some((x) => x.id === name)) throw new Error(`「${name}」はもうあります`)
+    const fragPath = join(this.folder, `${name}.frag`)
+    try {
+      await fs.access(fragPath)
+      throw new Error(`「${name}.frag」はもうあります`)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+    }
+    await writeTextAtomic(fragPath, source)
+    const json: Record<string, unknown> = {}
+    if (meta.name) json.name = String(meta.name).slice(0, 100)
+    if (Array.isArray(meta.tags)) json.tags = meta.tags.filter((t) => typeof t === 'string').slice(0, 30)
+    const ps = sanitizeParams(meta.params)
+    if (ps && ps.length) json.params = ps
+    if (Object.keys(json).length) await writeJsonAtomic(join(this.folder, `${name}.json`), json)
+    await this.reload()
+    const made = this.shaders.find((x) => x.id === name)
+    if (!made) throw new Error('作ったシェーダーを読めませんでした')
+    return made
+  }
+
+  /** 前の版の一覧（新しい順） */
+  async listVersions(id: string, historyDir: string): Promise<ShaderVersion[]> {
+    const dir = this.versionDir(id, historyDir)
+    let names: string[] = []
+    try {
+      names = await fs.readdir(dir)
+    } catch {
+      return []
+    }
+    const out: ShaderVersion[] = []
+    for (const n of names) {
+      if (!n.endsWith('.frag')) continue
+      const stamp = n.slice(0, -5)
+      const d = parseStamp(stamp)
+      if (!d) continue
+      const st = await fs.stat(join(dir, n)).catch(() => null)
+      out.push({ stamp, savedAt: d.toISOString(), bytes: st?.size ?? 0 })
+    }
+    return out.sort((a, b) => b.stamp.localeCompare(a.stamp))
+  }
+
+  /** 前の版の中身（params は残っていれば） */
+  async readVersion(id: string, stamp: string, historyDir: string): Promise<{ source: string; params: ShaderParam[] | null }> {
+    if (!parseStamp(stamp)) throw new Error('版の名前が正しくありません')
+    const dir = this.versionDir(id, historyDir)
+    const source = await fs.readFile(join(dir, `${stamp}.frag`), 'utf8')
+    let params: ShaderParam[] | null = null
+    try {
+      const j = JSON.parse(await fs.readFile(join(dir, `${stamp}.json`), 'utf8')) as Record<string, unknown>
+      params = sanitizeParams(j.params)
+    } catch {
+      // JSON は無いこともある
+    }
+    return { source, params }
+  }
+
+  private versionDir(id: string, historyDir: string): string {
+    // フォルダの外へ出る名前は受け付けない（日本語のファイル名は使える）
+    if (!id || id.length > 200 || /[\\/:]|\.\./.test(id)) throw new Error('シェーダーの名前が正しくありません')
+    return join(historyDir, id)
+  }
+
+  /** 今のファイルを前の版として残し、古い版を消して MAX_SHADER_VERSIONS 件にする */
+  private async backup(id: string, fragPath: string, jsonPath: string, historyDir: string): Promise<void> {
+    const dir = this.versionDir(id, historyDir)
+    await fs.mkdir(dir, { recursive: true })
+    const stamp = versionStamp(new Date())
+    await fs.copyFile(fragPath, join(dir, `${stamp}.frag`))
+    await fs.copyFile(jsonPath, join(dir, `${stamp}.json`)).catch(() => {})
+    const vs = await this.listVersions(id, historyDir)
+    for (const v of vs.slice(MAX_SHADER_VERSIONS)) {
+      await fs.rm(join(dir, `${v.stamp}.frag`), { force: true })
+      await fs.rm(join(dir, `${v.stamp}.json`), { force: true })
+    }
   }
 
   async reload(): Promise<void> {

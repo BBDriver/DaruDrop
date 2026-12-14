@@ -1,4 +1,5 @@
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { IPC, type ShaderLibrarySnapshot } from '@shared/ipc'
 import type { ShaderMeta } from '@shared/shader'
 import type { OutputWindowManager } from '../output/outputWindow'
@@ -21,6 +22,17 @@ export function registerShaderAndOutputIpc(deps: {
   ipcMain.handle(IPC.shadersUpdateMeta, (_e, id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded' | 'energyRange'>) =>
     shaders.updateMeta(String(id), patch ?? {}),
   )
+
+  // エディタ（E-1・E-5）。前の版はアプリのデータフォルダに残す（シェーダーフォルダを散らかさない）
+  const historyDir = (): string => join(app.getPath('userData'), 'shader-history')
+  ipcMain.handle(IPC.shadersSave, (_e, id: string, source: string, params?: unknown) =>
+    shaders.saveSource(String(id), String(source), params, historyDir()),
+  )
+  ipcMain.handle(IPC.shadersCreate, (_e, name: string, source: string, meta?: { name?: string; params?: unknown; tags?: unknown }) =>
+    shaders.createShader(String(name), String(source), meta ?? {}),
+  )
+  ipcMain.handle(IPC.shadersVersions, (_e, id: string) => shaders.listVersions(String(id), historyDir()))
+  ipcMain.handle(IPC.shadersReadVersion, (_e, id: string, stamp: string) => shaders.readVersion(String(id), String(stamp), historyDir()))
 
   ipcMain.handle(IPC.shadersOpenFile, async (_e, id: string) => {
     const s = shaders.list().find((x) => x.id === id)
