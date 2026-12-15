@@ -1,6 +1,7 @@
 import { player } from './state/player'
 import { useEffect } from 'react'
 import { ConfirmHost } from './components/ConfirmDialog'
+import { KeyHelp, toggleKeyHelp } from './components/KeyHelp'
 import { Header } from './components/Header'
 import { TitleBar } from './components/TitleBar'
 import { LibraryScreen } from './screens/LibraryScreen'
@@ -22,6 +23,8 @@ import { ShaderEditScreen } from './screens/ShaderEditScreen'
 import { OverlayScreen, ScenesScreen } from './screens/ScenesScreen'
 import { TimelineScreen } from './screens/TimelineScreen'
 import { fxDown, fxUp, startLayers } from './state/layers'
+import { startResume } from './state/resume'
+import { startSystemStats } from './state/systemStats'
 import { FX_KINDS } from '@shared/layers'
 
 export function App() {
@@ -40,6 +43,8 @@ export function App() {
       startAnalysis()
       startAutoVj()
       startLayers()
+      startResume()
+      startSystemStats()
     })()
   }, [])
 
@@ -60,7 +65,9 @@ export function App() {
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       if (e.ctrlKey || e.altKey || e.metaKey) return
-      if (e.key === 'f' || e.key === 'F') {
+      if (e.key === '?') {
+        toggleKeyHelp()
+      } else if (e.key === 'f' || e.key === 'F') {
         void window.daru.output.setFullscreen()
       } else if (e.key === 'Enter') {
         void player.mixNow()
@@ -143,6 +150,7 @@ export function App() {
         )}
       </main>
       <ConfirmHost />
+      <KeyHelp />
     </div>
   )
 }

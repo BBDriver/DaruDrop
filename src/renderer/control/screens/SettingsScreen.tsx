@@ -6,6 +6,8 @@ import { EqPanel } from '../components/EqPanel'
 import type { DisplayInfo } from '@shared/output'
 import { useLibrary } from '../state/library'
 import { useShaders } from '../state/shaders'
+import { useSystemStats } from '../state/systemStats'
+import { memoryTrend } from '@shared/stats'
 import { usePlayer } from '../state/player'
 import { playAudition, setAudition, stopAudition, useAudition, type AuditionSource } from '../state/audition'
 import type { Settings, TempoEngine } from '@shared/types'
@@ -130,6 +132,7 @@ export function SettingsScreen() {
 
       <AutoVjSettings />
       <RecordSettings />
+      <SystemSettings />
     </div>
   )
 }
@@ -608,8 +611,53 @@ function RecordSettings() {
   )
 }
 
+/** SYSTEM：長く動かしたときの様子（F-7）。数時間流しても、メモリが増え続けないかを見る */
+function SystemSettings() {
+  const { samples, heapMb, processes, silenceEvents } = useSystemStats()
+  const fps = useShaders((s) => s.stats?.fps ?? null)
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const id = window.setInterval(() => tick((n) => n + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+  const last = samples[samples.length - 1]
+  const trend = memoryTrend(samples)
+  const up = performance.now() / 1000
+  const hms = [up / 3600, (up / 60) % 60, up % 60].map((v) => String(Math.floor(v)).padStart(2, '0')).join(':')
+  const W = 360
+  const H = 48
+  const lo = Math.min(...samples.map((s) => s.memoryMb), Infinity)
+  const hi = Math.max(...samples.map((s) => s.memoryMb), -Infinity)
+  const span = Math.max(50, hi - lo)
+  const pts = samples.map((s, i) => `${((i / Math.max(1, samples.length - 1)) * W).toFixed(1)},${(H - 4 - ((s.memoryMb - lo) / span) * (H - 8)).toFixed(1)}`).join(' ')
+  return (
+    <Panel label="SYSTEM">
+      <div className="sysstats">
+        <div><b className="mono">{last ? `${last.memoryMb} MB` : '—'}</b><span className="label">MEMORY · {processes} PROC</span></div>
+        <div><b className="mono">{fps != null ? `${(1000 / Math.max(1, fps)).toFixed(1)} ms` : '—'}</b><span className="label">FRAME{fps != null ? ` · ${fps} FPS` : ''}</span></div>
+        <div><b className="mono">{silenceEvents}</b><span className="label">SILENCE</span></div>
+        <div><b className="mono">{hms}</b><span className="label">UPTIME</span></div>
+      </div>
+      <div className="form-row form-row--top">
+        <span className="label">TREND</span>
+        <div>
+          <svg className="sysstats__graph" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="メモリの移り変わり">
+            {samples.length > 1 && <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />}
+          </svg>
+          <div className="small dim">
+            {trend == null ? '30 分ほど動かすと、増え方が出ます' : `直近 30 分の増え方：${trend >= 0 ? '+' : ''}${trend.toFixed(0)} MB/時${trend > 100 ? '（増え続けているかもしれません）' : ''}`}
+            {heapMb != null ? ` · 操作画面の JS ${heapMb} MB` : ''}
+          </div>
+        </div>
+        <span />
+      </div>
+      <div className="small dim">MEMORY はアプリの全プロセスの合計（10 秒ごと、直近 2 時間）。SILENCE は「鳴らしているのに音が出ていない」を見つけた回数</div>
+    </Panel>
+  )
+}
+
 /** 上の見出しの一覧：押すとその項目へ飛ぶ */
-const SECTIONS = ['AUDIO', 'EQUALIZER', 'LIBRARY', 'OUTPUT', 'SHADERS', 'LAYERS', 'MIX', 'TEMPO STRETCH', 'AUTO VJ', 'RECORD']
+const SECTIONS = ['AUDIO', 'EQUALIZER', 'LIBRARY', 'OUTPUT', 'SHADERS', 'LAYERS', 'MIX', 'TEMPO STRETCH', 'AUTO VJ', 'RECORD', 'SYSTEM']
 function SettingsIndex() {
   const go = (label: string): void => {
     const el = document.querySelector(`.settings [data-panel="${label}"]`)

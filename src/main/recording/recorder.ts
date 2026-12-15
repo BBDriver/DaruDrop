@@ -114,6 +114,19 @@ export function registerRecorderIpc(deps: { store: LibraryStore; broadcast: (ch:
     else await shell.openPath(dir)
   })
   ipcMain.handle(IPC.recordDefaultFolder, () => defaultRecordFolder())
+  // 続きから（F-2）：小さいファイルなので、届くたびにすぐ書く（落ちても残る）
+  const resumePath = join(app.getPath('userData'), 'resume.json')
+  ipcMain.on(IPC.resumeSave, (_e, json: unknown) => {
+    if (typeof json !== 'string' || json.length > 4096) return
+    try { writeFileSync(resumePath, json, 'utf8') } catch { /* 書けなくても続ける */ }
+  })
+  ipcMain.handle(IPC.resumeGet, async () => fsp.readFile(resumePath, 'utf8').catch(() => null))
+  // 長く動かしたときの様子（F-7）：全プロセスのメモリ（作業セット）の合計
+  ipcMain.handle(IPC.systemStats, () => {
+    const m = app.getAppMetrics()
+    const kb = m.reduce((a, p) => a + (p.memory?.workingSetSize ?? 0), 0)
+    return { memoryMb: Math.round(kb / 1024), processes: m.length }
+  })
   ipcMain.handle(IPC.recordPickFolder, async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const opts: Electron.OpenDialogOptions = { title: '録音の保存先を選ぶ', defaultPath: folder(), properties: ['openDirectory', 'createDirectory'] }

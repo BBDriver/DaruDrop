@@ -44,6 +44,9 @@ const api: DaruApi = {
     readVersion: (id, stamp) => ipcRenderer.invoke(IPC.shadersReadVersion, id, stamp),
   },
 
+  systemStats: () => ipcRenderer.invoke(IPC.systemStats),
+  saveResume: (json) => ipcRenderer.send(IPC.resumeSave, json),
+  getResume: () => ipcRenderer.invoke(IPC.resumeGet),
   record: {
     start: (opts) => ipcRenderer.invoke(IPC.recordStart, opts),
     append: (chunk) => ipcRenderer.send(IPC.recordAppend, chunk),

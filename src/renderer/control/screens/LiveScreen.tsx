@@ -378,6 +378,7 @@ function Transport() {
           REPEAT
         </button>
       </div>
+      <ResumeHint />
       <RecButton />
       <label className="volume">
         <span className="label">VOL</span>
@@ -392,6 +393,19 @@ function Transport() {
         <span className="mono small volume__val">{Math.round(volume * 100)}</span>
       </label>
     </div>
+  )
+}
+
+/** 続きから（F-2）：起動したときに用意した曲と位置 */
+function ResumeHint() {
+  const cued = usePlayer((s) => s.cued)
+  const t = useLibrary((s) => (cued ? s.tracks[cued.trackId] : undefined))
+  if (!cued || !t) return null
+  const sec = cued.at * player.tempoOf(cued.trackId)
+  return (
+    <span className="mono small resume-hint ellipsis" title="前に止めた所から ▶ PLAY で続きを鳴らす">
+      続きから · {t.title} {formatTime(sec)}
+    </span>
   )
 }
 

@@ -32,6 +32,8 @@ export interface PlayerState {
   failedTrackIds: string[]
   /** 予約済み・進行中のつなぎ */
   mix: MixInfo | null
+  /** 続きから鳴らす用意（F-2）。▶ でここから鳴らす */
+  cued: { trackId: string; at: number } | null
   /** 拍ごとのクリック */
   metronome: boolean
   /** ズレの測定中 */
@@ -563,6 +565,7 @@ export class Player {
     this.silence.count++
     if (this.silence.count < 3 || wall - this.silence.lastReport < 30000) return
     this.silence.lastReport = wall
+    this.silenceEvents++
     this.report(frozen ? '[player] 音の時計が進んでいない（出力デバイスが止まった？）' : '[player] 鳴らしているのに音が出ていない', { dtCtx: +dtCtx.toFixed(3), dtWall: +dtWall.toFixed(3) })
   }
 
@@ -595,6 +598,8 @@ export class Player {
   }
 
   private silence = { lastCheck: 0, lastCtx: 0, count: 0, lastReport: -Infinity }
+  /** 鳴らしているのに音が出ていない・時計が止まったのを見つけた回数（F-7） */
+  silenceEvents = 0
   private monitor: { master: AnalyserNode; bus: AnalyserNode } | null = null
 
   // ---- 購読 ----
@@ -625,6 +630,7 @@ export class Player {
       syncTest: this.syncTestStart !== null,
       failedTrackIds: [...this.failed],
       mix: this.mix ? this.toInfo(this.mix, true) : null,
+      cued: this.cueAt,
     }
   }
 
@@ -857,6 +863,7 @@ export class Player {
   ): Promise<void> {
     this.playlistId = playlistId
     this.solo = solo
+    this.cueAt = null
     this.queue = new PlaybackQueue(trackIds, shuffle)
     this.failed.clear()
     let first: string | null
@@ -871,6 +878,22 @@ export class Player {
     }
     await this.playTrack(first, Math.max(0, startAt))
   }
+
+  /**
+   * 続きから（F-2）：プレイリストと曲と位置を用意するだけで、音は出さない。▶（play）でそこから鳴らす
+   * @param startAt 伸縮して鳴らす曲なら、伸縮した後の秒
+   */
+  cue(playlistId: string, trackIds: string[], shuffle: boolean, trackId: string, startAt: number): boolean {
+    if (this.status !== 'stopped') return false
+    const q = new PlaybackQueue(trackIds, shuffle)
+    if (!q.jumpTo(trackId)) return false
+    this.playlistId = playlistId
+    this.queue = q
+    this.cueAt = { trackId, at: Math.max(0, startAt) }
+    this.emit()
+    return true
+  }
+  private cueAt: { trackId: string; at: number } | null = null
 
   /** 再生中のプレイリストが編集されたとき */
   updatePlaylist(playlistId: string, trackIds: string[], shuffle: boolean): void {
@@ -926,6 +949,7 @@ export class Player {
   }
 
   stop(): void {
+    this.cueAt = null
     this.playToken++
     this.decks.A.unload()
     this.decks.B.unload()
@@ -946,7 +970,9 @@ export class Player {
     if (this.status !== 'stopped') return true
     const id = this.queue?.current ?? this.queue?.advance(this.repeat) ?? null
     if (!id) return false
-    await this.playTrack(id, 0)
+    const at = this.cueAt && this.cueAt.trackId === id ? this.cueAt.at : 0
+    this.cueAt = null
+    await this.playTrack(id, at)
     return true
   }
 
@@ -1207,6 +1233,7 @@ export class Player {
   private async playTrack(trackId: string, offset: number): Promise<void> {
     // 曲を鳴らすなら、ズレの測定はやめる
     this.syncTestStart = null
+    this.cueAt = null
     const token = ++this.playToken
     this.mix = null
     const otherId: DeckId = this.active === 'A' ? 'B' : 'A'

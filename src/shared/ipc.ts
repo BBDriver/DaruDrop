@@ -52,6 +52,9 @@ export const IPC = {
   recordOpenFolder: 'record:openFolder',
   recordDefaultFolder: 'record:defaultFolder',
   recordPickFolder: 'record:pickFolder',
+  systemStats: 'system:stats',
+  resumeSave: 'resume:save',
+  resumeGet: 'resume:get',
 
   mediaList: 'media:list',
   mediaOpenFolder: 'media:openFolder',
@@ -133,6 +136,11 @@ export interface DaruApi {
   }
 
   /** 素材フォルダ（画像・フォント。アプリは読むだけ） */
+  /** アプリ全体（全プロセス）のメモリ（MB）（F-7） */
+  systemStats(): Promise<{ memoryMb: number; processes: number }>
+  /** 続きから（F-2）：鳴らしている所を覚える（resume.json。返事は待たない） */
+  saveResume(json: string): void
+  getResume(): Promise<string | null>
   /** MIX の録音（F-1） */
   record: {
     start(opts: { sampleRate: number; playlistName: string | null }): Promise<RecordStatus>
