@@ -3,6 +3,7 @@ import type { DisplayInfo, OutputState } from './output'
 import type { ShaderInfo, ShaderMeta, ShaderParam } from './shader'
 import type { BufferName, ChannelMap, ExtraPasses } from './passes'
 import type { MediaSnapshot } from './layers'
+import type { RecordMark, RecordStatus } from './recording'
 import type { TransitionChoice, TransitionRecord } from './transition'
 import type {
   ImportProgress,
@@ -40,6 +41,17 @@ export const IPC = {
   shadersVersions: 'shaders:versions',
   shadersReadVersion: 'shaders:readVersion',
   shadersAddBundled: 'shaders:addBundled',
+
+  recordStart: 'record:start',
+  recordAppend: 'record:append',
+  recordMark: 'record:mark',
+  recordStop: 'record:stop',
+  recordStatusGet: 'record:statusGet',
+  /** メイン → 画面：録音の状態が変わった（止まったときなど） */
+  recordStatus: 'record:status',
+  recordOpenFolder: 'record:openFolder',
+  recordDefaultFolder: 'record:defaultFolder',
+  recordPickFolder: 'record:pickFolder',
 
   mediaList: 'media:list',
   mediaOpenFolder: 'media:openFolder',
@@ -121,6 +133,20 @@ export interface DaruApi {
   }
 
   /** 素材フォルダ（画像・フォント。アプリは読むだけ） */
+  /** MIX の録音（F-1） */
+  record: {
+    start(opts: { sampleRate: number; playlistName: string | null }): Promise<RecordStatus>
+    /** PCM（WAV の音の部分）を足す。返事は待たない */
+    append(chunk: Uint8Array): void
+    mark(m: RecordMark): Promise<void>
+    stop(): Promise<RecordStatus>
+    status(): Promise<RecordStatus>
+    onStatus(cb: (s: RecordStatus) => void): () => void
+    openFolder(): Promise<void>
+    defaultFolder(): Promise<string>
+    /** 保存先を選ぶ。キャンセル時は null */
+    pickFolder(): Promise<string | null>
+  }
   media: {
     list(): Promise<MediaSnapshot>
     openFolder(): Promise<void>

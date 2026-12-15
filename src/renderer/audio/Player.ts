@@ -382,6 +382,36 @@ export class Player {
   /** Rubber Band で作り直し始めた曲（鍵） */
   private upgrading = new Set<string>()
 
+  /**
+   * 録音（F-1）：マスター音量の後ろ（スピーカーに出している最後の音）を AudioWorklet に分けて流す。
+   * 出力にはつながないので、音を出す流れには何も足さない。戻り値で止める
+   */
+  async startRecordingTap(workletUrl: string, onChunk: (l: Float32Array, r: Float32Array) => void): Promise<() => Promise<void>> {
+    if (!this.recorderModule) this.recorderModule = this.ctx.audioWorklet.addModule(workletUrl)
+    await this.recorderModule
+    const node = new AudioWorkletNode(this.ctx, 'daru-recorder', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' })
+    let done: (() => void) | null = null
+    node.port.onmessage = (e: MessageEvent) => {
+      const d = e.data as { l?: Float32Array; r?: Float32Array; done?: boolean }
+      if (d.l && d.r) onChunk(d.l, d.r)
+      if (d.done && done) done()
+    }
+    this.master.connect(node)
+    return async () => {
+      await new Promise<void>((res) => {
+        done = res
+        node.port.postMessage('stop')
+        setTimeout(res, 1000)
+      })
+      try { this.master.disconnect(node) } catch { /* 外れていても続ける */ }
+      node.port.onmessage = null
+    }
+  }
+  private recorderModule: Promise<void> | null = null
+  get sampleRate(): number {
+    return this.ctx.sampleRate
+  }
+
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'playback' })
     // デッキ → ミックス → マスター音量 → 出力。解析はマスター音量の手前から取り、

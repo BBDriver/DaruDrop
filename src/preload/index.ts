@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC, type DaruApi, type ShaderLibrarySnapshot } from '@shared/ipc'
 import { OUTPUT_PORT_MESSAGE, type OutputState } from '@shared/output'
 import type { ImportProgress, LibrarySnapshot, Settings, Track } from '@shared/types'
+import type { RecordStatus } from '@shared/recording'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: Electron.IpcRendererEvent, payload: T): void => cb(payload)
@@ -43,6 +44,17 @@ const api: DaruApi = {
     readVersion: (id, stamp) => ipcRenderer.invoke(IPC.shadersReadVersion, id, stamp),
   },
 
+  record: {
+    start: (opts) => ipcRenderer.invoke(IPC.recordStart, opts),
+    append: (chunk) => ipcRenderer.send(IPC.recordAppend, chunk),
+    mark: (m) => ipcRenderer.invoke(IPC.recordMark, m),
+    stop: () => ipcRenderer.invoke(IPC.recordStop),
+    status: () => ipcRenderer.invoke(IPC.recordStatusGet),
+    onStatus: (cb) => subscribe<RecordStatus>(IPC.recordStatus, cb),
+    openFolder: () => ipcRenderer.invoke(IPC.recordOpenFolder),
+    defaultFolder: () => ipcRenderer.invoke(IPC.recordDefaultFolder),
+    pickFolder: () => ipcRenderer.invoke(IPC.recordPickFolder),
+  },
   media: {
     list: () => ipcRenderer.invoke(IPC.mediaList),
     openFolder: () => ipcRenderer.invoke(IPC.mediaOpenFolder),

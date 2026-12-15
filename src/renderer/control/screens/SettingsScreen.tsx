@@ -129,6 +129,7 @@ export function SettingsScreen() {
       <TempoSettings />
 
       <AutoVjSettings />
+      <RecordSettings />
     </div>
   )
 }
@@ -565,8 +566,50 @@ function AutoVjSettings() {
   )
 }
 
+/** RECORD：録音の保存先と形式（F-1） */
+function RecordSettings() {
+  const settings = useLibrary((s) => s.settings)
+  const updateSettings = useLibrary((s) => s.updateSettings)
+  const [def, setDef] = useState('')
+  useEffect(() => {
+    void window.daru.record.defaultFolder().then(setDef)
+  }, [])
+  const folder = settings.recordFolder || def
+  const perHour = (48000 * 2 * (settings.recordBits / 8) * 3600) / 1e9
+  return (
+    <Panel label="RECORD">
+      <div className="form-row form-row--top">
+        <span className="label">FOLDER</span>
+        <div>
+          <div className="mono small ellipsis" title={folder}>{folder || '—'}</div>
+          <div className="small dim">{settings.recordFolder === '' ? '（既定のフォルダ）' : ''} LIVE の REC で、スピーカーに出している音を WAV に書く。曲の一覧（.cue）も同じ名前で残す</div>
+        </div>
+        <span />
+      </div>
+      <div className="form-row">
+        <span className="label">CHANGE</span>
+        <div className="btn-row">
+          <button className="btn" onClick={() => void window.daru.record.pickFolder()}>CHOOSE…</button>
+          <button className="btn" onClick={() => void window.daru.record.openFolder()}>OPEN</button>
+          <button className="btn" disabled={settings.recordFolder === ''} onClick={() => updateSettings({ recordFolder: '' })}>DEFAULT</button>
+        </div>
+        <span />
+      </div>
+      <div className="form-row">
+        <span className="label">FORMAT</span>
+        <div className="btn-row">
+          {([24, 16] as const).map((b) => (
+            <button key={b} className={`btn ${settings.recordBits === b ? 'is-on' : ''}`} onClick={() => updateSettings({ recordBits: b })}>WAV {b}bit</button>
+          ))}
+        </div>
+        <span className="small dim">1 時間 約 {perHour.toFixed(2)} GB。空きが 2 GB を切ったら止める</span>
+      </div>
+    </Panel>
+  )
+}
+
 /** 上の見出しの一覧：押すとその項目へ飛ぶ */
-const SECTIONS = ['AUDIO', 'EQUALIZER', 'LIBRARY', 'OUTPUT', 'SHADERS', 'LAYERS', 'MIX', 'TEMPO STRETCH', 'AUTO VJ']
+const SECTIONS = ['AUDIO', 'EQUALIZER', 'LIBRARY', 'OUTPUT', 'SHADERS', 'LAYERS', 'MIX', 'TEMPO STRETCH', 'AUTO VJ', 'RECORD']
 function SettingsIndex() {
   const go = (label: string): void => {
     const el = document.querySelector(`.settings [data-panel="${label}"]`)

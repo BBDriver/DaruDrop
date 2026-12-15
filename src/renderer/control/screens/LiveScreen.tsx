@@ -19,6 +19,7 @@ import { DECK_COLORS, Waveform } from '../components/Waveform'
 import { useLibrary } from '../state/library'
 import { player, toggleShuffle, usePlayer } from '../state/player'
 import { TransportButtons } from '../components/TransportBar'
+import { RecButton } from '../components/RecButton'
 import { formatMs, formatTime } from '../util/format'
 
 export function LiveScreen({
@@ -377,6 +378,7 @@ function Transport() {
           REPEAT
         </button>
       </div>
+      <RecButton />
       <label className="volume">
         <span className="label">VOL</span>
         <input

@@ -12,3 +12,9 @@ declare module '*?raw' {
   const text: string
   export default text
 }
+
+// ファイルの URL（Vite の ?url。録音の AudioWorklet を読み込む）
+declare module '*?url' {
+  const url: string
+  export default url
+}

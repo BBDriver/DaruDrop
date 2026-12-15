@@ -143,6 +143,10 @@ export interface Settings {
   fxAutoAmount: number
   /** 保存したシーン（シェーダー＋レイヤー＋パラメータ） */
   scenes: Scene[]
+  /** 録音の保存先（F-1）。空文字はミュージック\DaruDrop */
+  recordFolder: string
+  /** 録音の WAV のビット数 */
+  recordBits: 16 | 24
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -183,6 +187,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fxAuto: true,
   fxAutoAmount: 0.7,
   scenes: [],
+  recordFolder: '',
+  recordBits: 24,
 }
 
 export interface LibrarySnapshot {

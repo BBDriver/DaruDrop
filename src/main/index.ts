@@ -11,6 +11,7 @@ import { seedShaderFolder, ShaderLibrary } from './shaders/shaderLibrary'
 import { LibraryStore } from './store/libraryStore'
 import { MediaLibrary } from './media/mediaLibrary'
 import { registerMediaIpc } from './media/mediaIpc'
+import { registerRecorderIpc } from './recording/recorder'
 
 // 音源ファイル配信用のスキーム。fetch で読めるように特権を付ける（app ready より前に登録が必要）
 protocol.registerSchemesAsPrivileged([
@@ -152,6 +153,7 @@ app.whenReady().then(async () => {
   registerMediaIpc({ store, media, openMediaFolder, broadcast })
   registerShaderAndOutputIpc({ store, shaders, output, openShaderFolder, broadcast, bundledFolder: bundledShaderFolder() })
   registerWindowChromeIpc()
+  registerRecorderIpc({ store, broadcast })
 
   // 初回はサンプルシェーダーを既定のフォルダへ入れておく
   await seedShaderFolder(defaultShaderFolder(), bundledShaderFolder())

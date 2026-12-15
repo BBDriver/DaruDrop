@@ -2857,3 +2857,43 @@ input[type='range'] {
 .tl-side .params__row:has(.tl-steps) { grid-template-columns: 96px 56px minmax(0, 1fr); }
 .tl-steps { display: flex; gap: 2px; justify-content: flex-end; }
 .tl-steps .btn { min-width: 0; padding: 0 5px; }
+
+/* LIVE の REC（F-1） */
+.rec {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 320px;
+}
+.rec__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rec__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink-3, #888);
+}
+.rec.is-rec .rec__btn {
+  background: var(--error, #d8261c);
+  border-color: var(--error, #d8261c);
+  color: #fff;
+}
+.rec.is-rec .rec__dot {
+  background: #fff;
+  animation: rec-blink 1s steps(2) infinite;
+}
+@keyframes rec-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.rec__err {
+  color: var(--error, #d8261c);
+}
+.rec__open {
+  max-width: 220px;
+}
