@@ -733,7 +733,7 @@ input[type='range'] {
 }
 .form-row {
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr) auto;
+  grid-template-columns: 150px minmax(min-content, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 8px 0;

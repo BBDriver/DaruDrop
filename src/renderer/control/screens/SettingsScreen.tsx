@@ -162,7 +162,7 @@ function MixSettings() {
         </select>
         <span className="small dim">曲の組ごとに設定していないつなぎで使う</span>
       </div>
-      <div className="form-row">
+      <div className="form-row form-row--stack">
         <span className="label">DEFAULT LENGTH</span>
         <div className="btn-row">
           {LENGTH_BARS.map((n) => (
@@ -346,7 +346,7 @@ function OutputSettings() {
         </div>
         <span className="small dim">F キーでも切り替え</span>
       </div>
-      <div className="form-row">
+      <div className="form-row form-row--stack">
         <span className="label">RENDER SCALE</span>
         <select
           className="input settings__scale"
@@ -361,7 +361,7 @@ function OutputSettings() {
         </select>
         <span className="small dim">重いシェーダーで FPS が落ちるときに下げる（シェーダーの JSON の "renderScale" でも下げられる）</span>
       </div>
-      <div className="form-row">
+      <div className="form-row form-row--stack">
         <span className="label">AUTO SCALE</span>
         <div className="btn-row">
           <button className={`btn ${settings.renderAuto ? 'is-on' : ''}`} onClick={() => updateSettings({ renderAuto: !settings.renderAuto })}>
@@ -609,7 +609,7 @@ function RecordSettings() {
         </div>
         <span />
       </div>
-      <div className="form-row">
+      <div className="form-row form-row--stack">
         <span className="label">FORMAT</span>
         <div className="btn-row">
           {([24, 16] as const).map((b) => (
