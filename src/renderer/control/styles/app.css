@@ -731,13 +731,24 @@ input[type='range'] {
   padding: 16px;
   align-content: start;
 }
+/* 狭い画面では1列に（2列だとパネルが狭すぎて、説明と操作が重なる） */
+@media (max-width: 1199px) {
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .form-row {
   display: grid;
-  grid-template-columns: 150px minmax(min-content, 1fr) auto;
+  grid-template-columns: 150px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 8px 0;
   border-bottom: var(--line-soft);
+}
+/* 真ん中の列の選択の欄は、列の幅より広げない（長い選択肢で隣のパネルまではみ出さないように） */
+.form-row > select.input {
+  min-width: 0;
+  max-width: 100%;
 }
 /* 説明が長い行：説明を操作の下の行に回す（狭いパネルで重ならないように） */
 .form-row--stack {
@@ -1648,7 +1659,9 @@ input[type='range'] {
 /* SETTINGS：イコライザ */
 .eq {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+  min-width: 0;
 }
 .eq__bar {
   display: flex;
@@ -1667,6 +1680,9 @@ input[type='range'] {
   gap: 6px;
 }
 .eq__graph {
+  /* グラフの幅はここの幅から決める。グラフに押し広げられると縮まなくなるので、はみ出しは隠す */
+  min-width: 0;
+  overflow: hidden;
   border: var(--line-soft);
   background: var(--panel);
   user-select: none;
