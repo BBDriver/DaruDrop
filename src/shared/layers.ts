@@ -29,10 +29,28 @@ interface LayerBase {
   tex: number
 }
 
+/** 素材の入れ替え（L-7）：オートVJが切り替えたとき（switch）か、盛り上がり・ドロップのとき（rise）に、alts の次のファイルへ */
+export type SwapOn = 'off' | 'switch' | 'rise'
+
 export interface ImageLayer extends LayerBase {
   kind: 'image'
   /** 素材フォルダからの相対パス */
   file: string
+  /** 入れ替える素材（L-7。同じ種類のファイル） */
+  alts: string[]
+  swapOn: SwapOn
+}
+
+/** 動画（L-3）。音は出さず、繰り返し流す */
+export interface VideoLayer extends LayerBase {
+  kind: 'video'
+  file: string
+  alts: string[]
+  swapOn: SwapOn
+  /** このレイヤーが出たとき（シーンに切り替わったとき）に頭から流す。false は続きから */
+  restart: boolean
+  /** 動画の横の .json に書いてあった BPM・小節（足したときに写す）。どちらも無ければ等速 */
+  meta: { bpm?: number; bars?: number }
 }
 
 export interface TextLayer extends LayerBase {
@@ -51,10 +69,15 @@ export interface TextLayer extends LayerBase {
   alignLeft: boolean
 }
 
-export type Layer = ImageLayer | TextLayer
+export type Layer = ImageLayer | VideoLayer | TextLayer
+/** ファイルを使うレイヤー */
+export type FileLayer = ImageLayer | VideoLayer
 
 /** 文字のレイヤーで選べるフォント（アプリに入っているものと、Windows に入っているもの）。素材フォルダのフォントは別に足す */
 export const TEXT_FONTS = ['Noto Sans JP', 'Space Grotesk', 'IBM Plex Mono', 'Yu Gothic', 'Yu Mincho', 'Meiryo', 'Impact', 'Segoe Script'] as const
+
+/** 同時に流してよい動画の数の目安（これを超えると SCENES に注意を出す） */
+export const VIDEO_WARN_COUNT = 2
 
 /** 重ねる枚数の上限 */
 export const MAX_LAYERS = 8
@@ -63,12 +86,16 @@ export const MAX_LAYER_TEX = 4
 
 /** 素材フォルダで読む拡張子 */
 export const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'] as const
+export const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.m4v'] as const
 export const FONT_EXTENSIONS = ['.ttf', '.otf', '.woff', '.woff2'] as const
 
 export interface MediaFile {
   /** 素材フォルダからの相対パス（区切りは /） */
   path: string
-  kind: 'image' | 'font'
+  kind: 'image' | 'font' | 'video'
+  /** 動画と同じ名前の .json に書いた BPM・小節（L-3） */
+  bpm?: number
+  bars?: number
   size: number
 }
 
@@ -289,7 +316,27 @@ export function onDropBar(prev: DropState, loud: number, barLoud: number): { sta
 
 /** 新しいレイヤーの既定値 */
 export function newImageLayer(id: string, file: string): ImageLayer {
-  return { id, kind: 'image', name: file.split('/').pop() || file, file, visible: true, opacity: 1, scale: 0.5, x: 0, y: 0, rot: 0, blend: 'screen', motion: 'none', tex: -1 }
+  return { id, kind: 'image', name: file.split('/').pop() || file, file, alts: [], swapOn: 'off', visible: true, opacity: 1, scale: 0.5, x: 0, y: 0, rot: 0, blend: 'screen', motion: 'none', tex: -1 }
+}
+
+export function newVideoLayer(id: string, file: string, meta: { bpm?: number; bars?: number } = {}): VideoLayer {
+  return { id, kind: 'video', name: file.split('/').pop() || file, file, alts: [], swapOn: 'off', restart: true, meta: { ...meta }, visible: true, opacity: 1, scale: 1, x: 0, y: 0, rot: 0, blend: 'screen', motion: 'none', tex: -1 }
+}
+
+/** 今使うファイル（L-7）：入れ替えるなら、入れ替えの回数で [file, ...alts] を順に回す */
+export function activeFile(l: FileLayer, swapCount: number): string {
+  if (l.swapOn === 'off' || l.alts.length === 0) return l.file
+  const all = [l.file, ...l.alts]
+  return all[((swapCount % all.length) + all.length) % all.length]
+}
+
+/** 動画の速さ（L-3）：BPM か小節が分かっていれば、今の曲の拍に合わせる。分からなければ 1。0.25〜4 に収める */
+export function videoRate(meta: { bpm?: number; bars?: number } | null | undefined, bpm: number, beatsPerBar: number, durationSec: number): number {
+  if (!meta || !(bpm > 0)) return 1
+  let r = 1
+  if (meta.bpm && meta.bpm > 0) r = bpm / meta.bpm
+  else if (meta.bars && meta.bars > 0 && durationSec > 0) r = durationSec / ((meta.bars * Math.max(1, beatsPerBar) * 60) / bpm)
+  return Math.min(4, Math.max(0.25, r))
 }
 
 export function newTextLayer(id: string): TextLayer {
@@ -328,7 +375,9 @@ export function sanitizeLayers(raw: unknown): Layer[] {
     const base =
       o.kind === 'image' && typeof o.file === 'string'
         ? newImageLayer(o.id, o.file)
-        : o.kind === 'text'
+        : o.kind === 'video' && typeof o.file === 'string'
+          ? newVideoLayer(o.id, o.file)
+          : o.kind === 'text'
           ? newTextLayer(o.id)
           : null
     if (!base) continue
@@ -343,6 +392,17 @@ export function sanitizeLayers(raw: unknown): Layer[] {
     if (['normal', 'add', 'screen', 'multiply'].includes(o.blend as string)) l.blend = o.blend as LayerBlend
     if (['none', 'blink', 'pulse', 'shake', 'glitch'].includes(o.motion as string)) l.motion = o.motion as LayerMotion
     l.tex = Math.round(num(o.tex, -1, -1, MAX_LAYER_TEX - 1))
+    if (l.kind === 'image' || l.kind === 'video') {
+      l.alts = Array.isArray(o.alts) ? o.alts.filter((x): x is string => typeof x === 'string' && !!x).slice(0, 16) : []
+      if (o.swapOn === 'switch' || o.swapOn === 'rise') l.swapOn = o.swapOn
+      if (l.kind === 'video') {
+        l.restart = o.restart !== false
+        const m = (o.meta && typeof o.meta === 'object' ? o.meta : {}) as Record<string, unknown>
+        l.meta = {}
+        if (typeof m.bpm === 'number' && m.bpm >= 30 && m.bpm <= 300) l.meta.bpm = m.bpm
+        if (typeof m.bars === 'number' && m.bars > 0 && m.bars <= 256) l.meta.bars = m.bars
+      }
+    }
     if (l.kind === 'text') {
       if (typeof o.text === 'string') l.text = o.text
       if (typeof o.font === 'string' && o.font) l.font = o.font

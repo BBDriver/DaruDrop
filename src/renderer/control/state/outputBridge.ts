@@ -1,4 +1,5 @@
 import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/output'
+import { onLayerSwap } from './layerSwap'
 import { currentKeyColors } from './keyColor'
 import { useLibrary } from './library'
 import { currentBeatClock, player } from './player'
@@ -101,6 +102,7 @@ export function startOutputBridge(): void {
   })
 
   // 解析値を毎フレーム送る
+  onLayerSwap((reason) => send({ type: 'layerSwap', reason }))
   // 聞こえている曲のキーの色（V-6）は、変わったときだけ送る
   let sentKey: number[] | null = null
   player.analyzer.subscribe((f) => {

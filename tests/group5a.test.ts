@@ -93,3 +93,26 @@ describe('キーと色（V-6）', () => {
     expect(adaptCommonGlsl('uniform vec3 u_keyColor[3];\nvoid main(){}')).toBe('\nvoid main(){}')
   })
 })
+
+import { activeFile, newImageLayer, newVideoLayer, sanitizeLayers, videoRate } from '../src/shared/layers'
+
+describe('動画のレイヤー（L-3）と素材の入れ替え（L-7）', () => {
+  it('BPM か小節が分かっていれば、曲の拍に合わせた速さ', () => {
+    expect(videoRate({ bpm: 120 }, 150, 4, 10)).toBeCloseTo(1.25)
+    // 4 小節で 8 秒の動画を、150 BPM（4 小節 = 6.4 秒）に合わせる
+    expect(videoRate({ bars: 4 }, 150, 4, 8)).toBeCloseTo(1.25)
+    expect(videoRate({}, 150, 4, 8)).toBe(1)
+    expect(videoRate({ bpm: 30 }, 300, 4, 8)).toBe(4)
+  })
+  it('入れ替えの回数で素材を順に回す', () => {
+    const l = { ...newImageLayer('a', 'x.png'), alts: ['y.png', 'z.png'], swapOn: 'switch' as const }
+    expect([0, 1, 2, 3].map((n) => activeFile(l, n))).toEqual(['x.png', 'y.png', 'z.png', 'x.png'])
+    expect(activeFile({ ...l, swapOn: 'off' }, 1)).toBe('x.png')
+  })
+  it('保存したものを読み直す', () => {
+    const v = { ...newVideoLayer('v', 'loop.mp4', { bpm: 128 }), restart: false, alts: ['b.mp4'], swapOn: 'rise' as const }
+    expect(sanitizeLayers([v])).toEqual([v])
+    const [old] = sanitizeLayers([{ id: 'i', kind: 'image', file: 'a.png' }])
+    expect(old).toMatchObject({ alts: [], swapOn: 'off' })
+  })
+})

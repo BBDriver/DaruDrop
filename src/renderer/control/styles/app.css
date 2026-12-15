@@ -2968,3 +2968,20 @@ input[type='range'] {
   background: var(--bg);
   color: var(--a-mid);
 }
+
+/* 素材の入れ替え（L-7） */
+.swap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  padding: 4px 6px;
+}
+.swap-list__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}

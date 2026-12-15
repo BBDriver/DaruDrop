@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { MAX_LAYER_TEX, MAX_LAYERS, TEXT_FONTS, type Layer, type LayerBlend, type LayerMotion, type TextLayer, type TextShow } from '@shared/layers'
+import { MAX_LAYER_TEX, MAX_LAYERS, TEXT_FONTS, VIDEO_WARN_COUNT, type FileLayer, type Layer, type LayerBlend, type LayerMotion, type SwapOn, type TextLayer, type TextShow } from '@shared/layers'
 import { sceneKey, type ParamValue } from '@shared/scene'
 import type { ShaderParam } from '@shared/shader'
 import { askConfirm } from '../components/ConfirmDialog'
@@ -10,6 +10,7 @@ import { refreshMedia, useLayers } from '../state/layers'
 import {
   addImageLayer,
   addTextLayer,
+  addVideoLayer,
   cueDraftLayer,
   deleteDraft,
   duplicateDraft,
@@ -149,7 +150,8 @@ export function OverlayScreen() {
 function MediaList({ target, disabled }: { target: EditTarget; disabled: boolean }) {
   const media = useLayers((s) => s.media)
   const count = useSceneEdit((s) => s[target]?.scene.layers.length ?? 0)
-  const images = media?.files.filter((f) => f.kind === 'image') ?? []
+  const images = media?.files.filter((f) => f.kind === 'image' || f.kind === 'video') ?? []
+  const videos = useSceneEdit((s) => s[target]?.scene.layers.filter((l) => l.kind === 'video').length ?? 0)
   useEffect(() => {
     void refreshMedia()
   }, [])
@@ -169,19 +171,26 @@ function MediaList({ target, disabled }: { target: EditTarget; disabled: boolean
       <div className="layers__media">
         {images.length === 0 ? (
           <p className="small dim">
-            画像がありません。素材フォルダに PNG・JPG・WebP を入れて RELOAD を押してください。
+            素材がありません。素材フォルダに画像（PNG・JPG・WebP）か動画（MP4・WebM）を入れて RELOAD を押してください。
             <br />
             <span className="mono">{media?.folder}</span>
           </p>
         ) : (
           images.map((f) => (
-            <button key={f.path} className="media-row" disabled={disabled || count >= MAX_LAYERS} onClick={() => addImageLayer(target, f.path)} title="レイヤーに足す">
+            <button
+              key={f.path}
+              className="media-row"
+              disabled={disabled || count >= MAX_LAYERS}
+              onClick={() => (f.kind === 'video' ? addVideoLayer(target, f) : addImageLayer(target, f.path))}
+              title={f.kind === 'video' ? `動画をレイヤーに足す${f.bpm ? `（${f.bpm} BPM）` : f.bars ? `（${f.bars} 小節）` : '（等速）'}` : 'レイヤーに足す'}
+            >
               <span className="ellipsis">{f.path}</span>
-              <span className="mono small dim">＋</span>
+              <span className="mono small dim">{f.kind === 'video' ? (f.bpm ? `${f.bpm}BPM ` : f.bars ? `${f.bars}BAR ` : '') + 'MOV ＋' : '＋'}</span>
             </button>
           ))
         )}
       </div>
+      {videos > VIDEO_WARN_COUNT && <p className="small tr-warn">動画が {videos} 本あります。1080p の動画を 3 本以上流すと重くなることがあります。</p>}
     </>
   )
 }
@@ -303,7 +312,7 @@ function LayerList({ target }: { target: EditTarget }) {
           >
             {l.visible ? '●' : '○'}
           </button>
-          <span className="tag layer-row__kind">{l.kind === 'image' ? 'IMAGE' : 'TEXT'}</span>
+          <span className="tag layer-row__kind">{l.kind === 'image' ? 'IMAGE' : l.kind === 'video' ? 'VIDEO' : 'TEXT'}</span>
           <span className="layer-row__name ellipsis" title={l.name}>
             {l.name}
             {l.tex >= 0 && <span className="mono small dim"> · u_tex{l.tex}</span>}
@@ -448,7 +457,7 @@ function LayerDetail({ target, layer: l }: { target: EditTarget; layer: Layer })
   return (
     <div className="detail">
       <div className="layers__head layers__head--flat">
-        <span className="label">{l.kind === 'image' ? 'IMAGE' : 'TEXT'}</span>
+        <span className="label">{l.kind === 'image' ? 'IMAGE' : l.kind === 'video' ? 'VIDEO' : 'TEXT'}</span>
         <span className="btn-row">
           <button className="btn btn--small" onClick={() => selectLayer(target, null)} title={target === 'scene' ? 'シーンの設定に戻る' : '選ぶのをやめる'}>
             ✕
@@ -462,10 +471,8 @@ function LayerDetail({ target, layer: l }: { target: EditTarget; layer: Layer })
         <span className="small">名前</span>
         <input className="input" value={l.name} onChange={(e) => set({ name: e.target.value })} />
       </label>
-      {l.kind === 'image' ? (
-        <div className="mono small dim ellipsis" title={l.file}>
-          {l.file}
-        </div>
+      {l.kind !== 'text' ? (
+        <FileFields target={target} l={l} />
       ) : (
         <TextFields target={target} l={l} fonts={fonts.map((f) => f.path)} />
       )}
@@ -514,10 +521,61 @@ function LayerDetail({ target, layer: l }: { target: EditTarget; layer: Layer })
           </select>
         </label>
         <p className="small dim">
-          シェーダーで <span className="mono">texture(u_tex{l.tex >= 0 ? l.tex : 0}, uv)</span> と書くと、この{l.kind === 'image' ? '画像' : '文字'}を読めます（uv は左下が 0）。シェーダーに渡すだけで重ねないときは、一覧の ● で隠してください。
+          シェーダーで <span className="mono">texture(u_tex{l.tex >= 0 ? l.tex : 0}, uv)</span> と書くと、この{l.kind === 'image' ? '画像' : l.kind === 'video' ? '動画' : '文字'}を読めます（uv は左下が 0）。シェーダーに渡すだけで重ねないときは、一覧の ● で隠してください。
         </p>
       </section>
     </div>
+  )
+}
+
+/** 画像・動画の素材（L-3・L-7） */
+function FileFields({ target, l }: { target: EditTarget; l: FileLayer }) {
+  const media = useLayers((s) => s.media)
+  const set = (patch: Partial<FileLayer>): void => updateLayer(target, l.id, patch)
+  const same = media?.files.filter((f) => f.kind === l.kind && f.path !== l.file) ?? []
+  return (
+    <section className="detail__block">
+      <span className="label">素材</span>
+      <div className="mono small dim ellipsis" title={l.file}>
+        {l.file}
+      </div>
+      {l.kind === 'video' && (
+        <div className="params">
+          <label className="params__row">
+            <span className="small">出たとき</span>
+            <select className="input" value={l.restart ? 'restart' : 'continue'} onChange={(e) => set({ restart: e.target.value === 'restart' } as Partial<FileLayer>)}>
+              <option value="restart">頭から流す</option>
+              <option value="continue">続きから流す</option>
+            </select>
+          </label>
+          <p className="small dim">
+            {l.meta.bpm ? `${l.meta.bpm} BPM の動画として、曲の BPM に合わせた速さで流します。` : l.meta.bars ? `${l.meta.bars} 小節で一周する動画として、曲の拍に合わせた速さで流します。` : '等速で流します。動画と同じ名前の .json に { "bpm": 128 } か { "bars": 4 } と書くと、曲の拍に合わせます（足し直すと読みます）。'}
+          </p>
+        </div>
+      )}
+      <div className="params">
+        <label className="params__row">
+          <span className="small">入れ替え</span>
+          <select className="input" value={l.swapOn} onChange={(e) => set({ swapOn: e.target.value as SwapOn })}>
+            <option value="off">しない</option>
+            <option value="switch">オートVJの切り替えごと</option>
+            <option value="rise">盛り上がり・ドロップのとき</option>
+          </select>
+        </label>
+      </div>
+      {l.swapOn !== 'off' && (
+        <div className="swap-list">
+          <span className="small dim">順に入れ替える素材（{l.alts.length} 件）</span>
+          {same.length === 0 && <p className="small dim">同じ種類の素材が、素材フォルダにほかにありません。</p>}
+          {same.map((f) => (
+            <label key={f.path} className="swap-list__row small">
+              <input type="checkbox" checked={l.alts.includes(f.path)} onChange={(e) => set({ alts: e.target.checked ? [...l.alts, f.path].slice(0, 16) : l.alts.filter((x) => x !== f.path) })} />
+              <span className="ellipsis">{f.path}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 

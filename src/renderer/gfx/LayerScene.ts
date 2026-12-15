@@ -2,6 +2,10 @@
 // GL は使わない（描くのは LayerStage）。出力画面と操作画面のプレビューが同じものを使う
 import { assetUrl } from '@shared/ipc'
 import {
+  activeFile,
+  videoRate,
+  type FileLayer,
+  type VideoLayer,
   fillTextVars,
   fxActive,
   FX_OFF,
@@ -48,6 +52,12 @@ interface ImageEntry {
   version: number
 }
 
+interface VideoEntry {
+  el: HTMLVideoElement
+  failed: boolean
+  version: number
+}
+
 interface TextEntry {
   canvas: HTMLCanvasElement
   key: string
@@ -73,6 +83,9 @@ export class LayerScene {
   private cues: Record<string, number> = {}
   private fx: FxState = NO_FX
   private images = new Map<string, ImageEntry>()
+  private videos = new Map<string, VideoEntry>()
+  /** 素材の入れ替えの回数（L-7。レイヤーID → 回数） */
+  private swaps = new Map<string, number>()
   private texts = new Map<string, TextEntry>()
   private fonts = new Map<string, 'loading' | 'ready' | 'failed'>()
   /** フォントが読み終わったら増える（文字を描き直す） */
@@ -81,21 +94,63 @@ export class LayerScene {
   private fontRequests = new Set<string>()
 
   setLayers(layers: Layer[]): void {
+    const before = new Set(this.layers.map((l) => l.id))
     this.layers = layers
-    // 使わなくなった素材を捨てる（長時間動かしてもメモリが増えないように）
-    const files = new Set(layers.flatMap((l) => (l.kind === 'image' ? [l.file] : [])))
+    const ids = new Set(layers.map((l) => l.id))
+    for (const id of this.swaps.keys()) if (!ids.has(id)) this.swaps.delete(id)
+    this.syncFiles()
+    for (const id of this.texts.keys()) if (!ids.has(id)) this.texts.delete(id)
+    for (const l of layers) {
+      if (l.kind === 'text') {
+        if (l.font.startsWith('media:')) this.loadFont(l.font)
+        continue
+      }
+      // 新しく出た動画は、頭から流す設定なら頭へ（L-3）
+      if (l.kind === 'video' && l.restart && !before.has(l.id)) {
+        const v = this.videos.get(this.fileOf(l))
+        if (v) v.el.currentTime = 0
+      }
+    }
+  }
+
+  /** 今使っているファイルだけ読んでおき、使わなくなったものは捨てる（長時間動かしてもメモリが増えないように） */
+  private syncFiles(): void {
+    const imgs = new Set<string>()
+    const vids = new Set<string>()
+    for (const l of this.layers) {
+      if (l.kind === 'image') imgs.add(this.fileOf(l))
+      else if (l.kind === 'video') vids.add(this.fileOf(l))
+    }
     for (const [f, e] of this.images) {
-      if (!files.has(f)) {
+      if (!imgs.has(f)) {
         e.bitmap?.close()
         this.images.delete(f)
       }
     }
-    const ids = new Set(layers.map((l) => l.id))
-    for (const id of this.texts.keys()) if (!ids.has(id)) this.texts.delete(id)
-    for (const l of layers) {
-      if (l.kind === 'image') this.loadImage(l.file)
-      else if (l.font.startsWith('media:')) this.loadFont(l.font)
+    for (const [f, e] of this.videos) {
+      if (!vids.has(f)) {
+        disposeVideo(e.el)
+        this.videos.delete(f)
+      }
     }
+    for (const f of imgs) this.loadImage(f)
+    for (const f of vids) this.loadVideo(f)
+  }
+
+  private fileOf(l: FileLayer): string {
+    return activeFile(l, this.swaps.get(l.id) ?? 0)
+  }
+
+  /** 素材を入れ替える（L-7）。switch はオートVJの切り替えのたび、rise は盛り上がり・ドロップのときだけ */
+  swap(reason: 'switch' | 'rise'): void {
+    let changed = false
+    for (const l of this.layers) {
+      if (l.kind === 'text' || l.swapOn === 'off' || l.alts.length === 0) continue
+      if (l.swapOn === 'rise' && reason !== 'rise') continue
+      this.swaps.set(l.id, (this.swaps.get(l.id) ?? 0) + 1)
+      changed = true
+    }
+    if (changed) this.syncFiles()
   }
 
   setNowPlaying(np: NowPlaying): void {
@@ -114,6 +169,8 @@ export class LayerScene {
   reload(): void {
     for (const e of this.images.values()) e.bitmap?.close()
     this.images.clear()
+    for (const e of this.videos.values()) disposeVideo(e.el)
+    this.videos.clear()
     this.fonts.clear()
     this.setLayers(this.layers)
   }
@@ -131,7 +188,7 @@ export class LayerScene {
       const l = this.layers[i]
       const visible = l.visible && this.mode === 'all'
       if (!visible && l.tex < 0) continue
-      const src = l.kind === 'image' ? this.imageSource(l.file) : this.textSource(l)
+      const src = l.kind === 'image' ? this.imageSource(this.fileOf(l)) : l.kind === 'video' ? this.videoSource(l, beat) : this.textSource(l)
       if (!src) continue
       const frame = layerFrame(l, lb, timeSec, nowMs, this.np, this.cues[l.id] ?? null)
       const draw = visible && frame.opacity > 0.002
@@ -146,6 +203,35 @@ export class LayerScene {
     const e = this.images.get(file)
     if (!e?.bitmap) return null
     return { source: e.bitmap, version: e.version, width: e.bitmap.width, height: e.bitmap.height }
+  }
+
+  /** 動画（L-3）：毎フレーム、今の絵を上げ直す。BPM か小節が分かっていれば、今の曲の拍に合わせた速さで流す */
+  private videoSource(l: VideoLayer, beat: BeatValues): Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> | null {
+    const e = this.videos.get(this.fileOf(l))
+    if (!e || e.failed || e.el.readyState < 2 || e.el.videoWidth === 0) return null
+    const rate = videoRate(l.meta, beat.bpm, beat.beatsPerBar, e.el.duration)
+    if (Math.abs(e.el.playbackRate - rate) > 0.005) e.el.playbackRate = rate
+    if (e.el.paused) void e.el.play().catch(() => {})
+    e.version = versionSeq++
+    return { source: e.el, version: e.version, width: e.el.videoWidth, height: e.el.videoHeight }
+  }
+
+  private loadVideo(file: string): void {
+    if (this.videos.has(file)) return
+    const el = document.createElement('video')
+    el.muted = true
+    el.loop = true
+    el.playsInline = true
+    el.preload = 'auto'
+    el.crossOrigin = 'anonymous'
+    const entry: VideoEntry = { el, failed: false, version: versionSeq++ }
+    el.addEventListener('error', () => {
+      entry.failed = true
+      console.warn(`[layers] 動画を読めません：${file}`)
+    })
+    el.src = assetUrl(file)
+    void el.play().catch(() => {})
+    this.videos.set(file, entry)
   }
 
   private loadImage(file: string): void {
@@ -212,6 +298,13 @@ export class LayerScene {
     if (!text.trim()) return null
     return { source: e.canvas, version: e.version, width: e.canvas.width, height: e.canvas.height }
   }
+}
+
+/** 動画を止めて、読み込んだものを手放す */
+function disposeVideo(el: HTMLVideoElement): void {
+  el.pause()
+  el.removeAttribute('src')
+  el.load()
 }
 
 /** 文字を canvas に描く。帯ありなら黒い帯と、左に色の線 */

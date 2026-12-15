@@ -91,6 +91,9 @@ function onMessage(msg: ToOutput): void {
     case 'keyColor':
       renderer.setKeyColors(msg.colors)
       break
+    case 'layerSwap':
+      scene.swap(msg.reason)
+      break
     case 'mediaReload':
       scene.reload()
       break

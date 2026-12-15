@@ -1,7 +1,7 @@
 // SCENES・OVERLAY 画面の下書き。編集はここだけで行い、SAVE するまで出力（settings.json）には触れない
 import { create } from 'zustand'
 import { wallMs } from '@shared/beatClock'
-import { MAX_LAYERS, newImageLayer, newTextLayer, type Layer } from '@shared/layers'
+import { MAX_LAYERS, newImageLayer, newTextLayer, newVideoLayer, type Layer, type MediaFile } from '@shared/layers'
 import { isSceneKey, sceneIdOf, sceneKey, type Scene } from '@shared/scene'
 import { useLibrary } from './library'
 import { MANUAL_FADE_SEC, useShaders } from './shaders'
@@ -89,6 +89,18 @@ export function addImageLayer(target: EditTarget, file: string): void {
   if (ls.length >= MAX_LAYERS) return
   const l = newImageLayer(newLayerId(), file)
   setLayers(target, [l, ...ls])
+  select(target, l.id)
+}
+
+/** 動画（L-3）。横の .json の BPM・小節を写す。シーンでは画面いっぱい、既定の重ねでは小さめ */
+export function addVideoLayer(target: EditTarget, f: MediaFile): void {
+  const ls = layersOf(target)
+  if (ls.length >= MAX_LAYERS) return
+  const meta: { bpm?: number; bars?: number } = {}
+  if (f.bpm) meta.bpm = f.bpm
+  if (f.bars) meta.bars = f.bars
+  const l = newVideoLayer(newLayerId(), f.path, meta)
+  setLayers(target, [target === 'scene' ? l : { ...l, scale: 0.35, x: 0.7, y: 0.65 }, ...ls])
   select(target, l.id)
 }
 

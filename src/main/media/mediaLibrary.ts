@@ -1,6 +1,6 @@
-import { mkdir, readdir, stat } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { FONT_EXTENSIONS, IMAGE_EXTENSIONS, type MediaFile, type MediaSnapshot } from '@shared/layers'
+import { FONT_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, type MediaFile, type MediaSnapshot } from '@shared/layers'
 
 /** 一覧に出す素材の上限（大きなフォルダを選んだときに固まらないように） */
 const MAX_FILES = 2000
@@ -47,7 +47,9 @@ export class MediaLibrary {
           ? 'image'
           : (FONT_EXTENSIONS as readonly string[]).includes(ext)
             ? 'font'
-            : null
+            : (VIDEO_EXTENSIONS as readonly string[]).includes(ext)
+              ? 'video'
+              : null
         if (!kind) continue
         let size = 0
         try {
@@ -55,7 +57,10 @@ export class MediaLibrary {
         } catch {
           continue
         }
-        files.push({ path: relative(this.folder, full).split(sep).join('/'), kind, size })
+        const f: MediaFile = { path: relative(this.folder, full).split(sep).join('/'), kind, size }
+        // 動画と同じ名前の .json に BPM・小節が書いてあれば読む（L-3）
+        if (kind === 'video') Object.assign(f, await readVideoMeta(full.slice(0, -ext.length) + '.json'))
+        files.push(f)
         if (files.length >= MAX_FILES) return
       }
     }
@@ -73,7 +78,20 @@ export class MediaLibrary {
     const r = relative(this.folder, full)
     if (!r || r.startsWith('..') || isAbsolute(r)) return null
     const ext = extname(full).toLowerCase()
-    if (![...IMAGE_EXTENSIONS, ...FONT_EXTENSIONS].includes(ext as never)) return null
+    if (![...IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...VIDEO_EXTENSIONS].includes(ext as never)) return null
     return full
+  }
+}
+
+/** 動画の横の .json（{ "bpm": 128 } か { "bars": 4 }）。無い・読めないときは何も足さない */
+async function readVideoMeta(path: string): Promise<{ bpm?: number; bars?: number }> {
+  try {
+    const v = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
+    const out: { bpm?: number; bars?: number } = {}
+    if (typeof v.bpm === 'number' && v.bpm >= 30 && v.bpm <= 300) out.bpm = v.bpm
+    if (typeof v.bars === 'number' && v.bars > 0 && v.bars <= 256) out.bars = v.bars
+    return out
+  } catch {
+    return {}
   }
 }

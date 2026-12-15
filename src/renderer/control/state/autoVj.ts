@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { emitLayerSwap } from './layerSwap'
 import { fxCut } from './layers'
 import { create } from 'zustand'
 import {
@@ -245,6 +246,8 @@ function decide(): void {
     vj = { ...vj, recent: [id, ...vj.recent.filter((x) => x !== id)].slice(0, 8) }
     at(ms, () => {
       selfSwitchId = id
+      // 素材の入れ替え（L-7）：今出ている重ねの素材を、切り替えと同時に次へ（新しく出るシーンは頭の素材から）
+      emitLayerSwap(reason === 'rise' ? 'rise' : 'switch')
       useShaders.setState({ look: { hue: 0, speed: 1 } })
       useShaders.getState().select(id, true, fadeSec, tr.style)
       // つなぎのカット：オートの仕上げならグリッチをかける（V-5）

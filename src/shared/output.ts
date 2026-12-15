@@ -50,6 +50,8 @@ export type ToOutput =
   | { type: 'keyColor'; colors: number[] }
   /** 素材を読み直す（素材フォルダが変わった） */
   | { type: 'mediaReload' }
+  /** 素材の入れ替え（L-7） */
+  | { type: 'layerSwap'; reason: 'switch' | 'rise' }
 
 /** 出力画面 → 操作画面 */
 export type FromOutput =

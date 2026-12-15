@@ -1,4 +1,6 @@
 import { join } from 'node:path'
+import { createReadStream, statSync } from 'node:fs'
+import { Readable } from 'node:stream'
 import { dedupeTracksByPath } from './library/dedupe'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, net, protocol, session, shell } from 'electron'
@@ -55,6 +57,12 @@ async function openShaderFolder(): Promise<void> {
   await shaders.open(s.shaderFolder || defaultShaderFolder(), s.hotReload)
 }
 
+/** 動画の Content-Type（Range で返すとき） */
+function videoType(p: string): string {
+  const e = p.toLowerCase()
+  return e.endsWith('.webm') ? 'video/webm' : e.endsWith('.mp4') || e.endsWith('.m4v') ? 'video/mp4' : 'application/octet-stream'
+}
+
 function registerMediaProtocol(): void {
   // daru-media://track/<曲ID> → 取り込み済みの曲のファイルだけを返す
   protocol.handle(MEDIA_SCHEME, async (req) => {
@@ -70,6 +78,29 @@ function registerMediaProtocol(): void {
     // 画面は file:// や開発サーバーから読むので、別オリジン扱いになる。読み取りを許可するヘッダーを付ける
     const cors = { 'Access-Control-Allow-Origin': '*' }
     if (!filePath) return new Response('not found', { status: 404, headers: cors })
+    // 動画は Range（一部だけ読む）で頼まれる。素材は自分で 206 を返す（file:// の fetch は Range を見ない）
+    const range = url.hostname === 'asset' ? req.headers.get('range') : null
+    if (range) {
+      try {
+        const size = statSync(filePath).size
+        const m = /bytes=(\d*)-(\d*)/.exec(range)
+        let start = m && m[1] ? Number(m[1]) : 0
+        let end = m && m[2] ? Number(m[2]) : size - 1
+        if (m && !m[1] && m[2]) {
+          start = Math.max(0, size - Number(m[2]))
+          end = size - 1
+        }
+        end = Math.min(end, size - 1)
+        if (start > end || start >= size) return new Response(null, { status: 416, headers: { ...cors, 'Content-Range': `bytes */${size}` } })
+        const body = Readable.toWeb(createReadStream(filePath, { start, end })) as unknown as ReadableStream
+        return new Response(body, {
+          status: 206,
+          headers: { ...cors, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), 'Content-Type': videoType(filePath) },
+        })
+      } catch (e) {
+        return new Response(`cannot read: ${(e as Error).message}`, { status: 404, headers: cors })
+      }
+    }
     try {
       const res = await net.fetch(pathToFileURL(filePath).toString())
       const headers = new Headers(res.headers)

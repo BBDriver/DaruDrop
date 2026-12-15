@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { onLayerSwap } from '../state/layerSwap'
 import { currentKeyColors } from '../state/keyColor'
 import { makeUniforms, ShaderRenderer, type CompileResult, type ParamMods, type ParamValues } from '../../gfx/ShaderRenderer'
 import { beatAt, wallMs } from '@shared/beatClock'
@@ -89,6 +90,10 @@ export function ShaderPreview({
     // レイヤーと仕上げ（出力と同じ値）
     const scene = new LayerScene(overlay)
     renderer.scene = scene
+    // 出力のプレビューは、素材の入れ替えも出力と同じに（L-7）
+    const unsubSwap = onLayerSwap((r) => {
+      if (want.current.liveFx) scene.swap(r)
+    })
     const syncScene = (): void => {
       const ly = useLayers.getState()
       const w = want.current
@@ -179,6 +184,7 @@ export function ShaderPreview({
       unsub()
       unsubLib()
       unsubLayers()
+      unsubSwap()
       area.removeEventListener('pointermove', onMove)
       renderer.dispose()
       canvas.remove()
