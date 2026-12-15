@@ -1,4 +1,5 @@
 import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/output'
+import { currentMv } from './mv'
 import { onLayerSwap } from './layerSwap'
 import { currentKeyColors } from './keyColor'
 import { useLibrary } from './library'
@@ -119,8 +120,13 @@ export function startOutputBridge(): void {
   onLayerSwap((reason) => send({ type: 'layerSwap', reason }))
   // 聞こえている曲のキーの色（V-6）は、変わったときだけ送る
   let sentKey: number[] | null = null
+  let sentMv = false
   player.analyzer.subscribe((f) => {
     send({ type: 'frame', ...f, clock: currentBeatClock() })
+    // MV：鳴っている曲に MV があるとき、無くなったときに1回
+    const mv = currentMv()
+    if (mv.decks.length || sentMv) send({ type: 'mv', state: mv })
+    sentMv = mv.decks.length > 0
     const kc = currentKeyColors()
     if (kc !== sentKey) {
       sentKey = kc

@@ -688,6 +688,26 @@ export class Player {
     }
   }
 
+  /**
+   * MV（曲の再生位置に合わせて流す動画）のための、両デッキの今の様子：聞こえている位置（元の曲の秒）・
+   * 元の曲に対する速さ・鳴っているか・聞こえている大きさ（つなぎの音量の線）
+   */
+  mvSnapshot(): { deck: DeckId; trackId: string | null; pos: number; rate: number; running: boolean; weight: number }[] {
+    const now = this.ctx.currentTime
+    return (['A', 'B'] as DeckId[]).map((id) => {
+      const d = this.decks[id]
+      const running = d.isRunning
+      return {
+        deck: id,
+        trackId: d.trackId,
+        pos: this.getSourcePosition(id),
+        rate: this.deckTempo[id] * d.tempoAt(now),
+        running,
+        weight: d.trackId ? (running ? Math.min(1, Math.max(0, d.volume.gain.value)) : id === this.active ? 1 : 0) : 0,
+      }
+    })
+  }
+
   /** デッキの「聞こえている」位置を、元の曲の中の秒にしたもの（速さを変えて鳴らしている曲でも、曲データの拍グリッドと合う） */
   getSourcePosition(id: DeckId): number {
     return this.getHeardPosition(id) * this.deckTempo[id]

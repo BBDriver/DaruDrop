@@ -48,6 +48,9 @@ function send(msg: FromOutput): void {
 
 function onMessage(msg: ToOutput): void {
   switch (msg.type) {
+    case 'mv':
+      scene.setMv(msg.state)
+      break
     case 'frame':
       analysis = msg
       clock = msg.clock

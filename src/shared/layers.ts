@@ -69,7 +69,12 @@ export interface TextLayer extends LayerBase {
   alignLeft: boolean
 }
 
-export type Layer = ImageLayer | VideoLayer | TextLayer
+/** 鳴っている曲の MV（曲の再生位置に合わせて流す。MV の無い曲では何も出さない） */
+export interface MvLayer extends LayerBase {
+  kind: 'mv'
+}
+
+export type Layer = ImageLayer | VideoLayer | TextLayer | MvLayer
 /** ファイルを使うレイヤー */
 export type FileLayer = ImageLayer | VideoLayer
 
@@ -319,6 +324,11 @@ export function newImageLayer(id: string, file: string): ImageLayer {
   return { id, kind: 'image', name: file.split('/').pop() || file, file, alts: [], swapOn: 'off', visible: true, opacity: 1, scale: 0.5, x: 0, y: 0, rot: 0, blend: 'screen', motion: 'none', tex: -1 }
 }
 
+/** 鳴っている曲の MV のレイヤー。画面いっぱい（中央・倍率 1）・普通の重ね方から始める */
+export function newMvLayer(id: string): MvLayer {
+  return { id, kind: 'mv', name: 'MV（鳴っている曲）', visible: true, opacity: 1, scale: 1, x: 0, y: 0, rot: 0, blend: 'normal', motion: 'none', tex: -1 }
+}
+
 export function newVideoLayer(id: string, file: string, meta: { bpm?: number; bars?: number } = {}): VideoLayer {
   return { id, kind: 'video', name: file.split('/').pop() || file, file, alts: [], swapOn: 'off', restart: true, meta: { ...meta }, visible: true, opacity: 1, scale: 1, x: 0, y: 0, rot: 0, blend: 'screen', motion: 'none', tex: -1 }
 }
@@ -379,6 +389,8 @@ export function sanitizeLayers(raw: unknown): Layer[] {
           ? newVideoLayer(o.id, o.file)
           : o.kind === 'text'
           ? newTextLayer(o.id)
+          : o.kind === 'mv'
+          ? newMvLayer(o.id)
           : null
     if (!base) continue
     const l = { ...base } as Layer & Record<string, unknown>

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { currentMv } from '../state/mv'
 import { outputTimeNow } from '../state/outputBridge'
 import type { ComponentProps } from 'react'
 import { PreviewBoundary } from './PreviewBoundary'
@@ -203,6 +204,7 @@ function ShaderPreviewInner({
       hue -= Math.floor(hue)
       const beat = beatAt(currentBeatClock(), wallMs(), lead)
       renderer.setKeyColors(currentKeyColors())
+      scene.setMv(currentMv())
       renderer.render(makeUniforms(time, player.analyzer.latest, beat, hue), beat, wallMs() + lead * 1000)
       raf = requestAnimationFrame(frame)
     }

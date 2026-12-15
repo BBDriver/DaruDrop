@@ -1,4 +1,6 @@
 import { openTimeline } from '../state/timelineEdit'
+import { refreshMedia, useLayers } from '../state/layers'
+import type { TrackMv } from '@shared/mv'
 import { VisualRuleEditor } from '../components/VisualRuleEditor'
 import { setTrackVisual } from '../state/visual'
 // TRACKS：曲ごとの拍グリッド・BPM・キーの確認と手直し（F-05〜F-07, F-23）
@@ -334,8 +336,82 @@ function TrackEditor({ track }: { track: Track }) {
             fallbackNote="指定なし：鳴らしているプレイリストの既定（LIBRARY の VISUAL）、それも無ければ全部のシェーダーから選ぶ"
           />
         </Panel>
+
+        <MvPanel track={track} />
       </div>
     </section>
+  )
+}
+
+/**
+ * この曲の MV（素材フォルダの動画）と頭出し。シーン・既定の重ねに「MV」のレイヤーを置くと、
+ * 曲の再生位置に合わせて流れる
+ */
+function MvPanel({ track }: { track: Track }) {
+  const media = useLayers((s) => s.media)
+  useEffect(() => {
+    void refreshMedia()
+  }, [])
+  const videos = media?.files.filter((f) => f.kind === 'video') ?? []
+  const mv = track.mv ?? null
+  const [text, setText] = useState(String(mv?.offsetMs ?? 0))
+  useEffect(() => setText(String(mv?.offsetMs ?? 0)), [mv?.offsetMs])
+  const save = (next: TrackMv | null): void => void window.daru.updateTrack(track.id, { mv: next })
+  const nudge = (d: number): void => {
+    if (mv) save({ ...mv, offsetMs: mv.offsetMs + d })
+  }
+  return (
+    <Panel label="MV" right={<span className="small dim">曲の再生位置に合わせて流す動画</span>}>
+      <div className="form-row form-row--stack">
+        <span className="label">VIDEO</span>
+        <select className="mixselect" value={mv?.file ?? ''} onChange={(e) => save(e.target.value ? { file: e.target.value, offsetMs: mv?.offsetMs ?? 0 } : null)}>
+          <option value="">なし</option>
+          {mv && !videos.some((f) => f.path === mv.file) && <option value={mv.file}>{mv.file}（見つからない）</option>}
+          {videos.map((f) => (
+            <option key={f.path} value={f.path}>
+              {f.path}
+            </option>
+          ))}
+        </select>
+        <span className="small dim">素材フォルダの動画（MP4・WebM）から選ぶ。音は出さない</span>
+      </div>
+      <div className="form-row form-row--stack">
+        <span className="label">OFFSET</span>
+        <div className="btn-row">
+          {[-100, -10, -1].map((d) => (
+            <button key={d} className="btn btn--small" disabled={!mv} onClick={() => nudge(d)}>
+              {d}
+            </button>
+          ))}
+          <input
+            className="input mv-offset"
+            value={text}
+            disabled={!mv}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => {
+              const v = Math.round(Number(text))
+              if (mv && Number.isFinite(v)) save({ ...mv, offsetMs: v })
+              else setText(String(mv?.offsetMs ?? 0))
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                e.preventDefault()
+                nudge((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 100 : 10))
+              }
+            }}
+          />
+          <span className="mono small">ms</span>
+          {[1, 10, 100].map((d) => (
+            <button key={d} className="btn btn--small" disabled={!mv} onClick={() => nudge(d)}>
+              +{d}
+            </button>
+          ))}
+        </div>
+        <span className="small dim">曲の 0 秒のときの MV の位置。MV の頭に曲より長い前置きがあれば＋、曲が先に始まるなら−（↑↓ で 10ms、Shift で 100ms）</span>
+      </div>
+      <p className="small dim">VISUAL › SCENES（または OVERLAY）に「＋ MV」のレイヤーを置くと、この曲を鳴らしている間、曲の位置に合わせて流れます。つなぎの間は2曲の MV が音と同じく入れ替わります。</p>
+    </Panel>
   )
 }
 

@@ -1,4 +1,5 @@
 import type { AnalysisFrame } from './analysis'
+import type { MvState } from './mv'
 import type { BeatClock } from './beatClock'
 import type { FxState, Layer, NowPlaying } from './layers'
 import type { ShaderCode } from './passes'
@@ -36,6 +37,8 @@ export type ToOutput =
   /** 見た目の調整（オートVJ）。hue：色相のずれ（u_hue）、speed：時間の進む速さ（u_time） */
   | { type: 'look'; hue: number; speed: number }
   | ({ type: 'frame'; clock: BeatClock | null } & AnalysisFrame)
+  /** 鳴っている曲の MV と聞こえている位置（毎フレーム） */
+  | { type: 'mv'; state: MvState }
   /** avOffsetMs：音と映像のズレ補正（＋で映像を遅らせる） */
   | { type: 'config'; renderScale: number; avOffsetMs: number; renderAuto: boolean; renderAutoMin: number }
   /** LIVE CODE で重ねるコード。null で消す */

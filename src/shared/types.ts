@@ -1,4 +1,5 @@
 import type { VisualRule } from './visualRule'
+import type { TrackMv } from './mv'
 import type { ShaderUsage } from './shaderInfo'
 import type { VjSet } from './vjSet'
 import type { Layer } from './layers'
@@ -48,6 +49,8 @@ export interface Track {
   visual?: VisualRule | null
   /** タイムライン：小節ごとに出すシェーダー・シーン（無い所はオートVJ） */
   timeline?: TimelineSegment[]
+  /** この曲の MV（素材フォルダの動画）。曲の再生位置に合わせて流す */
+  mv?: TrackMv | null
   beatGrid: BeatGridSection[]
   /** 取り込み時の解析が終わった日時（失敗も含む）。null は未解析。終わった曲は再解析しない */
   analyzedAt: string | null
@@ -240,6 +243,7 @@ export type TrackPatch = Partial<
     | 'title'
     | 'artist'
     | 'durationMs'
+    | 'mv'
     | 'bpm'
     | 'bpmSource'
     | 'detectedBpm'

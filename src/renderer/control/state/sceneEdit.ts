@@ -1,7 +1,7 @@
 // SCENES・OVERLAY 画面の下書き。編集はここだけで行い、SAVE するまで出力（settings.json）には触れない
 import { create } from 'zustand'
 import { wallMs } from '@shared/beatClock'
-import { MAX_LAYERS, newImageLayer, newTextLayer, newVideoLayer, type Layer, type MediaFile } from '@shared/layers'
+import { MAX_LAYERS, newImageLayer, newTextLayer, newMvLayer, newVideoLayer, type Layer, type MediaFile } from '@shared/layers'
 import { isSceneKey, sceneIdOf, sceneKey, type Scene } from '@shared/scene'
 import { useLibrary } from './library'
 import { MANUAL_FADE_SEC, useShaders } from './shaders'
@@ -112,6 +112,15 @@ export function addTextLayer(target: EditTarget): void {
   const sl: Layer = target === 'scene' ? { ...l, text: 'SEVENTH HAVEN', name: '文字', show: 'always', alignLeft: false, bg: false, x: 0, y: 0, scale: 0.18 } : l
   setLayers(target, [sl, ...ls])
   select(target, sl.id)
+}
+
+/** 鳴っている曲の MV のレイヤー。いちばん奥に置く（上に文字・画像を重ねやすいように） */
+export function addMvLayer(target: EditTarget): void {
+  const ls = layersOf(target)
+  if (ls.length >= MAX_LAYERS || ls.some((l) => l.kind === 'mv')) return
+  const l = newMvLayer(newLayerId())
+  setLayers(target, [...ls, l])
+  select(target, l.id)
 }
 
 export function updateLayer(target: EditTarget, id: string, patch: Partial<Layer>): void {

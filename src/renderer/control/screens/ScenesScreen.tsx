@@ -10,6 +10,7 @@ import { refreshMedia, useLayers } from '../state/layers'
 import {
   addImageLayer,
   addTextLayer,
+  addMvLayer,
   addVideoLayer,
   cueDraftLayer,
   deleteDraft,
@@ -297,6 +298,9 @@ function LayerList({ target }: { target: EditTarget }) {
         <button className="btn btn--small" disabled={layers.length >= MAX_LAYERS} onClick={() => addTextLayer(target)}>
           ＋ TEXT
         </button>
+        <button className="btn btn--small" disabled={layers.length >= MAX_LAYERS || layers.some((x) => x.kind === 'mv')} onClick={() => addMvLayer(target)} title="鳴っている曲の MV（TRACKS で曲ごとに選ぶ）">
+          ＋ MV
+        </button>
         <span className="small dim">画像は左の MEDIA から</span>
       </div>
       {layers.map((l, i) => (
@@ -312,7 +316,7 @@ function LayerList({ target }: { target: EditTarget }) {
           >
             {l.visible ? '●' : '○'}
           </button>
-          <span className="tag layer-row__kind">{l.kind === 'image' ? 'IMAGE' : l.kind === 'video' ? 'VIDEO' : 'TEXT'}</span>
+          <span className="tag layer-row__kind">{l.kind === 'image' ? 'IMAGE' : l.kind === 'video' ? 'VIDEO' : l.kind === 'mv' ? 'MV' : 'TEXT'}</span>
           <span className="layer-row__name ellipsis" title={l.name}>
             {l.name}
             {l.tex >= 0 && <span className="mono small dim"> · u_tex{l.tex}</span>}
@@ -457,7 +461,7 @@ function LayerDetail({ target, layer: l }: { target: EditTarget; layer: Layer })
   return (
     <div className="detail">
       <div className="layers__head layers__head--flat">
-        <span className="label">{l.kind === 'image' ? 'IMAGE' : l.kind === 'video' ? 'VIDEO' : 'TEXT'}</span>
+        <span className="label">{l.kind === 'image' ? 'IMAGE' : l.kind === 'video' ? 'VIDEO' : l.kind === 'mv' ? 'MV' : 'TEXT'}</span>
         <span className="btn-row">
           <button className="btn btn--small" onClick={() => selectLayer(target, null)} title={target === 'scene' ? 'シーンの設定に戻る' : '選ぶのをやめる'}>
             ✕
@@ -471,7 +475,9 @@ function LayerDetail({ target, layer: l }: { target: EditTarget; layer: Layer })
         <span className="small">名前</span>
         <input className="input" value={l.name} onChange={(e) => set({ name: e.target.value })} />
       </label>
-      {l.kind !== 'text' ? (
+      {l.kind === 'mv' ? (
+        <p className="small dim">鳴っている曲の MV を、曲の再生位置に合わせて流します。MV は TRACKS の曲ごとに選びます（無い曲では何も出ません）。つなぎの間は、音と同じく2曲の MV が重なって入れ替わります。</p>
+      ) : l.kind !== 'text' ? (
         <FileFields target={target} l={l} />
       ) : (
         <TextFields target={target} l={l} fonts={fonts.map((f) => f.path)} />
@@ -521,7 +527,7 @@ function LayerDetail({ target, layer: l }: { target: EditTarget; layer: Layer })
           </select>
         </label>
         <p className="small dim">
-          シェーダーで <span className="mono">texture(u_tex{l.tex >= 0 ? l.tex : 0}, uv)</span> と書くと、この{l.kind === 'image' ? '画像' : l.kind === 'video' ? '動画' : '文字'}を読めます（uv は左下が 0）。シェーダーに渡すだけで重ねないときは、一覧の ● で隠してください。
+          シェーダーで <span className="mono">texture(u_tex{l.tex >= 0 ? l.tex : 0}, uv)</span> と書くと、この{l.kind === 'image' ? '画像' : l.kind === 'video' ? '動画' : l.kind === 'mv' ? 'MV' : '文字'}を読めます（uv は左下が 0）。シェーダーに渡すだけで重ねないときは、一覧の ● で隠してください。
         </p>
       </section>
     </div>

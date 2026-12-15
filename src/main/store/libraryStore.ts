@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { sanitizeMv } from '@shared/mv'
 import { sanitizeUsage } from '@shared/shaderInfo'
 import { sanitizeVjSets } from '@shared/vjSet'
 import { pathKey, remapPlaylists, remapTransitions } from '@shared/trackMerge'
@@ -242,6 +243,8 @@ function sanitizePatch(patch: TrackPatch): TrackPatch {
   if (visual !== undefined) out.visual = visual
   const timeline = sanitizeTimeline(patch.timeline)
   if (timeline !== undefined) out.timeline = timeline
+  const mv = sanitizeMv(patch.mv)
+  if (mv !== undefined) out.mv = mv
   if (Array.isArray(patch.beatGrid)) {
     const ok = patch.beatGrid.every(
       (s) => s && isNum(s.startMs) && isNum(s.bpm) && s.bpm >= 20 && s.bpm <= 400 && isNum(s.beatsPerBar) && s.beatsPerBar >= 1 && s.beatsPerBar <= 16,

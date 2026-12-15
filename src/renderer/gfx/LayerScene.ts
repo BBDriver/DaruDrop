@@ -22,6 +22,7 @@ import {
   type TextLayer,
 } from '@shared/layers'
 import type { BeatValues } from '@shared/beatClock'
+import { mvCorrection, mvMix, mvTarget, NO_MV, type MvDeck, type MvState } from '@shared/mv'
 
 export interface LayerItem {
   /** テクスチャを引く鍵（レイヤーID） */
@@ -84,6 +85,9 @@ export class LayerScene {
   private fx: FxState = NO_FX
   private images = new Map<string, ImageEntry>()
   private videos = new Map<string, VideoEntry>()
+  /** 曲の MV（デッキ｜ファイル → 動画）。MV のレイヤーがあるときだけ持つ */
+  private mvVideos = new Map<string, VideoEntry>()
+  private mv: MvState = NO_MV
   /** 素材の入れ替えの回数（L-7。レイヤーID → 回数） */
   private swaps = new Map<string, number>()
   private texts = new Map<string, TextEntry>()
@@ -135,6 +139,26 @@ export class LayerScene {
     }
     for (const f of imgs) this.loadImage(f)
     for (const f of vids) this.loadVideo(f)
+    this.syncMv()
+  }
+
+  /** 鳴っている曲の MV の状態（毎フレーム。出力はメッセージで、プレビューはプレイヤーから） */
+  setMv(mv: MvState): void {
+    this.mv = mv
+    this.syncMv()
+  }
+
+  /** MV のレイヤーがあれば、鳴っている曲の MV だけ読んでおき、要らなくなったものは捨てる */
+  private syncMv(): void {
+    const want = new Set<string>()
+    if (this.layers.some((l) => l.kind === 'mv')) for (const d of this.mv.decks) want.add(d.deck + '|' + d.file)
+    for (const [k, e] of this.mvVideos) {
+      if (!want.has(k)) {
+        disposeVideo(e.el)
+        this.mvVideos.delete(k)
+      }
+    }
+    for (const k of want) if (!this.mvVideos.has(k)) this.mvVideos.set(k, makeVideo(k.slice(2), false))
   }
 
   private fileOf(l: FileLayer): string {
@@ -145,7 +169,7 @@ export class LayerScene {
   swap(reason: 'switch' | 'rise'): void {
     let changed = false
     for (const l of this.layers) {
-      if (l.kind === 'text' || l.swapOn === 'off' || l.alts.length === 0) continue
+      if (l.kind === 'text' || l.kind === 'mv' || l.swapOn === 'off' || l.alts.length === 0) continue
       if (l.swapOn === 'rise' && reason !== 'rise') continue
       this.swaps.set(l.id, (this.swaps.get(l.id) ?? 0) + 1)
       changed = true
@@ -171,6 +195,8 @@ export class LayerScene {
     this.images.clear()
     for (const e of this.videos.values()) disposeVideo(e.el)
     this.videos.clear()
+    for (const e of this.mvVideos.values()) disposeVideo(e.el)
+    this.mvVideos.clear()
     this.fonts.clear()
     this.setLayers(this.layers)
   }
@@ -188,6 +214,17 @@ export class LayerScene {
       const l = this.layers[i]
       const visible = l.visible && this.mode === 'all'
       if (!visible && l.tex < 0) continue
+      if (l.kind === 'mv') {
+        const frame = layerFrame(l, lb, timeSec, nowMs, this.np, this.cues[l.id] ?? null)
+        const draw = visible && frame.opacity > 0.002
+        let first = true
+        for (const m of this.mvSources(nowMs)) {
+          // シェーダーに渡すのは大きく聞こえている方だけ
+          items.push({ key: `${l.id}:${m.deck}`, ...m.src, frame: { ...frame, opacity: frame.opacity * m.alpha }, blend: first ? l.blend : 'normal', draw: draw && frame.opacity * m.alpha > 0.002, tex: first ? l.tex : -1, alignLeft: false })
+          first = false
+        }
+        continue
+      }
       const src = l.kind === 'image' ? this.imageSource(this.fileOf(l)) : l.kind === 'video' ? this.videoSource(l, beat) : this.textSource(l)
       if (!src) continue
       const frame = layerFrame(l, lb, timeSec, nowMs, this.np, this.cues[l.id] ?? null)
@@ -218,20 +255,52 @@ export class LayerScene {
 
   private loadVideo(file: string): void {
     if (this.videos.has(file)) return
-    const el = document.createElement('video')
-    el.muted = true
-    el.loop = true
-    el.playsInline = true
-    el.preload = 'auto'
-    el.crossOrigin = 'anonymous'
-    const entry: VideoEntry = { el, failed: false, version: versionSeq++ }
-    el.addEventListener('error', () => {
-      entry.failed = true
-      console.warn(`[layers] 動画を読めません：${file}`)
-    })
-    el.src = assetUrl(file)
-    void el.play().catch(() => {})
+    const entry = makeVideo(file, true)
+    void entry.el.play().catch(() => {})
     this.videos.set(file, entry)
+  }
+
+  /**
+   * 曲の MV：毎フレーム、聞こえている位置に合わせる（大きくずれたら飛び、少しなら速さで詰める）。
+   * 曲の前（頭出しで MV がまだ始まっていない）・MV が終わった後は出さない
+   */
+  private mvSources(nowMs: number): { deck: 'A' | 'B'; alpha: number; src: Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> }[] {
+    const out: { deck: 'A' | 'B'; alpha: number; src: Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> }[] = []
+    const shown = new Set<string>()
+    const ready: { d: MvDeck; e: VideoEntry }[] = []
+    // 先に、映せるもの（読めていて、MV の長さの中）を合わせておく。濃さは映せるものだけで決める
+    for (const d of this.mv.decks) {
+      if (d.weight <= 0.001) continue
+      const e = this.mvVideos.get(d.deck + '|' + d.file)
+      if (!e || e.failed || e.el.readyState < 1) continue
+      shown.add(d.deck + '|' + d.file)
+      const el = e.el
+      const target = mvTarget(d, this.mv.atMs, nowMs)
+      if (target < 0 || (el.duration && target > el.duration)) {
+        if (!el.paused) el.pause()
+        continue
+      }
+      if (d.running) {
+        const c = mvCorrection(el.currentTime, target, d.rate)
+        if (c.seek !== null && !el.seeking) el.currentTime = c.seek
+        if (Math.abs(el.playbackRate - c.playbackRate) > 0.002) el.playbackRate = c.playbackRate
+        if (el.paused) void el.play().catch(() => {})
+      } else {
+        // 止めている：その位置の絵で止める
+        if (!el.paused) el.pause()
+        if (Math.abs(el.currentTime - target) > 0.05 && !el.seeking) el.currentTime = target
+      }
+      if (el.readyState < 2 || el.videoWidth === 0) continue
+      ready.push({ d, e })
+    }
+    for (const { deck: d, alpha } of mvMix(ready.map((r) => r.d))) {
+      const e = ready.find((r) => r.d === d)!.e
+      e.version = versionSeq++
+      out.push({ deck: d.deck, alpha, src: { source: e.el, version: e.version, width: e.el.videoWidth, height: e.el.videoHeight } })
+    }
+    // 聞こえなくなった方は止めておく
+    for (const [k, e] of this.mvVideos) if (!shown.has(k) && !e.el.paused) e.el.pause()
+    return out
   }
 
   private loadImage(file: string): void {
@@ -298,6 +367,23 @@ export class LayerScene {
     if (!text.trim()) return null
     return { source: e.canvas, version: e.version, width: e.canvas.width, height: e.canvas.height }
   }
+}
+
+/** 動画の要素を作る（音は出さない）。loop は繰り返す動画（L-3）。MV は繰り返さない */
+function makeVideo(file: string, loop: boolean): VideoEntry {
+  const el = document.createElement('video')
+  el.muted = true
+  el.loop = loop
+  el.playsInline = true
+  el.preload = 'auto'
+  el.crossOrigin = 'anonymous'
+  const entry: VideoEntry = { el, failed: false, version: versionSeq++ }
+  el.addEventListener('error', () => {
+    entry.failed = true
+    console.warn(`[layers] 動画を読めません：${file}`)
+  })
+  el.src = assetUrl(file)
+  return entry
 }
 
 /** 動画を止めて、読み込んだものを手放す */

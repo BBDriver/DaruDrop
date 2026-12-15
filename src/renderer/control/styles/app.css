@@ -3194,3 +3194,9 @@ input[type='range'] {
 .sedit__errline:disabled {
   cursor: default;
 }
+
+/* TRACKS の MV の頭出し */
+.mv-offset {
+  width: 90px;
+  text-align: right;
+}
