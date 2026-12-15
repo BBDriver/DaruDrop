@@ -37,6 +37,7 @@ let hue = 0
 let hueTarget = 0
 let speed = 1
 let time = 0
+let lastClock = 0
 let lastNow = performance.now()
 /** 描いた絵が画面に出るまでの遅れ（だいたい1フレーム） */
 const DISPLAY_LEAD_SEC = 1 / 60
@@ -154,6 +155,10 @@ function frame(now: number): void {
   const beat = beatAt(clock, wallMs(), leadSec)
   renderer.render(makeUniforms(time, analysis, beat, hue), beat, wallMs() + leadSec * 1000)
   frames++
+  if (now - lastClock >= 250) {
+    send({ type: 'clock', time, speed })
+    lastClock = now
+  }
   if (now - lastStats >= 1000) {
     send({
       type: 'stats',
@@ -162,6 +167,8 @@ function frame(now: number): void {
       height: canvas.height,
       scale: effectiveScale(renderScale, shaderScale, renderAuto ? auto.factor : 1),
       auto: renderAuto && auto.step > 0,
+      time,
+      speed,
     })
     frames = 0
     lastStats = now

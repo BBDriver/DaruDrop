@@ -76,3 +76,11 @@ export function cleanTags(tags: unknown): string[] {
   }
   return out
 }
+
+/** そのパラメータを時間に掛けているか（例：t * u_speed）。音で動かすと映像が飛ぶので注意を出す */
+export function multipliesTime(code: string, name: string): boolean {
+  const body = code.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/.*$/gm, ' ')
+  const n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const time = '(?:u_time|iTime|time|t)'
+  return new RegExp(`\\b${time}\\s*\\*[^;\\n]*\\b${n}\\b|\\b${n}\\b\\s*\\*[^;\\n]*\\b${time}\\b`).test(body)
+}

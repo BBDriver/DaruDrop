@@ -57,7 +57,9 @@ export type ToOutput =
 export type FromOutput =
   | { type: 'ready' }
   /** scale：いま描いている解像度の倍率（全体の設定・シェーダーの指定・AUTO をかけたもの） */
-  | { type: 'stats'; fps: number; width: number; height: number; scale: number; auto: boolean }
+  | { type: 'stats'; fps: number; width: number; height: number; scale: number; auto: boolean; time: number; speed: number }
+  /** いまの時間（u_time）と進む速さ。LIVE CODE 中のエディタのプレビューが合わせる（0.25 秒ごと） */
+  | { type: 'clock'; time: number; speed: number }
   | { type: 'compiled'; id: string }
   | { type: 'compileError'; id: string; error: string }
 

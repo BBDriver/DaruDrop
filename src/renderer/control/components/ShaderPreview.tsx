@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { outputTimeNow } from '../state/outputBridge'
 import type { ComponentProps } from 'react'
 import { PreviewBoundary } from './PreviewBoundary'
 import { onLayerSwap } from '../state/layerSwap'
@@ -39,6 +40,7 @@ function ShaderPreviewInner({
   cues,
   liveFx = true,
   mods,
+  followOutput = false,
 }: {
   scale?: number
   /** 試し見（S-1）：出力中のものではなく、このシェーダーを描く */
@@ -65,11 +67,13 @@ function ShaderPreviewInner({
   cues?: Record<string, number>
   /** 出力の仕上げ（FX）も映す。編集・試し見では false */
   liveFx?: boolean
+  /** 時間（u_time）を出力に合わせる（LIVE CODE 中のエディタ。プレビューと出力の映像を同じにする） */
+  followOutput?: boolean
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   // 描画の部品は作り直さず、見せるものだけ差し替える
-  const want = useRef({ shaderId, source, onCompile, params, mods, timeScale, resetKey, layers, cues, liveFx })
-  want.current = { shaderId, source, onCompile, params, mods, timeScale, resetKey, layers, cues, liveFx }
+  const want = useRef({ shaderId, source, onCompile, params, mods, timeScale, resetKey, layers, cues, liveFx, followOutput })
+  want.current = { shaderId, source, onCompile, params, mods, timeScale, resetKey, layers, cues, liveFx, followOutput }
   const applyRef = useRef<(() => void) | null>(null)
   const syncRef = useRef<(() => void) | null>(null)
   useEffect(() => applyRef.current?.(), [shaderId, source, params, mods])
@@ -185,7 +189,13 @@ function ShaderPreviewInner({
         lastReset = w.resetKey
         time = 0
       }
-      time += dt * (w.timeScale ?? look.speed)
+      const ot = w.followOutput ? outputTimeNow() : null
+      if (ot !== null) {
+        // 出力の速さで進め、ずれは少しずつ詰める（大きくずれていたら一度に合わせる）
+        time += dt * look.speed
+        const d = ot - time
+        time += Math.abs(d) > 0.5 ? d : d * 0.15
+      } else time += dt * (w.timeScale ?? look.speed)
       shownTime = time
       let d = look.hue - hue
       d -= Math.round(d)

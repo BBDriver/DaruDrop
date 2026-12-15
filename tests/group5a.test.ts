@@ -183,3 +183,14 @@ describe('SHADERS の小物（S-4〜S-9）', () => {
     expect(sortShaders(list, 'count', u).map((x) => x.id)).toEqual(['c', 'b', 'a'])
   })
 })
+
+import { multipliesTime } from '../src/shared/shaderInfo'
+
+describe('時間に掛けている値（音で動かすときの注意）', () => {
+  it('t * u_speed・u_speed * iTime を見つけ、足しているだけ・コメントは数えない', () => {
+    expect(multipliesTime('float x = uv.x + dir * t * u_speed * 2.0;', 'u_speed')).toBe(true)
+    expect(multipliesTime('float a = u_speed * iTime;', 'u_speed')).toBe(true)
+    expect(multipliesTime('float a = u_glow + u_time;', 'u_glow')).toBe(false)
+    expect(multipliesTime('// t * u_glow\nfloat a = u_glow;', 'u_glow')).toBe(false)
+  })
+})

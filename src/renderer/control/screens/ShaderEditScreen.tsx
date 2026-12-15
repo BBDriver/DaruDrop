@@ -1,5 +1,6 @@
 // GLSL エディタ（E-1〜E-5）。今の音で動く映像を大きく出し、その上にコードを重ねて書く。右の欄で値を見ながら直す
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { multipliesTime } from '@shared/shaderInfo'
 import type { ShaderParam } from '@shared/shader'
 import { usesPrevFrame } from '@shared/shader'
 import { parseFormattedErrors } from '@shared/shaderEdit'
@@ -186,7 +187,9 @@ export function ShaderEditScreen() {
     return () => window.clearTimeout(t)
   }, [code])
 
-  const values = useMemo(() => editParamValues(params), [params])
+  // LIVE CODE 中は、出力と同じくオートVJのずらし（静かな区間の変化）もかける
+  const shift = useShaders((s) => (live.on ? s.paramShift[`live:${id ?? 'new'}`] : undefined))
+  const values = useMemo(() => ({ ...editParamValues(params), ...(shift ?? {}) }), [params, shift])
   const mods = useMemo(() => editParamMods(params), [params])
   const pendingSend = useRef(false)
   /** 最後に出力へ送ったコードとパラメータ（同じものを送り直さない） */
@@ -409,6 +412,7 @@ export function ShaderEditScreen() {
               onRenderer={(r) => (renderer.current = r)}
               overlay="texOnly"
               liveFx={false}
+              followOutput={live.on}
             />
             <div className="sedit__code" style={{ ['--chip' as string]: chip }} hidden={!showCode}>
               {tab !== 'json' ? (
@@ -783,6 +787,8 @@ function ModEditor({ p }: { p: ShaderParam }) {
   const hi = p.max ?? 1
   const def = typeof p.default === 'number' ? p.default : lo
   const set = (mod: ParamMod | undefined): void => setParamMod(p.name, mod)
+  const draft = useShaderEdit((s) => s.draft)
+  const timesTime = useMemo(() => m?.kind === 'audio' && multipliesTime(draft, p.name), [m?.kind, draft, p.name])
   const round = (v: number): number => Math.round(v * 1000) / 1000
   return (
     <div className="sedit__mod small">
@@ -877,7 +883,8 @@ function ModEditor({ p }: { p: ShaderParam }) {
               ))}
             </select>
           </label>
-          <span className="dim">初期値から、範囲のこの割合まで動かす（マイナスで下げる）</span>
+          <span className="dim">初期値から、範囲のこの割合まで動かす（マイナスで下げる）。時間に掛ける値（速さ）を動かすと、映像が飛ぶ</span>
+          {timesTime && <span className="tr-warn">このコードでは {p.name} を時間に掛けているので、音で動かすと映像が飛びます（出力は時間が大きいので、もっと飛ぶ）</span>}
         </>
       )}
     </div>

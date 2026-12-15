@@ -20,6 +20,16 @@ export function outputLayers() {
  */
 let port: MessagePort | null = null
 
+/** 出力の時間（u_time）。最後に受け取った値と、受け取った時刻 */
+let outputClock: { time: number; speed: number; at: number } | null = null
+
+/** 出力のいまの時間の見込み。出力が開いていない・まだ届いていなければ null */
+export function outputTimeNow(): number | null {
+  if (!port || !outputClock) return null
+  const ahead = Math.min(1, (performance.now() - outputClock.at) / 1000)
+  return outputClock.time + ahead * outputClock.speed
+}
+
 function send(msg: ToOutput): void {
   port?.postMessage(msg)
 }
@@ -66,7 +76,11 @@ function onMessage(msg: FromOutput): void {
       sendLook()
       sendScene()
       break
+    case 'clock':
+      outputClock = { time: msg.time, speed: msg.speed, at: performance.now() }
+      break
     case 'stats':
+      outputClock = { time: msg.time, speed: msg.speed, at: performance.now() }
       useShaders.setState({ stats: { fps: msg.fps, width: msg.width, height: msg.height, scale: msg.scale, auto: msg.auto } })
       break
     case 'compiled':
