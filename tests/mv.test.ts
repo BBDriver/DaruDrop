@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mvCorrection, mvMix, mvTarget, sanitizeMv, type MvDeck } from '../src/shared/mv'
+import { loopDiff, loopTarget, mvCorrection, mvMix, mvTarget, sanitizeMv, type MvDeck } from '../src/shared/mv'
 
 const d = (p: Partial<MvDeck>): MvDeck => ({ deck: 'A', file: 'a.mp4', offsetMs: 0, pos: 10, rate: 1, running: true, weight: 1, ...p })
 
@@ -32,5 +32,19 @@ describe('MV の位置', () => {
     expect(sanitizeMv({ file: 'mv/a.mp4', offsetMs: 12.6 })).toEqual({ file: 'mv/a.mp4', offsetMs: 13 })
     expect(sanitizeMv({ file: '../x.mp4' })).toBeUndefined()
     expect(sanitizeMv(null)).toBeNull()
+  })
+  it('繰り返す動画は、拍から位置を決める（BPM なら動画の長さ分の拍、小節ならその拍数で一周）', () => {
+    // 120 BPM の 4 秒の動画 = 8 拍で一周。10 拍目は 2 拍目と同じ = 1 秒
+    expect(loopTarget({ bpm: 120 }, 10, 4, 4)).toBeCloseTo(1)
+    // 2 小節（4/4）で一周する 6 秒の動画：4 拍目はちょうど半分
+    expect(loopTarget({ bars: 2 }, 4, 4, 6)).toBeCloseTo(3)
+    // 1 拍目より前（負の拍）も一周の中に入れる
+    expect(loopTarget({ bars: 1 }, -1, 4, 4)).toBeCloseTo(3)
+    expect(loopTarget({}, 3, 4, 4)).toBeNull()
+  })
+  it('頭に戻るところをまたぐ差は、近い方にする', () => {
+    expect(loopDiff(9.9, 0.1, 10)).toBeCloseTo(-0.2)
+    expect(loopDiff(0.1, 9.9, 10)).toBeCloseTo(0.2)
+    expect(loopDiff(5, 4, 10)).toBeCloseTo(1)
   })
 })

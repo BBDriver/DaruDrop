@@ -22,7 +22,7 @@ import {
   type TextLayer,
 } from '@shared/layers'
 import type { BeatValues } from '@shared/beatClock'
-import { mvCorrection, mvMix, mvTarget, NO_MV, type MvDeck, type MvState } from '@shared/mv'
+import { loopDiff, loopTarget, mvCorrection, mvMix, mvTarget, NO_MV, type MvDeck, type MvState } from '@shared/mv'
 
 export interface LayerItem {
   /** テクスチャを引く鍵（レイヤーID） */
@@ -146,6 +146,8 @@ export class LayerScene {
       }
     }
     for (const f of imgs) this.loadImage(f)
+    // 動画は先にメモリへ読み始めてから作る（飛ぶのが速い）
+    if (vids.size) preloadMedia([...vids])
     for (const f of vids) this.loadVideo(f)
     this.syncMv()
   }
@@ -153,6 +155,12 @@ export class LayerScene {
   /** 鳴っている曲の MV の状態（毎フレーム。出力はメッセージで、プレビューはプレイヤーから） */
   setMv(mv: MvState): void {
     this.mv = mv
+    // 今の曲・次の曲の MV を先に読んでおく（動画のレイヤーか MV のレイヤーがあるときだけ）。動画を作るより先に始める
+    if (this.layers.some((l) => l.kind === 'mv' || l.kind === 'video')) {
+      const files = mv.decks.map((d) => d.file)
+      if (mv.next) files.push(...mv.next)
+      preloadMedia(files)
+    }
     this.syncMv()
   }
 
@@ -235,7 +243,7 @@ export class LayerScene {
         }
         continue
       }
-      const src = l.kind === 'image' ? this.imageSource(this.fileOf(l)) : l.kind === 'video' ? this.videoSource(l, beat) : this.textSource(l)
+      const src = l.kind === 'image' ? this.imageSource(this.fileOf(l)) : l.kind === 'video' ? this.videoSource(l, beat, nowMs) : this.textSource(l)
       if (!src) continue
       const frame = layerFrame(l, lb, timeSec, nowMs, this.np, this.cues[l.id] ?? null)
       const draw = visible && frame.opacity > 0.002
@@ -252,14 +260,35 @@ export class LayerScene {
     return { source: e.bitmap, version: e.version, width: e.bitmap.width, height: e.bitmap.height }
   }
 
-  /** 動画（L-3）：毎フレーム、今の絵を上げ直す。BPM か小節が分かっていれば、今の曲の拍に合わせた速さで流す */
-  private videoSource(l: VideoLayer, beat: BeatValues): Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> | null {
-    const e = this.videos.get(this.fileOf(l))
-    if (!e || e.failed || e.el.readyState < 2 || e.el.videoWidth === 0) return null
-    const rate = videoRate(l.meta, beat.bpm, beat.beatsPerBar, e.el.duration)
-    // 速さを細かく変え続けるとコマが乱れるので、1% を超えて変わったときだけ変える
-    if (Math.abs(e.el.playbackRate / rate - 1) > 0.01) e.el.playbackRate = rate
-    if (e.el.paused) void e.el.play().catch(() => {})
+  /**
+   * 動画（L-3）。鳴っている曲の MV と同じファイルなら、MV のレイヤーと同じく曲の位置（＋頭出し）に合わせる。
+   * そうでなく BPM か小節が分かっていれば、曲の拍から位置を決める（出力とプレビューで同じ位置になる）。
+   * どちらでもなければ等速で繰り返す
+   */
+  private videoSource(l: VideoLayer, beat: BeatValues, nowMs: number): Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> | null {
+    const file = this.fileOf(l)
+    const e = this.videos.get(file)
+    if (!e || e.failed || e.el.readyState < 1) return null
+    const el = e.el
+    const song = this.mv.decks.filter((d) => d.file === file && d.weight > 0.001).sort((a, b) => b.weight - a.weight)[0]
+    if (song) {
+      const target = mvTarget(song, this.mv.atMs, nowMs)
+      if (target < 0 || (el.duration && target > el.duration)) {
+        if (!el.paused) el.pause()
+        return null
+      }
+      followTarget(e, el.currentTime - target, target, song.rate, song.running, nowMs)
+    } else {
+      const rate = videoRate(l.meta, beat.bpm, beat.beatsPerBar, el.duration)
+      const target = beat.playing ? loopTarget(l.meta, beat.beatCount + beat.beatPhase, beat.beatsPerBar, el.duration) : null
+      if (target !== null) followTarget(e, loopDiff(el.currentTime, target, el.duration), target, rate, true, nowMs)
+      else {
+        // 速さを細かく変え続けるとコマが乱れるので、1% を超えて変わったときだけ変える
+        if (Math.abs(el.playbackRate / rate - 1) > 0.01) el.playbackRate = rate
+        if (el.paused) void el.play().catch(() => {})
+      }
+    }
+    if (el.readyState < 2 || el.videoWidth === 0) return null
     return { source: e.el, version: e.version, width: e.el.videoWidth, height: e.el.videoHeight }
   }
 
@@ -290,20 +319,7 @@ export class LayerScene {
         if (!el.paused) el.pause()
         continue
       }
-      if (d.running) {
-        const c = mvCorrection(el.currentTime, target, d.rate)
-        // 飛ぶのは続けてはしない（MP4 はキーフレームが遠いと飛ぶのに時間がかかり、飛び続けてカクカクになる）
-        if (c.seek !== null && !el.seeking && nowMs - e.seekAt > 1500) {
-          el.currentTime = c.seek
-          e.seekAt = nowMs
-        }
-        if (Math.abs(el.playbackRate / c.playbackRate - 1) > 0.01) el.playbackRate = c.playbackRate
-        if (el.paused) void el.play().catch(() => {})
-      } else {
-        // 止めている：その位置の絵で止める
-        if (!el.paused) el.pause()
-        if (Math.abs(el.currentTime - target) > 0.05 && !el.seeking) el.currentTime = target
-      }
+      followTarget(e, el.currentTime - target, target, d.rate, d.running, nowMs)
       if (el.readyState < 2 || el.videoWidth === 0) continue
       ready.push({ d, e })
     }
@@ -422,9 +438,82 @@ function acquireVideo(key: string, file: string, loop: boolean): VideoEntry {
   } else {
     el.addEventListener('timeupdate', () => (entry.version = versionSeq++))
   }
-  el.src = assetUrl(file)
+  // 先に読んであればメモリから（飛ぶのが速い）。読んでいる途中なら読み終わるのを待つ。読んでいなければファイルから
+  const blob = mediaBlobs.get(file)
+  if (blob?.url) el.src = blob.url
+  else if (blob?.loading) blob.waiters.push(el)
+  else el.src = assetUrl(file)
   videoPool.set(key, entry)
   return entry
+}
+
+/**
+ * 動画を目標の位置に合わせる。diff は今 − 目標（秒）。大きくずれたら飛び（続けては飛ばない：MP4 はキーフレームが
+ * 遠いと飛ぶのに時間がかかり、飛び続けてカクカクになる）、少しなら速さで詰める。止めているときはその位置の絵で止める
+ */
+function followTarget(e: VideoEntry, diff: number, target: number, rate: number, running: boolean, nowMs: number): void {
+  const el = e.el
+  if (!running) {
+    if (!el.paused) el.pause()
+    if (Math.abs(diff) > 0.05 && !el.seeking) el.currentTime = target
+    return
+  }
+  const c = mvCorrection(target + diff, target, rate)
+  if (c.seek !== null && !el.seeking && nowMs - e.seekAt > 1500) {
+    el.currentTime = c.seek
+    e.seekAt = nowMs
+  }
+  if (Math.abs(el.playbackRate / c.playbackRate - 1) > 0.01) el.playbackRate = c.playbackRate
+  if (el.paused) void el.play().catch(() => {})
+}
+
+/**
+ * 先に読んでおいた動画（ファイル → メモリ上の URL）。曲と同じく、今の曲・次の曲の MV は前もってファイルごと読み、
+ * 飛ぶときに待たされないようにする。新しい順に3本まで（それより古く、使っていないものは手放す）
+ */
+interface MediaBlob {
+  url: string | null
+  loading: boolean
+  /** 読み終わるのを待っている動画（読み終わったら src を入れる） */
+  waiters: HTMLVideoElement[]
+}
+const mediaBlobs = new Map<string, MediaBlob>()
+const MEDIA_BLOB_MAX = 3
+
+function preloadMedia(files: string[]): void {
+  for (const f of files) {
+    const have = mediaBlobs.get(f)
+    if (have) {
+      // 新しく使ったものを後ろへ
+      mediaBlobs.delete(f)
+      mediaBlobs.set(f, have)
+      continue
+    }
+    const entry: MediaBlob = { url: null, loading: true, waiters: [] }
+    mediaBlobs.set(f, entry)
+    void fetch(assetUrl(f))
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`${r.status}`))))
+      .then((b) => {
+        if (mediaBlobs.get(f) === entry) entry.url = URL.createObjectURL(b)
+      })
+      .catch((err) => {
+        mediaBlobs.delete(f)
+        console.warn(`[layers] 動画を先に読めません：${f}`, err)
+      })
+      .finally(() => {
+        entry.loading = false
+        // 待っていた動画に渡す（読めなかったらファイルから）
+        for (const el of entry.waiters) if (!el.src && !el.dataset.disposed) el.src = entry.url ?? assetUrl(f)
+        entry.waiters = []
+      })
+  }
+  while (mediaBlobs.size > MEDIA_BLOB_MAX) {
+    const [oldest, e] = mediaBlobs.entries().next().value!
+    // 使っている動画の元なら残す
+    if (e.url && [...videoPool.values()].some((v) => v.el.src === e.url)) break
+    mediaBlobs.delete(oldest)
+    if (e.url) URL.revokeObjectURL(e.url)
+  }
 }
 
 /** 借りた動画を返す。誰も使わなくなったら手放す */
@@ -449,6 +538,7 @@ function staleVideos(): void {
 
 /** 動画を止めて、読み込んだものを手放す */
 function disposeVideo(el: HTMLVideoElement): void {
+  el.dataset.disposed = '1'
   el.pause()
   el.removeAttribute('src')
   el.load()

@@ -26,6 +26,8 @@ export interface MvDeck {
 
 export interface MvState {
   decks: MvDeck[]
+  /** 次の曲の MV（先に読んでおく） */
+  next?: string[]
   /** pos を測った時刻（wallMs） */
   atMs: number
 }
@@ -57,6 +59,27 @@ export function mvCorrection(current: number, target: number, rate: number): { s
   const diff = current - target
   if (Math.abs(diff) > 0.5) return { seek: target, playbackRate: rate }
   return { seek: null, playbackRate: Math.max(0.0625, rate * Math.min(1.1, Math.max(0.9, 1 - diff * 0.8))) }
+}
+
+/**
+ * 繰り返す動画の位置の差（今 − 目標）。頭に戻るところをまたぐときは、近い方の差にする
+ */
+export function loopDiff(current: number, target: number, duration: number): number {
+  if (!(duration > 0)) return current - target
+  const d = (((current - target) % duration) + duration) % duration
+  return d > duration / 2 ? d - duration : d
+}
+
+/**
+ * 繰り返す動画（BPM か小節が分かるもの）の、拍から決めた位置（秒）。
+ * beatPos は曲の中の拍（1拍目が 0、小数あり）。分からなければ null（勝手に流す）
+ */
+export function loopTarget(meta: { bpm?: number; bars?: number } | null | undefined, beatPos: number, beatsPerBar: number, duration: number): number | null {
+  if (!meta || !(duration > 0) || !Number.isFinite(beatPos)) return null
+  const loopBeats = meta.bpm && meta.bpm > 0 ? (duration * meta.bpm) / 60 : meta.bars && meta.bars > 0 ? meta.bars * Math.max(1, beatsPerBar) : 0
+  if (!(loopBeats > 0)) return null
+  const b = ((beatPos % loopBeats) + loopBeats) % loopBeats
+  return (b / loopBeats) * duration
 }
 
 /** tracks.json から読む（おかしなものは捨てる） */
