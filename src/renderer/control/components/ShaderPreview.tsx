@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import type { ComponentProps } from 'react'
+import { PreviewBoundary } from './PreviewBoundary'
 import { onLayerSwap } from '../state/layerSwap'
 import { currentKeyColors } from '../state/keyColor'
 import { makeUniforms, ShaderRenderer, type CompileResult, type ParamMods, type ParamValues } from '../../gfx/ShaderRenderer'
@@ -23,7 +25,7 @@ import { NO_FX, type Layer } from '@shared/layers'
 /** いま描いている時間（エディタの CLOCK に出す） */
 export let shownTime = 0
 
-export function ShaderPreview({
+function ShaderPreviewInner({
   scale = 0.5,
   shaderId,
   source,
@@ -110,7 +112,26 @@ export function ShaderPreview({
       syncScene()
     })
     let shownId: string | null = null
+    // apply の中（onCompile など）から一覧が変わって、また apply が呼ばれたときは、その場で呼び直さず
+    // 次のフレームで1回だけ呼ぶ（呼び合いが止まらずにスタックがあふれるのを防ぐ）
+    let applying = false
+    let applyLater = 0
     const apply = (): void => {
+      if (applying) {
+        if (!applyLater) applyLater = requestAnimationFrame(() => {
+          applyLater = 0
+          apply()
+        })
+        return
+      }
+      applying = true
+      try {
+        applyNow()
+      } finally {
+        applying = false
+      }
+    }
+    const applyNow = (): void => {
       const { list, currentId, fadeSec, fadeStyle } = useShaders.getState()
       const w = want.current
       const id = w.shaderId ?? currentId
@@ -181,6 +202,7 @@ export function ShaderPreview({
       syncRef.current = null
       onRenderer?.(null)
       cancelAnimationFrame(raf)
+      cancelAnimationFrame(applyLater)
       unsub()
       unsubLib()
       unsubLayers()
@@ -192,4 +214,13 @@ export function ShaderPreview({
   }, [scale, overlay])
 
   return <div ref={hostRef} className="shader-preview" />
+}
+
+/** 中で落ちても、画面全体を白くしない */
+export function ShaderPreview(props: ComponentProps<typeof ShaderPreviewInner>) {
+  return (
+    <PreviewBoundary>
+      <ShaderPreviewInner {...props} />
+    </PreviewBoundary>
+  )
 }

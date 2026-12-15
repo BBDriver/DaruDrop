@@ -189,14 +189,25 @@ export function ShaderEditScreen() {
   const values = useMemo(() => editParamValues(params), [params])
   const mods = useMemo(() => editParamMods(params), [params])
   const pendingSend = useRef(false)
+  /** 最後に出力へ送ったコードとパラメータ（同じものを送り直さない） */
+  const sentKey = useRef<string | null>(null)
   const onCompile = (r: CompileResult): void => {
     compiledOk.current = r.ok
     setErrors(r.ok ? [] : parseFormattedErrors(r.error))
-    // LIVE CODE：Ctrl+Enter を押したときの、コンパイル待ちの送信・止まったら自動で送る
-    if (useLiveCode.getState().on && (pendingSend.current || useLiveCode.getState().autoSend)) {
+    // LIVE CODE：Ctrl+Enter を押したときの、コンパイル待ちの送信・止まったら自動で送る。
+    // プレビューは一覧が変わるたびに読み直して onCompile を呼ぶので、自動で送るのは中身が変わったときだけ
+    // （送ると一覧が変わり、また onCompile が呼ばれて、止まらなくなる）
+    if (!useLiveCode.getState().on) return
+    if (pendingSend.current) {
       pendingSend.current = false
       doSend(r.ok)
+    } else if (useLiveCode.getState().autoSend && r.ok && sendKeyNow() !== sentKey.current) {
+      doSend(true)
     }
+  }
+  const sendKeyNow = (): string => {
+    const e = useShaderEdit.getState()
+    return JSON.stringify([e.draft, e.passes, e.channels, e.params])
   }
   const doSend = (ok: boolean): void => {
     if (!useLiveCode.getState().on) return
@@ -204,7 +215,7 @@ export function ShaderEditScreen() {
       setLiveMsg('エラーがあるので送りませんでした（出力は直前の映像のまま）')
       return
     }
-    sendToOutput(true, editor.current?.cursorLine() ?? 0)
+    if (sendToOutput(true, editor.current?.cursorLine() ?? 0)) sentKey.current = sendKeyNow()
     setLiveMsg(`出力に送りました（${new Date().toLocaleTimeString('ja-JP')}）`)
   }
   /** Ctrl+Enter・SEND：打ったばかりならコンパイルを待ってから送る */
