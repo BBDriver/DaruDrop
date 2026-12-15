@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { filterBySet } from '@shared/vjSet'
 import { emitLayerSwap } from './layerSwap'
 import { fxCut } from './layers'
 import { create } from 'zustand'
@@ -44,9 +45,26 @@ export interface AutoVjStatus {
   rule: { text: string; from: 'track' | 'playlist'; fallback: boolean; fixed: boolean } | null
   /** 次の小節が タイムラインの区間なら、その中身（LIVE の表示用） */
   timeline: { target: string; start: number; bars: number } | null
+  /** 切り替えの記録（A-4）。新しいものが先。保存しない */
+  log: VjLogEntry[]
 }
 
-export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0, hold: false, rule: null, timeline: null }))
+export interface VjLogEntry {
+  /** 壁時計 ms */
+  at: number
+  id: string
+  reason: NonNullable<AutoVjStatus['lastReason']>
+}
+
+/** 記録しておく数 */
+export const VJ_LOG_MAX = 200
+
+/** 切り替えを記録する（A-4） */
+function logSwitch(id: string, reason: VjLogEntry['reason']): void {
+  useAutoVj.setState((s) => ({ log: [{ at: Date.now(), id, reason }, ...s.log].slice(0, VJ_LOG_MAX) }))
+}
+
+export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0, hold: false, rule: null, timeline: null, log: [] }))
 
 /** HOLD（H）：今のシェーダーのまま、オートVJに切り替えさせない */
 export function toggleHold(): void {
@@ -80,7 +98,11 @@ function ruledList(trackId: string | null): RuleResult<ShaderInfo> & { from: 'tr
   const sh = useShaders.getState()
   const broken = new Set(Object.keys(sh.errors))
   const { rule, from } = trackId === undefined ? ruleNow() : ruleForTrack(trackId)
-  return { ...applyRule(sh.list, rule, (s) => !s.excluded && !broken.has(s.id), broken), from }
+  const r = applyRule(sh.list, rule, (s) => !s.excluded && !broken.has(s.id), broken)
+  // セット（A-6）：その日だけ候補を絞る。曲の指定で 1 本に決まっているときは、そちらを優先
+  const st = useLibrary.getState().settings
+  const set = st.vjSetActive ? st.vjSets.find((x) => x.id === st.vjSetActive) : null
+  return { ...r, list: r.fixed ? r.list : filterBySet(r.list, set), from }
 }
 
 /** 今効いている曲の指定の説明を、LIVE に出す値にする */
@@ -213,6 +235,7 @@ function decide(): void {
       useShaders.getState().select(segOk.target, true, fadeSec, fadeStyle)
       if (fadeSec === 0) fxCut()
       useAutoVj.setState((s) => ({ lastReason: 'timeline', switches: s.switches + 1 }))
+      logSwitch(segOk.target, 'timeline')
     })
     return
   }
@@ -253,6 +276,7 @@ function decide(): void {
       // つなぎのカット：オートの仕上げならグリッチをかける（V-5）
       if (reason === 'mix' && fadeSec === 0) fxCut()
       useAutoVj.setState((s) => ({ lastReason: reason, switches: s.switches + 1 }))
+      logSwitch(id, reason)
     })
   } else if (d.paramShift) {
     const sh = useShaders.getState()
@@ -297,6 +321,7 @@ export function startAutoVj(): void {
     }
     vj = { ...vj, barsSince: 0, barsSinceParam: 0, recent: [s.currentId, ...vj.recent.filter((x) => x !== s.currentId)].slice(0, 8) }
     if (useLibrary.getState().settings.autoVj) useAutoVj.setState({ lastReason: 'manual', barsSince: 0 })
+    logSwitch(s.currentId, 'manual')
   })
   // 切った・入れたら、予約を消して数え直す。切ったら色と速さを元に戻す
   useLibrary.subscribe((s, prev) => {

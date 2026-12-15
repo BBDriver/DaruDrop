@@ -1,4 +1,6 @@
 import type { VisualRule } from './visualRule'
+import type { MidiBinding } from './midi'
+import type { VjSet } from './vjSet'
 import type { Layer } from './layers'
 import type { Scene } from './scene'
 import type { TimelineSegment } from './timeline'
@@ -149,6 +151,12 @@ export interface Settings {
   recordFolder: string
   /** 録音の WAV のビット数 */
   recordBits: 16 | 24
+  /** MIDI コントローラーの割り当て（F-5） */
+  midi: MidiBinding[]
+  /** シェーダーのセット（A-6） */
+  vjSets: VjSet[]
+  /** 今使っているセット。null は全部 */
+  vjSetActive: string | null
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -192,6 +200,9 @@ export const DEFAULT_SETTINGS: Settings = {
   vjTransition: 'auto',
   recordFolder: '',
   recordBits: 24,
+  midi: [],
+  vjSets: [],
+  vjSetActive: null,
 }
 
 export interface LibrarySnapshot {

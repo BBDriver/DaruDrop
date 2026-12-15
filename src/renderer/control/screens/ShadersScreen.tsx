@@ -1,4 +1,7 @@
 import { openShaderEditor } from '../state/shaderEdit'
+import { askConfirm } from '../components/ConfirmDialog'
+import type { VjSet } from '@shared/vjSet'
+import { deleteVjSet, newVjSet, renameVjSet, setActiveVjSet, toggleInVjSet } from '../state/vjSets'
 import { ShaderPreview } from '../components/ShaderPreview'
 import { usePlayer } from '../state/player'
 import { toggleTrackExclude, toggleTrackFixed } from '../state/visual'
@@ -21,6 +24,7 @@ export function ShadersScreen() {
   const [filter, setFilter] = useState<Filter>('ALL')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const cand = useVjCandidates()
+  const activeSet = useLibrary((s) => s.settings.vjSets.find((x) => x.id === s.settings.vjSetActive) ?? null)
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -63,6 +67,7 @@ export function ShadersScreen() {
             OPEN FOLDER
           </button>
         </header>
+        <SetBar />
 
         {list.length === 0 ? (
           <div className="empty">
@@ -84,6 +89,7 @@ export function ShadersScreen() {
                 selected={s.id === selected?.id}
                 onSelect={() => setSelectedId(s.id)}
                 onOutput={() => useShaders.getState().select(s.id)}
+                set={activeSet}
               />
             ))}
             {shown.length === 0 && <div className="empty small">条件に合うシェーダーがありません。</div>}
@@ -98,6 +104,44 @@ export function ShadersScreen() {
   )
 }
 
+/** セット（A-6）：オートVJが選ぶ候補を、その日だけ絞る */
+function SetBar() {
+  const sets = useLibrary((s) => s.settings.vjSets)
+  const activeId = useLibrary((s) => s.settings.vjSetActive)
+  const active = sets.find((x) => x.id === activeId) ?? null
+  return (
+    <div className="shaders__sets">
+      <span className="label">SET</span>
+      <select className="mixselect" value={active?.id ?? ''} onChange={(e) => setActiveVjSet(e.target.value || null)} aria-label="使うセット">
+        <option value="">ALL（全部から選ぶ）</option>
+        {sets.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}（{s.ids.length}）
+          </option>
+        ))}
+      </select>
+      {active && <input className="input shaders__setname" value={active.name} onChange={(e) => renameVjSet(active.id, e.target.value)} aria-label="セットの名前" />}
+      <button className="btn btn--small" onClick={() => newVjSet()} title="新しいセットを作る">
+        ＋ NEW SET
+      </button>
+      {active && (
+        <button
+          className="btn btn--small"
+          onClick={async () => {
+            const ok = await askConfirm({ title: 'DELETE SET', message: `セット「${active.name}」を消しますか？\nシェーダーとシーンは消えません。`, okLabel: 'DELETE', danger: true })
+            if (ok) deleteVjSet(active.id)
+          }}
+        >
+          DELETE
+        </button>
+      )}
+      <span className="small dim ellipsis">
+        {active ? (active.ids.length === 0 ? '札の「+ SET」でシェーダーを入れると、オートVJはその中から選びます' : `オートVJは、このセットの ${active.ids.length} 本から選びます（曲の指定があればそちらが先）`) : 'セットを作ると、その日だけオートVJの候補を絞れます'}
+      </span>
+    </div>
+  )
+}
+
 function ShaderCard({
   shader,
   thumb,
@@ -107,6 +151,7 @@ function ShaderCard({
   selected,
   onSelect,
   onOutput,
+  set,
 }: {
   shader: ShaderInfo
   thumb: string | undefined
@@ -117,10 +162,13 @@ function ShaderCard({
   selected: boolean
   onSelect: () => void
   onOutput: () => void
+  /** 使っているセット（A-6）。あれば札にセットに入れるボタンを出す */
+  set: VjSet | null
 }) {
+  const inSet = !!set && set.ids.includes(shader.id)
   return (
     <div
-      className={`shader-card ${selected ? 'is-selected' : ''} ${shader.excluded ? 'is-excluded' : ''}`}
+      className={`shader-card ${selected ? 'is-selected' : ''} ${shader.excluded ? 'is-excluded' : ''} ${set && !inSet ? 'is-outset' : ''}`}
       onClick={onSelect}
       onDoubleClick={onOutput}
       title="ダブルクリックで出力"
@@ -137,6 +185,18 @@ function ShaderCard({
       </div>
       <div className="shader-card__meta">
         <span className="ellipsis shader-card__name">{shader.name}</span>
+        {set && (
+          <button
+            className={`btn btn--small shader-card__set ${inSet ? 'is-on' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleInVjSet(set.id, shader.id)
+            }}
+            title={inSet ? `セット「${set.name}」から外す` : `セット「${set.name}」に入れる`}
+          >
+            {inSet ? 'IN SET' : '+ SET'}
+          </button>
+        )}
         <button
           className={`icon-btn star ${shader.favorite ? 'is-on' : ''}`}
           onClick={(e) => {

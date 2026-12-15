@@ -1,4 +1,5 @@
 import { openTimeline } from '../state/timelineEdit'
+import { autoOrder } from '@shared/autoOrder'
 import { VisualRuleEditor } from '../components/VisualRuleEditor'
 import { describeRule } from '@shared/visualRule'
 import { MixChip } from '../components/NextMix'
@@ -193,6 +194,18 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
   const failed = usePlayer((s) => s.failedTrackIds)
   const [name, setName] = useState(playlist.name)
   const [showVisual, setShowVisual] = useState(false)
+  // 曲順のおまかせ（F-4）：並べる前の順を覚えておき、UNDO で戻す（並べた後に手で動かしたら消す）
+  const [ordered, setOrdered] = useState<{ before: string[]; after: string[] } | null>(null)
+  const canUndoOrder = !!ordered && ordered.after.join('\u0001') === playlist.trackIds.join('\u0001')
+  const runAutoOrder = (): void => {
+    const items = playlist.trackIds.map((id) => {
+      const t = tracks[id]
+      return { id, bpm: playlist.bpmOverrides?.[id] ?? t?.bpm ?? null, key: t?.key ?? t?.detectedKey ?? null }
+    })
+    const after = autoOrder(items)
+    setOrdered({ before: playlist.trackIds, after })
+    setPlaylistTracks(playlist.id, after)
+  }
   const [editingFor, setEditingFor] = useState(playlist.id)
   if (editingFor !== playlist.id) {
     setEditingFor(playlist.id)
@@ -277,6 +290,15 @@ function PlaylistView({ playlist, onPlay }: { playlist: Playlist; onPlay: () => 
           >
             SHUFFLE
           </button>
+          {canUndoOrder ? (
+            <button className="btn" onClick={() => { setPlaylistTracks(playlist.id, ordered!.before); setOrdered(null) }} title="おまかせで並べる前の順に戻す">
+              UNDO ORDER
+            </button>
+          ) : (
+            <button className="btn" onClick={runAutoOrder} disabled={playlist.trackIds.length < 3} title="キーの相性と BPM の近さで、つなぎやすい順に並べる（先頭の曲は動かさない）">
+              AUTO ORDER
+            </button>
+          )}
           <button
             className="btn"
             onClick={async () => {

@@ -1,4 +1,6 @@
 import { join } from 'node:path'
+import { sanitizeMidiBindings } from '@shared/midi'
+import { sanitizeVjSets } from '@shared/vjSet'
 import { pathKey, remapPlaylists, remapTransitions } from '@shared/trackMerge'
 import { sanitizeLayers } from '@shared/layers'
 import { sanitizeScenes } from '@shared/scene'
@@ -57,7 +59,7 @@ export class LibraryStore {
     ])
     this.tracks = new Map((t.tracks ?? []).map((tr) => [tr.id, normalizeTrack(tr)]))
     this.playlists = p.playlists ?? []
-    this.settings = { ...DEFAULT_SETTINGS, ...s, layers: sanitizeLayers(s.layers), scenes: sanitizeScenes(s.scenes) }
+    this.settings = { ...DEFAULT_SETTINGS, ...s, layers: sanitizeLayers(s.layers), scenes: sanitizeScenes(s.scenes), midi: sanitizeMidiBindings(s.midi), vjSets: sanitizeVjSets(s.vjSets) }
     this.transitions = new Map((tr.transitions ?? []).map((x) => [transitionKey(x.fromId, x.toId), x]))
   }
 
@@ -149,6 +151,8 @@ export class LibraryStore {
   saveSettings(patch: Partial<Settings>): Settings {
     this.settings = { ...this.settings, ...patch }
     if (patch.layers) this.settings.layers = sanitizeLayers(patch.layers)
+    if (patch.midi) this.settings.midi = sanitizeMidiBindings(patch.midi)
+    if (patch.vjSets) this.settings.vjSets = sanitizeVjSets(patch.vjSets)
     if (patch.scenes) this.settings.scenes = sanitizeScenes(patch.scenes)
     this.settingsWriter.schedule(this.settings)
     return this.settings

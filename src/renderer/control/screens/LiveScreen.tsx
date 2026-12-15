@@ -1,5 +1,6 @@
 import { openTimeline } from '../state/timelineEdit'
-import { useEffect, useState } from 'react'
+import { setActiveVjSet } from '../state/vjSets'
+import { useEffect, useMemo, useState } from 'react'
 import { FxPads } from '../components/FxPads'
 import { cueLayer } from '../state/layers'
 import { outputLayers } from '../state/outputBridge'
@@ -184,6 +185,7 @@ function AutoVjLine() {
       <span>{st.hold ? 'HOLD' : `BAR ${st.barsSince}/${interval}`}</span>
       <span>{st.lastReason ? REASON_LABEL[st.lastReason] : '—'}</span>
       <span>ENERGY {st.energy.toFixed(2)}</span>
+      <VjLogButton />
       {st.timeline && <TimelineNow seg={st.timeline} />}
       {st.rule && (
         <span className="autovj-rule ellipsis" title={st.rule.fallback ? '指定に合うシェーダーが無いので、全部から選んでいます' : undefined}>
@@ -192,6 +194,80 @@ function AutoVjLine() {
         </span>
       )}
     </div>
+  )
+}
+
+/** 使うセット（A-6）。セットが無ければ出さない */
+function SetPicker() {
+  const sets = useLibrary((s) => s.settings.vjSets)
+  const active = useLibrary((s) => s.settings.vjSetActive)
+  if (sets.length === 0) return <p className="small dim">セットは SHADERS で作れます。</p>
+  return (
+    <select className="mixselect autovj-set" value={active ?? ''} onChange={(e) => setActiveVjSet(e.target.value || null)} aria-label="オートVJが選ぶセット" title="オートVJが選ぶシェーダーのセット（SHADERS で作る）">
+      <option value="">SET: ALL</option>
+      {sets.map((s) => (
+        <option key={s.id} value={s.id}>
+          SET: {s.name}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+/** 切り替えの記録（A-4）とセットの切り替え（A-6）：開くと上に重ねて出す（LIVE の高さを変えない） */
+function VjLogButton() {
+  const [open, setOpen] = useState(false)
+  const log = useAutoVj((s) => s.log)
+  const setName = useLibrary((s) => s.settings.vjSets.find((x) => x.id === s.settings.vjSetActive)?.name ?? null)
+  const names = useShaders((s) => s.list)
+  const nameOf = (id: string): string => names.find((x) => x.id === id)?.name ?? id
+  const counts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const e of log) m.set(e.id, (m.get(e.id) ?? 0) + 1)
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
+  }, [log])
+  return (
+    <span className="vjlog">
+      <button className={`btn btn--small vjlog__btn ${open ? 'is-on' : ''}`} onClick={() => setOpen((v) => !v)} title={`オートVJの切り替えの記録とセット${setName ? `（今のセット：${setName}）` : ''}`}>
+        {setName ? 'SET·LOG' : 'LOG'}
+      </button>
+      {open && (
+        <div className="vjlog__pop" role="dialog" aria-label="切り替えの記録">
+          <div className="vjlog__head">
+            <span className="label">SWITCH LOG · {log.length}</span>
+            <button className="icon-btn" onClick={() => setOpen(false)} aria-label="閉じる">
+              ✕
+            </button>
+          </div>
+          <div className="vjlog__set">
+            <span className="label">SET</span>
+            <SetPicker />
+          </div>
+          {log.length === 0 ? (
+            <p className="small dim">まだ切り替えていません。</p>
+          ) : (
+            <>
+              <div className="vjlog__counts small">
+                {counts.map(([id, n]) => (
+                  <span key={id} className="ellipsis">
+                    {nameOf(id)} <span className="mono dim">×{n}</span>
+                  </span>
+                ))}
+              </div>
+              <ol className="vjlog__list mono small">
+                {log.slice(0, 50).map((e, i) => (
+                  <li key={`${e.at}-${i}`}>
+                    <span className="dim">{new Date(e.at).toLocaleTimeString('ja-JP')}</span>
+                    <span className="ellipsis">{nameOf(e.id)}</span>
+                    <span className="dim">{REASON_LABEL[e.reason]}</span>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </div>
+      )}
+    </span>
   )
 }
 

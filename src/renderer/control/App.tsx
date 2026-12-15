@@ -1,4 +1,5 @@
 import { player } from './state/player'
+import { startMidi } from './state/midi'
 import { useEffect } from 'react'
 import { ConfirmHost } from './components/ConfirmDialog'
 import { KeyHelp, toggleKeyHelp } from './components/KeyHelp'
@@ -45,6 +46,7 @@ export function App() {
       startLayers()
       startResume()
       startSystemStats()
+      void startMidi()
     })()
   }, [])
 

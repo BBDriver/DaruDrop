@@ -422,9 +422,14 @@ input[type='range'] {
 
 .transport {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
+  /* 1440×900 で 1 行に収める（続きから・REC は狭いと縮む） */
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.transport > * {
+  flex: none;
 }
 .volume {
   display: flex;
@@ -433,7 +438,7 @@ input[type='range'] {
   margin-left: auto;
 }
 .volume input {
-  width: 160px;
+  width: 120px;
 }
 .volume__val {
   width: 28px;
@@ -2899,6 +2904,11 @@ input[type='range'] {
 }
 
 /* LIVE：続きから（F-2） */
+.transport > .resume-hint,
+.transport > .rec {
+  flex: 0 1 auto;
+  min-width: 48px;
+}
 .resume-hint {
   max-width: 260px;
   padding: 2px 8px;
@@ -2976,7 +2986,7 @@ input[type='range'] {
   gap: 2px;
   max-height: 160px;
   overflow-y: auto;
-  border: 1px solid var(--line);
+  border: var(--line);
   padding: 4px 6px;
 }
 .swap-list__row {
@@ -2984,4 +2994,101 @@ input[type='range'] {
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+/* MIDI の割り当て（F-5） */
+.midi-map {
+  display: grid;
+  grid-template-columns: 1fr auto 120px auto auto;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 6px 0;
+}
+.midi-map__row {
+  display: contents;
+}
+
+/* シェーダーのセット（A-6） */
+.shaders__sets {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: var(--line);
+  min-width: 0;
+}
+.shaders__sets .mixselect {
+  width: 220px;
+  flex: none;
+}
+.shaders__setname {
+  width: 140px;
+  flex: none;
+}
+.shader-card.is-outset {
+  opacity: 0.45;
+}
+.shader-card__set {
+  flex: none;
+  padding: 0 6px;
+}
+
+/* 切り替えの記録（A-4）・LIVE のセット（A-6） */
+.autovj-set {
+  height: 20px;
+  max-width: 160px;
+}
+.vjlog {
+  position: relative;
+}
+.vjlog__pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  width: 380px;
+  max-height: 360px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: var(--line);
+  padding: 8px 10px;
+  color: var(--ink);
+}
+.vjlog__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.vjlog__counts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 10px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: var(--line);
+}
+.vjlog__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.vjlog__list li {
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  gap: 8px;
+  line-height: 18px;
+}
+.vjlog__btn {
+  height: 18px;
+  padding: 0 6px;
+  line-height: 16px;
+}
+.vjlog__set {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: var(--line);
 }

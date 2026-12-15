@@ -1,4 +1,6 @@
 ﻿import { useEffect, useState } from 'react'
+import { bindingLabel, MIDI_ACTIONS } from '@shared/midi'
+import { clearBinding, startLearn, useMidi } from '../state/midi'
 import { Panel } from '../components/Frame'
 import { useLayers } from '../state/layers'
 import { SyncSettings } from '../components/SyncTest'
@@ -132,6 +134,7 @@ export function SettingsScreen() {
 
       <AutoVjSettings />
       <RecordSettings />
+      <MidiSettings />
       <SystemSettings />
     </div>
   )
@@ -581,6 +584,43 @@ function AutoVjSettings() {
 }
 
 /** RECORD：録音の保存先と形式（F-1） */
+/** MIDI コントローラー（F-5）：LEARN を押してから、つまみかパッドを動かすと覚える */
+function MidiSettings() {
+  const bindings = useLibrary((s) => s.settings.midi)
+  const m = useMidi()
+  return (
+    <Panel label="MIDI">
+      <div className="form-row">
+        <span className="label">DEVICE</span>
+        <span className="small">
+          {m.available === false ? 'MIDI を使えません' : m.inputs.length === 0 ? '機器がつながっていません（つなぐと自動で読みます）' : m.inputs.join(' · ')}
+          {m.last && <span className="mono dim"> · 最後：{bindingLabel({ action: 'tap', type: m.last.type, channel: m.last.channel, number: m.last.number })} {Math.round(m.last.value * 127)}</span>}
+        </span>
+      </div>
+      <div className="midi-map">
+        {MIDI_ACTIONS.map((a) => {
+          const b = bindings.find((x) => x.action === a.id)
+          const learning = m.learning === a.id
+          return (
+            <div key={a.id} className="midi-map__row">
+              <span className="small">{a.label}</span>
+              <span className="mono small dim">{a.kind === 'knob' ? 'つまみ' : 'パッド'}</span>
+              <span className="mono small">{b ? bindingLabel(b) : '—'}</span>
+              <button className={`btn btn--small ${learning ? 'is-on' : ''}`} onClick={() => startLearn(learning ? null : a.id)} title="押してから、機器のつまみかパッドを動かす">
+                {learning ? '動かして…' : 'LEARN'}
+              </button>
+              <button className="icon-btn" disabled={!b} onClick={() => clearBinding(a.id)} title="割り当てを外す">
+                ✕
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      <p className="small dim">パッドは押している間、つまみは動かした値で効きます。HOLD と FX は押している間だけ効きます。</p>
+    </Panel>
+  )
+}
+
 function RecordSettings() {
   const settings = useLibrary((s) => s.settings)
   const updateSettings = useLibrary((s) => s.updateSettings)
@@ -668,7 +708,7 @@ function SystemSettings() {
 }
 
 /** 上の見出しの一覧：押すとその項目へ飛ぶ */
-const SECTIONS = ['AUDIO', 'EQUALIZER', 'LIBRARY', 'OUTPUT', 'SHADERS', 'LAYERS', 'MIX', 'TEMPO STRETCH', 'AUTO VJ', 'RECORD', 'SYSTEM']
+const SECTIONS = ['AUDIO', 'EQUALIZER', 'LIBRARY', 'OUTPUT', 'SHADERS', 'LAYERS', 'MIX', 'TEMPO STRETCH', 'AUTO VJ', 'RECORD', 'MIDI', 'SYSTEM']
 function SettingsIndex() {
   const go = (label: string): void => {
     const el = document.querySelector(`.settings [data-panel="${label}"]`)

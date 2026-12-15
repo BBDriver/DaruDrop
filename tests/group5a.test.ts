@@ -116,3 +116,54 @@ describe('動画のレイヤー（L-3）と素材の入れ替え（L-7）', () =
     expect(old).toMatchObject({ alts: [], swapOn: 'off' })
   })
 })
+
+import { findBinding, learnBinding, parseMidi, sanitizeMidiBindings } from '../src/shared/midi'
+import { autoOrder, bpmDistance, keyDistance } from '../src/shared/autoOrder'
+import { filterBySet, sanitizeVjSets } from '../src/shared/vjSet'
+
+describe('MIDI（F-5）', () => {
+  it('ノート・CC を読む（ほかは捨てる）', () => {
+    expect(parseMidi([0x91, 36, 127])).toEqual({ type: 'note', channel: 1, number: 36, value: 1 })
+    expect(parseMidi([0x81, 36, 64])).toEqual({ type: 'note', channel: 1, number: 36, value: 0 })
+    expect(parseMidi([0xb0, 7, 0])).toEqual({ type: 'cc', channel: 0, number: 7, value: 0 })
+    expect(parseMidi([0xf8])).toBeNull()
+  })
+  it('LEARN は同じメッセージに付いていた操作を外す', () => {
+    const ev = { type: 'note' as const, channel: 0, number: 36, value: 1 }
+    let b = learnBinding([], 'mixNow', ev)
+    b = learnBinding(b, 'tap', ev)
+    expect(b).toEqual([{ action: 'tap', type: 'note', channel: 0, number: 36 }])
+    expect(findBinding(b, ev)?.action).toBe('tap')
+    expect(sanitizeMidiBindings([...b, { action: 'xx', type: 'cc', channel: 0, number: 1 }, { action: 'hold', type: 'cc', channel: 20, number: 1 }])).toEqual(b)
+  })
+})
+
+describe('曲順のおまかせ（F-4）', () => {
+  it('キーの遠さ・BPM の遠さ（倍・半分は近い）', () => {
+    expect(keyDistance('8A', '8A')).toBe(0)
+    expect(keyDistance('8A', '9A')).toBe(1)
+    expect(keyDistance('8A', '8B')).toBe(1)
+    expect(keyDistance('1A', '12A')).toBe(1)
+    expect(keyDistance(null, '8A')).toBe(2)
+    expect(bpmDistance(70, 140)).toBe(0)
+  })
+  it('先頭を残して、つなぎやすい順に並べる', () => {
+    const items = [
+      { id: 'a', bpm: 128, key: '8A' },
+      { id: 'far', bpm: 174, key: '2B' },
+      { id: 'b', bpm: 128, key: '9A' },
+      { id: 'c', bpm: 130, key: '10A' },
+    ]
+    expect(autoOrder(items)).toEqual(['a', 'b', 'c', 'far'])
+  })
+})
+
+describe('シェーダーのセット（A-6）', () => {
+  it('セットで絞る。重ならなければ絞らない', () => {
+    const list = [{ id: 'x' }, { id: 'y' }, { id: 'z' }]
+    expect(filterBySet(list, { id: 's', name: 'S', ids: ['y'] })).toEqual([{ id: 'y' }])
+    expect(filterBySet(list, { id: 's', name: 'S', ids: ['nope'] })).toEqual(list)
+    expect(filterBySet(list, null)).toEqual(list)
+    expect(sanitizeVjSets([{ id: 's', name: ' ', ids: ['a', 'a', 3] }, { id: 's' }])).toEqual([{ id: 's', name: 'SET', ids: ['a'] }])
+  })
+})
