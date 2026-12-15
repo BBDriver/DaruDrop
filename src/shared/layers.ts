@@ -206,8 +206,8 @@ export function layerFrame(l: Layer, b: LayerBeat, timeSec: number, nowMs: numbe
     case 'glitch':
       if (b.beat > 0.55) {
         const r = hash01(b.beatCount * 91.7 + Math.floor(timeSec * 20))
+        // 横にずらすだけ（濃さは落とさない：MV などが消えたように見えるので）
         x += (r - 0.5) * 0.08
-        if (r < 0.15) opacity *= 0.2
       }
       break
   }
