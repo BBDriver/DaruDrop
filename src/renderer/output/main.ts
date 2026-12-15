@@ -18,6 +18,8 @@ const renderer = new ShaderRenderer(canvas)
 /** 重ねるレイヤーと仕上げ（値は操作画面から届く） */
 const scene = new LayerScene()
 renderer.scene = scene
+// 確認用に外から見られるようにする（__daruDebug と同じ）
+;(window as unknown as Record<string, unknown>).__daruScene = scene
 
 let port: MessagePort | null = null
 let analysis: AnalysisFrame = { ...SILENT_FRAME }
