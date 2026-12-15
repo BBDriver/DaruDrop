@@ -306,5 +306,3 @@ LIVE の AUTO VJ（または A キー）で ON。小節の頭ちょうどに、�
 | H | HOLD（オートVJに切り替えさせない） |
 | 1〜5 | 仕上げ：FLASH・RGB・GLITCH・INVERT・STROBE（押している間だけ。FLASH は1回） |
 | ? | キー操作の一覧（Esc で閉じる） |
-
-MIDI コントローラー：SETTINGS › MIDI で、操作の LEARN を押してから、つまみかパッドを動かすと覚える（MIX NOW・再生・次の曲・HOLD・シェーダーの前後・オートVJ・TAP・FX 5つ・音量・映像の色・映像の速さ）。機器は抜き差ししても読み直す。

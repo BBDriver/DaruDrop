@@ -193,12 +193,10 @@ app.whenReady().then(async () => {
 
   // 出力デバイス名を表示するため、メディア権限の確認だけ許可する（マイクは使わない）
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => {
-    // MIDI コントローラー（F-5）はノート・CC を読むだけ（sysex は使わない）
-    // （Chromium は MIDI の利用そのものを midiSysex の許可として尋ねることがあるので、両方を通す）
-    return permission === 'media' || permission === 'speaker-selection' || permission === 'midi' || permission === 'midiSysex'
+    return permission === 'media' || permission === 'speaker-selection'
   })
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
-    cb(permission === 'speaker-selection' || permission === 'midi' || permission === 'midiSysex')
+    cb(permission === 'speaker-selection')
   })
 
   controlWindow = createControlWindow()

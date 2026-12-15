@@ -117,26 +117,8 @@ describe('動画のレイヤー（L-3）と素材の入れ替え（L-7）', () =
   })
 })
 
-import { findBinding, learnBinding, parseMidi, sanitizeMidiBindings } from '../src/shared/midi'
 import { autoOrder, bpmDistance, keyDistance } from '../src/shared/autoOrder'
 import { filterBySet, sanitizeVjSets } from '../src/shared/vjSet'
-
-describe('MIDI（F-5）', () => {
-  it('ノート・CC を読む（ほかは捨てる）', () => {
-    expect(parseMidi([0x91, 36, 127])).toEqual({ type: 'note', channel: 1, number: 36, value: 1 })
-    expect(parseMidi([0x81, 36, 64])).toEqual({ type: 'note', channel: 1, number: 36, value: 0 })
-    expect(parseMidi([0xb0, 7, 0])).toEqual({ type: 'cc', channel: 0, number: 7, value: 0 })
-    expect(parseMidi([0xf8])).toBeNull()
-  })
-  it('LEARN は同じメッセージに付いていた操作を外す', () => {
-    const ev = { type: 'note' as const, channel: 0, number: 36, value: 1 }
-    let b = learnBinding([], 'mixNow', ev)
-    b = learnBinding(b, 'tap', ev)
-    expect(b).toEqual([{ action: 'tap', type: 'note', channel: 0, number: 36 }])
-    expect(findBinding(b, ev)?.action).toBe('tap')
-    expect(sanitizeMidiBindings([...b, { action: 'xx', type: 'cc', channel: 0, number: 1 }, { action: 'hold', type: 'cc', channel: 20, number: 1 }])).toEqual(b)
-  })
-})
 
 describe('曲順のおまかせ（F-4）', () => {
   it('キーの遠さ・BPM の遠さ（倍・半分は近い）', () => {
