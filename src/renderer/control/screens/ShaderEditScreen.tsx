@@ -168,6 +168,16 @@ export function ShaderEditScreen() {
   const [resetKey, setResetKey] = useState(0)
   const [saveAs, setSaveAs] = useState<string | null>(null)
   const editor = useRef<GlslEditorHandle>(null)
+  // SHADERS のエラーの行から開いたら、その行へ（S-6）
+  const gotoLine = useShaderEdit((s) => s.gotoLine)
+  useEffect(() => {
+    if (gotoLine === null) return
+    const t = window.setTimeout(() => {
+      editor.current?.gotoLine(gotoLine)
+      useShaderEdit.setState({ gotoLine: null })
+    }, 50)
+    return () => window.clearTimeout(t)
+  }, [gotoLine])
   const renderer = useRef<ShaderRenderer | null>(null)
 
   // 打つのを 0.3 秒止めたらコンパイルする

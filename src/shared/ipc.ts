@@ -116,7 +116,7 @@ export interface DaruApi {
 
   shaders: {
     get(): Promise<ShaderLibrarySnapshot>
-    updateMeta(id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded' | 'energyRange'>): Promise<ShaderInfo | null>
+    updateMeta(id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded' | 'energyRange' | 'tags'>): Promise<ShaderInfo | null>
     /** シェーダーファイルを既定のエディタで開く */
     openFile(id: string): Promise<void>
     openFolder(): Promise<void>

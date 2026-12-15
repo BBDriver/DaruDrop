@@ -1,4 +1,5 @@
 import type { VisualRule } from './visualRule'
+import type { ShaderUsage } from './shaderInfo'
 import type { MidiBinding } from './midi'
 import type { VjSet } from './vjSet'
 import type { Layer } from './layers'
@@ -157,6 +158,8 @@ export interface Settings {
   vjSets: VjSet[]
   /** 今使っているセット。null は全部 */
   vjSetActive: string | null
+  /** シェーダーを出した時刻と回数（S-9 の並べ方） */
+  shaderUsage: ShaderUsage
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -203,6 +206,7 @@ export const DEFAULT_SETTINGS: Settings = {
   midi: [],
   vjSets: [],
   vjSetActive: null,
+  shaderUsage: {},
 }
 
 export interface LibrarySnapshot {

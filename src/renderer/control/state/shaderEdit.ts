@@ -53,6 +53,8 @@ interface ShaderEditState {
   external: string | null
   /** 戻る先の画面 */
   returnTo: Screen
+  /** 開いたらこの行へ飛ぶ（S-6。1 始まり）。飛んだら null */
+  gotoLine: number | null
   versions: ShaderVersion[]
   saving: boolean
   /** Image 以外のパス（G-2）。保存してあるものと、編集中のもの */
@@ -74,6 +76,7 @@ export const useShaderEdit = create<ShaderEditState>(() => ({
   params: [],
   external: null,
   returnTo: 'SHADERS',
+  gotoLine: null,
   versions: [],
   saving: false,
   basePasses: {},
@@ -184,7 +187,7 @@ export function editParamValues(params: ShaderParam[]): ParamValues {
 }
 
 /** エディタを開く。id が null なら新しいシェーダー */
-export function openShaderEditor(id: string | null): void {
+export function openShaderEditor(id: string | null, line: number | null = null): void {
   const sh = useShaders.getState().list.find((x) => x.id === id)
   const returnTo = useUi.getState().screen === 'EDITOR' ? useShaderEdit.getState().returnTo : useUi.getState().screen
   const source = sh ? sh.source : NEW_SHADER_TEMPLATE
@@ -205,6 +208,7 @@ export function openShaderEditor(id: string | null): void {
     tab: 'image',
     external: null,
     returnTo,
+    gotoLine: line,
     versions: [],
     saving: false,
   })

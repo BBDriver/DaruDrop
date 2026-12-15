@@ -362,6 +362,19 @@ export class ShaderRenderer {
   mouse: [number, number] | null = null
 
   /** beat と nowMs はレイヤーと仕上げ（scene）に使う */
+  /** n フレーム描いて、GPU が描き終わるまでの 1 フレームの時間（ms）を測る（S-7。重さの目安） */
+  timeFrames(u: Omit<ShaderUniforms, 'width' | 'height'>, n = 4): number {
+    // finish は待たずに返ることがあるので、1 画素読んで描き終わるのを待つ
+    const px = new Uint8Array(4)
+    const sync = (): void => this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, px)
+    this.render(u)
+    sync()
+    const t0 = performance.now()
+    for (let i = 0; i < n; i++) this.render({ ...u, time: u.time + i / 60 })
+    sync()
+    return (performance.now() - t0) / n
+  }
+
   render(u: Omit<ShaderUniforms, 'width' | 'height'>, beat: BeatValues = NO_BEAT, nowMs = performance.timeOrigin + performance.now()): void {
     if (this.lost) return
     this.timeDelta = this.lastTime === null ? 0 : Math.max(0, u.time - this.lastTime)

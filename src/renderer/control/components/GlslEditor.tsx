@@ -48,6 +48,8 @@ export interface GlslEditorHandle {
   /** 中身をまるごと入れ替える（Ctrl+Z で戻せる） */
   replaceAll(text: string): void
   focus(): void
+  /** その行（1 始まり）へカーソルを移して見せる（S-6） */
+  gotoLine(line: number): void
   /** カーソルのある行（0 始まり） */
   cursorLine(): number
 }
@@ -155,6 +157,13 @@ export const GlslEditor = forwardRef<
     },
     focus() {
       view.current?.focus()
+    },
+    gotoLine(line) {
+      const v = view.current
+      if (!v) return
+      const l = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines))
+      v.dispatch({ selection: { anchor: l.from, head: l.to }, effects: EditorView.scrollIntoView(l.from, { y: 'center' }) })
+      v.focus()
     },
     cursorLine() {
       const v = view.current

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { cleanTags, costAt1080 } from '@shared/shaderInfo'
 import type { ShaderFade } from '../../gfx/ShaderRenderer'
 import type { ShaderLibrarySnapshot } from '@shared/ipc'
 import type { OutputState } from '@shared/output'
@@ -31,6 +32,8 @@ interface ShadersState {
   errors: Record<string, string>
   /** サムネイル（id → dataURL） */
   thumbnails: Record<string, string>
+  /** 1080p で描いたときの 1 フレームの時間の見込み（ms、S-7） */
+  costs: Record<string, number>
   output: OutputState
   stats: OutputStats | null
   /** ビートロック中、次の小節の頭で切り替える予定のシェーダー */
@@ -64,6 +67,8 @@ interface ShadersState {
   step(dir: 1 | -1): void
   toggleFavorite(id: string): void
   toggleExcluded(id: string): void
+  /** タグ（S-4）。シェーダーは同名の JSON、シーンは scenes に書く */
+  setTags(id: string, tags: string[]): void
 }
 
 let pendingTimer: number | null = null
@@ -86,6 +91,7 @@ export const useShaders = create<ShadersState>((set, get) => {
     set((st) => ({
       thumbnails: Object.fromEntries(Object.entries(st.thumbnails).filter(([k]) => alive.has(k))),
       errors: Object.fromEntries(Object.entries(st.errors).filter(([k]) => alive.has(k))),
+      costs: Object.fromEntries(Object.entries(st.costs).filter(([k]) => alive.has(k))),
     }))
     const cur = get().currentId
     if (!cur || !alive.has(cur)) {
@@ -107,6 +113,7 @@ export const useShaders = create<ShadersState>((set, get) => {
     currentId: null,
     errors: {},
     thumbnails: {},
+    costs: {},
     output: { open: false, fullscreen: false, displayId: null },
     stats: null,
     pendingId: null,
@@ -213,6 +220,12 @@ export const useShaders = create<ShadersState>((set, get) => {
       if (s && isSceneKey(id)) return updateScene(sceneIdOf(id), { excluded: !s.excluded })
       if (s) void window.daru.shaders.updateMeta(id, { excluded: !s.excluded })
     },
+
+    setTags(id, tags) {
+      const clean = cleanTags(tags)
+      if (isSceneKey(id)) return updateScene(sceneIdOf(id), { tags: clean })
+      void window.daru.shaders.updateMeta(id, { tags: clean })
+    },
   }
 })
 
@@ -266,6 +279,9 @@ export function setShaderError(id: string, error: string | null): void {
 let thumbRenderer: ShaderRenderer | null = null
 const THUMB_W = 240
 const THUMB_H = 135
+/** 重さを測るときの大きさ（S-7） */
+const COST_W = 640
+const COST_H = 360
 
 async function renderThumbnails(shaders: ShaderInfo[]): Promise<void> {
   if (shaders.length === 0) return
@@ -284,9 +300,14 @@ async function renderThumbnails(shaders: ShaderInfo[]): Promise<void> {
       continue
     }
     setShaderError(s.id, null)
-    r.render(makeUniforms(4.2, { bass: 0.7, mid: 0.5, high: 0.4, level: 0.6 }))
+    const u = makeUniforms(4.2, { bass: 0.7, mid: 0.5, high: 0.4, level: 0.6 })
+    // 重さ（S-7）：サムネイルより大きめに描いて測り、1080p の見込みにする
+    r.resize(COST_W, COST_H)
+    const cost = costAt1080(r.timeFrames(u), COST_W, COST_H)
+    r.resize(THUMB_W, THUMB_H)
+    r.render(u)
     const url = (r.canvas as HTMLCanvasElement).toDataURL('image/png')
-    useShaders.setState((st) => ({ thumbnails: { ...st.thumbnails, [s.id]: url } }))
+    useShaders.setState((st) => ({ thumbnails: { ...st.thumbnails, [s.id]: url }, costs: { ...st.costs, [s.id]: Math.round(cost * 10) / 10 } }))
     // 一度にたくさん描いて操作が固まらないよう、1枚ごとに手を離す
     await new Promise((res2) => setTimeout(res2, 0))
   }

@@ -3092,3 +3092,64 @@ input[type='range'] {
   margin-bottom: 6px;
   border-bottom: var(--line);
 }
+
+/* SHADERS の小物（S-3〜S-9） */
+.shaders__sort {
+  flex: none;
+  width: 150px;
+}
+.shader-card__live {
+  position: absolute;
+  inset: 0;
+}
+.shader-card__live > * {
+  width: 100%;
+  height: 100%;
+}
+.shader-card__heavy {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+}
+.errlines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.errlines__item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  align-items: start;
+}
+.errlines__ctx {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 4px 6px;
+  border: var(--line-soft);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: pre;
+  overflow-x: auto;
+}
+.tagedit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.tagedit__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.tagedit__input {
+  width: 120px;
+  height: 24px;
+}
+.inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}

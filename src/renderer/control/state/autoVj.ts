@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { countUse } from '@shared/shaderInfo'
 import { filterBySet } from '@shared/vjSet'
 import { emitLayerSwap } from './layerSwap'
 import { fxCut } from './layers'
@@ -62,6 +63,9 @@ export const VJ_LOG_MAX = 200
 /** 切り替えを記録する（A-4） */
 function logSwitch(id: string, reason: VjLogEntry['reason']): void {
   useAutoVj.setState((s) => ({ log: [{ at: Date.now(), id, reason }, ...s.log].slice(0, VJ_LOG_MAX) }))
+  // 並べ方（S-9）の「最近使った・よく使った」に数える
+  const lib = useLibrary.getState()
+  lib.updateSettings({ shaderUsage: countUse(lib.settings.shaderUsage, id, Date.now()) })
 }
 
 export const useAutoVj = create<AutoVjStatus>(() => ({ lastReason: null, barsSince: 0, energy: 0, switches: 0, hold: false, rule: null, timeline: null, log: [] }))

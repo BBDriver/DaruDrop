@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { sanitizeUsage } from '@shared/shaderInfo'
 import { sanitizeMidiBindings } from '@shared/midi'
 import { sanitizeVjSets } from '@shared/vjSet'
 import { pathKey, remapPlaylists, remapTransitions } from '@shared/trackMerge'
@@ -59,7 +60,7 @@ export class LibraryStore {
     ])
     this.tracks = new Map((t.tracks ?? []).map((tr) => [tr.id, normalizeTrack(tr)]))
     this.playlists = p.playlists ?? []
-    this.settings = { ...DEFAULT_SETTINGS, ...s, layers: sanitizeLayers(s.layers), scenes: sanitizeScenes(s.scenes), midi: sanitizeMidiBindings(s.midi), vjSets: sanitizeVjSets(s.vjSets) }
+    this.settings = { ...DEFAULT_SETTINGS, ...s, layers: sanitizeLayers(s.layers), scenes: sanitizeScenes(s.scenes), midi: sanitizeMidiBindings(s.midi), vjSets: sanitizeVjSets(s.vjSets), shaderUsage: sanitizeUsage(s.shaderUsage) }
     this.transitions = new Map((tr.transitions ?? []).map((x) => [transitionKey(x.fromId, x.toId), x]))
   }
 

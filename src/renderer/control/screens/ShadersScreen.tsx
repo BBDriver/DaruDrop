@@ -1,4 +1,5 @@
 import { openShaderEditor } from '../state/shaderEdit'
+import { errorLines, HEAVY_MS, sortShaders, usedInputs, type ShaderSort } from '@shared/shaderInfo'
 import { askConfirm } from '../components/ConfirmDialog'
 import type { VjSet } from '@shared/vjSet'
 import { deleteVjSet, newVjSet, renameVjSet, setActiveVjSet, toggleInVjSet } from '../state/vjSets'
@@ -23,19 +24,23 @@ export function ShadersScreen() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('ALL')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [sort, setSort] = useState<ShaderSort>('name')
+  const usage = useLibrary((s) => s.settings.shaderUsage)
+  const costs = useShaders((s) => s.costs)
   const cand = useVjCandidates()
   const activeSet = useLibrary((s) => s.settings.vjSets.find((x) => x.id === s.settings.vjSetActive) ?? null)
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return list.filter((s) => {
+    const filtered = list.filter((s) => {
       if (filter === 'FAVORITES' && !s.favorite) return false
       if (filter === 'ERRORS' && !errors[s.id]) return false
       if (filter === 'EXCLUDED' && !s.excluded) return false
       if (!q) return true
       return `${s.name} ${s.fileName} ${s.tags.join(' ')}`.toLowerCase().includes(q)
     })
-  }, [list, query, filter, errors])
+    return sortShaders(filtered, sort, usage)
+  }, [list, query, filter, errors, sort, usage])
 
   const selected = list.find((s) => s.id === (selectedId ?? currentId)) ?? null
 
@@ -56,6 +61,12 @@ export function ShadersScreen() {
               </button>
             ))}
           </div>
+          <select className="mixselect shaders__sort" value={sort} onChange={(e) => setSort(e.target.value as ShaderSort)} aria-label="並べ方" title="並べ方">
+            <option value="name">名前順</option>
+            <option value="energy">盛り上がりの範囲順</option>
+            <option value="recent">最近使った順</option>
+            <option value="count">よく使った順</option>
+          </select>
           <span className="mono small dim ellipsis shaders__folder" title={folder}>
             {folder}
           </span>
@@ -90,6 +101,7 @@ export function ShadersScreen() {
                 onSelect={() => setSelectedId(s.id)}
                 onOutput={() => useShaders.getState().select(s.id)}
                 set={activeSet}
+                cost={costs[s.id]}
               />
             ))}
             {shown.length === 0 && <div className="empty small">条件に合うシェーダーがありません。</div>}
@@ -152,6 +164,7 @@ function ShaderCard({
   onSelect,
   onOutput,
   set,
+  cost,
 }: {
   shader: ShaderInfo
   thumb: string | undefined
@@ -164,17 +177,34 @@ function ShaderCard({
   onOutput: () => void
   /** 使っているセット（A-6）。あれば札にセットに入れるボタンを出す */
   set: VjSet | null
+  /** 1080p の 1 フレームの見込み（ms、S-7） */
+  cost: number | undefined
 }) {
   const inSet = !!set && set.ids.includes(shader.id)
+  // 乗せている間だけ動かす（S-3。ずっと動かすと重い）
+  const [hover, setHover] = useState(false)
+  const silent = useMemo(() => usedInputs(shader.source + (shader.passes ? '\n' + Object.values(shader.passes).join('\n') : '')).length === 0, [shader])
   return (
     <div
       className={`shader-card ${selected ? 'is-selected' : ''} ${shader.excluded ? 'is-excluded' : ''} ${set && !inSet ? 'is-outset' : ''}`}
       onClick={onSelect}
       onDoubleClick={onOutput}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
       title="ダブルクリックで出力"
     >
       <div className="shader-card__thumb">
         {thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="label">{error ? 'COMPILE ERROR' : '…'}</span>}
+        {hover && !error && (
+          <div className="shader-card__live">
+            <ShaderPreview shaderId={shader.id} overlay={isSceneKey(shader.id) ? 'all' : 'texOnly'} liveFx={false} />
+          </div>
+        )}
+        {cost !== undefined && cost > HEAVY_MS && (
+          <span className="tag tag--error shader-card__heavy" title={`1080p で 1 フレーム約 ${cost.toFixed(1)}ms の見込み（16.7ms を超えると 60fps が出ない）。JSON の renderScale を下げると軽くなります`}>
+            HEAVY
+          </span>
+        )}
         {onAir && <span className="shader-card__onair label">ON AIR</span>}
         {error && <span className="tag tag--error shader-card__err">ERROR</span>}
         {candidate && (
@@ -210,6 +240,7 @@ function ShaderCard({
       </div>
       <div className="shader-card__tags mono small dim ellipsis">
         {shader.excluded ? 'EXCLUDED · ' : ''}
+        {silent ? 'NO AUDIO · ' : ''}
         {shader.tags.join(' · ') || '—'}
       </div>
     </div>
@@ -266,7 +297,7 @@ function ShaderDetail({ shader, energy, candidate }: { shader: ShaderInfo; energ
       {error && (
         <section className="detail__block detail__error">
           <span className="label">COMPILE ERROR</span>
-          <pre>{error}</pre>
+          <ErrorLines id={shader.id} text={error} source={shader.source} />
           <p className="small dim">直前のシェーダーを表示し続けています。保存すると自動で読み直します。</p>
         </section>
       )}
@@ -277,14 +308,104 @@ function ShaderDetail({ shader, energy, candidate }: { shader: ShaderInfo; energ
         </section>
       )}
 
-      <section className="detail__block">
-        <span className="label">TAGS</span>
-        <div className="small">{shader.tags.join(', ') || '—'}</div>
-      </section>
+      <TagsEditor shader={shader} />
+      <InputsAndCost shader={shader} />
 
       <EnergyRangeEditor shader={shader} energy={energy} candidate={candidate} />
       <ParamsEditor shader={shader} />
     </div>
+  )
+}
+
+/** エラーの行（S-6）：行番号を押すとエディタでその行を開く。前後の行も出す */
+function ErrorLines({ id, text, source }: { id: string; text: string; source: string }) {
+  const lines = source.split(/\r?\n/)
+  return (
+    <div className="errlines">
+      {errorLines(text).map((e, i) => (
+        <div key={i} className="errlines__item">
+          {e.line !== null ? (
+            <button className="btn btn--small errlines__go" onClick={() => openShaderEditor(id, e.line)} title="エディタでこの行を開く">
+              L{e.line}
+            </button>
+          ) : (
+            <span className="mono small dim">—</span>
+          )}
+          <span className="small">{e.message}</span>
+          {e.line !== null && e.line <= lines.length && (
+            <pre className="errlines__ctx">
+              {[e.line - 1, e.line, e.line + 1]
+                .filter((n) => n >= 1 && n <= lines.length)
+                .map((n) => `${String(n).padStart(4)}${n === e.line ? ' >' : '  '} ${lines[n - 1]}`)
+                .join('\n')}
+            </pre>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** タグ（S-4）：足す・消す。シェーダーは同名の JSON に書く */
+function TagsEditor({ shader }: { shader: ShaderInfo }) {
+  const [text, setText] = useState('')
+  const add = (): void => {
+    const t = text.trim()
+    if (!t) return
+    useShaders.getState().setTags(shader.id, [...shader.tags, ...t.split(/[,、\s]+/)])
+    setText('')
+  }
+  return (
+    <section className="detail__block">
+      <span className="label">TAGS</span>
+      <div className="tagedit">
+        {shader.tags.map((t) => (
+          <span key={t} className="tag tagedit__tag">
+            {t}
+            <button className="icon-btn" onClick={() => useShaders.getState().setTags(shader.id, shader.tags.filter((x) => x !== t))} aria-label={`${t} を消す`}>
+              ✕
+            </button>
+          </span>
+        ))}
+        <input
+          className="input tagedit__input"
+          value={text}
+          placeholder="タグを足す"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') add()
+          }}
+          onBlur={add}
+        />
+      </div>
+      <p className="small dim">曲の指定（A-5）やセットで、タグで選べます。</p>
+    </section>
+  )
+}
+
+/** 使っている音・拍の値（S-5）と重さ（S-7） */
+function InputsAndCost({ shader }: { shader: ShaderInfo }) {
+  const cost = useShaders((s) => s.costs[shader.id])
+  const used = useMemo(() => usedInputs(shader.source + (shader.passes ? '\n' + Object.values(shader.passes).join('\n') : '')), [shader])
+  return (
+    <section className="detail__block">
+      <span className="label">INPUTS</span>
+      <div className="inputs">
+        {used.length === 0 ? (
+          <span className="small">音・拍の値を使っていません（音に反応しない）</span>
+        ) : (
+          used.map((n) => (
+            <span key={n} className="tag mono">
+              {n}
+            </span>
+          ))
+        )}
+      </div>
+      <div className="small">
+        重さ：{cost === undefined ? '—' : `1080p で 1 フレーム約 ${cost.toFixed(1)} ms の見込み`}
+        {cost !== undefined && cost > HEAVY_MS && <span className="tr-warn"> · 重い。JSON の "renderScale": 0.5 で軽くなります{shader.renderScale ? `（今 ${shader.renderScale}）` : ''}</span>}
+      </div>
+    </section>
   )
 }
 

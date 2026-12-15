@@ -1,4 +1,5 @@
 import { promises as fs, watch, type FSWatcher } from 'node:fs'
+import { cleanTags } from '@shared/shaderInfo'
 import { basename, extname, join } from 'node:path'
 import {
   SHADER_EXTENSIONS,
@@ -111,7 +112,7 @@ export class ShaderLibrary {
   }
 
   /** お気に入り・除外を同名 JSON に書く（ほかの項目は残す） */
-  async updateMeta(id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded' | 'energyRange'>): Promise<ShaderInfo | null> {
+  async updateMeta(id: string, patch: Pick<ShaderMeta, 'favorite' | 'excluded' | 'energyRange' | 'tags'>): Promise<ShaderInfo | null> {
     const s = this.shaders.find((x) => x.id === id)
     if (!s) return null
     const jsonPath = join(this.folder, `${basename(s.fileName, extname(s.fileName))}.json`)
@@ -124,6 +125,7 @@ export class ShaderLibrary {
     const next = { ...current }
     if (typeof patch.favorite === 'boolean') next.favorite = patch.favorite
     if (typeof patch.excluded === 'boolean') next.excluded = patch.excluded
+    if (Array.isArray(patch.tags)) next.tags = cleanTags(patch.tags)
     const r = patch.energyRange
     if (Array.isArray(r) && r.length === 2 && r.every((v) => typeof v === 'number' && Number.isFinite(v))) {
       const lo = Math.min(1, Math.max(0, Math.min(r[0], r[1])))

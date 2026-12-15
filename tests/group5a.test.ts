@@ -167,3 +167,37 @@ describe('シェーダーのセット（A-6）', () => {
     expect(sanitizeVjSets([{ id: 's', name: ' ', ids: ['a', 'a', 3] }, { id: 's' }])).toEqual([{ id: 's', name: 'SET', ids: ['a'] }])
   })
 })
+
+import { cleanTags, costAt1080, countUse, errorLines, sortShaders, usedInputs } from '../src/shared/shaderInfo'
+
+describe('SHADERS の小物（S-4〜S-9）', () => {
+  it('使っている音・拍の値を拾う（コメントは数えない）', () => {
+    expect(usedInputs('float b = u_bass; // u_high\n/* u_beat */ vec3 c = u_keyColor[0];')).toEqual(['u_bass', 'u_keyColor'])
+    expect(usedInputs('void main(){ fragColor = vec4(1.0); }')).toEqual([])
+  })
+  it('エラーの行を取り出す', () => {
+    expect(errorLines("L12: 'x' : undeclared\nCommon L3: bad\nsomething")).toEqual([
+      { line: 12, message: "'x' : undeclared" },
+      { line: null, message: 'Common L3: bad' },
+      { line: null, message: 'something' },
+    ])
+  })
+  it('重さを 1080p に直す・タグを整える', () => {
+    expect(costAt1080(1, 640, 360)).toBe(9)
+    expect(cleanTags([' a ', 'a', '', 3, 'b'])).toEqual(['a', 'b'])
+  })
+  it('並べ方', () => {
+    const list = [
+      { id: 'b', name: 'B', energyRange: [0.5, 1] as [number, number] },
+      { id: 'a', name: 'A', energyRange: [0, 1] as [number, number] },
+      { id: 'c', name: 'C', energyRange: [0.2, 0.4] as [number, number] },
+    ]
+    let u = countUse({}, 'c', 1)
+    u = countUse(u, 'b', 2)
+    u = countUse(u, 'c', 3)
+    expect(sortShaders(list, 'name', u).map((x) => x.id)).toEqual(['a', 'b', 'c'])
+    expect(sortShaders(list, 'energy', u).map((x) => x.id)).toEqual(['a', 'c', 'b'])
+    expect(sortShaders(list, 'recent', u).map((x) => x.id)).toEqual(['c', 'b', 'a'])
+    expect(sortShaders(list, 'count', u).map((x) => x.id)).toEqual(['c', 'b', 'a'])
+  })
+})
