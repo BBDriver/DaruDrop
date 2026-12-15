@@ -194,3 +194,16 @@ describe('時間に掛けている値（音で動かすときの注意）', () =
     expect(multipliesTime('// t * u_glow\nfloat a = u_glow;', 'u_glow')).toBe(false)
   })
 })
+
+import { addMissingUniforms } from '../src/shared/shader'
+
+describe('#version から書いたシェーダーに、使っている値の宣言を足す', () => {
+  it('使っていて宣言していないものだけ、精度の行の後ろに足し、#line で行番号を戻す', () => {
+    const src = '#version 300 es\nprecision highp float;\nuniform float u_time;\nout vec4 fragColor;\nvoid main(){ fragColor = vec4(u_keyColor[0] * u_time, 1.0); }'
+    const out = addMissingUniforms(src).split('\n')
+    expect(out[2]).toBe('uniform vec3 u_keyColor[3];')
+    expect(out[3]).toBe('#line 3')
+    expect(out.filter((l) => l.includes('uniform float u_time')).length).toBe(1)
+    expect(addMissingUniforms('#version 300 es\nprecision highp float;\nvoid main(){}')).toBe('#version 300 es\nprecision highp float;\nvoid main(){}')
+  })
+})

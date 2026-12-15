@@ -3175,3 +3175,22 @@ input[type='range'] {
   padding: 8px;
   text-align: center;
 }
+
+/* エディタのエラーの行（押すとその行へ） */
+.sedit__errline {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sedit__errline:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.sedit__errline:disabled {
+  cursor: default;
+}

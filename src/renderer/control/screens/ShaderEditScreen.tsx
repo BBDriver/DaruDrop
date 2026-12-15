@@ -169,6 +169,16 @@ export function ShaderEditScreen() {
   const [resetKey, setResetKey] = useState(0)
   const [saveAs, setSaveAs] = useState<string | null>(null)
   const editor = useRef<GlslEditorHandle>(null)
+  // エラーの欄の高さの分だけ、コードの欄を上に縮める（エラーがコードに被らないように）
+  const errRef = useRef<HTMLDivElement>(null)
+  const [errH, setErrH] = useState(0)
+  useEffect(() => {
+    const el = errRef.current
+    if (!el) return setErrH(0)
+    const ro = new ResizeObserver(() => setErrH(Math.round(el.getBoundingClientRect().height)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  })
   // SHADERS のエラーの行から開いたら、その行へ（S-6）
   const gotoLine = useShaderEdit((s) => s.gotoLine)
   useEffect(() => {
@@ -414,7 +424,7 @@ export function ShaderEditScreen() {
               liveFx={false}
               followOutput={live.on}
             />
-            <div className="sedit__code" style={{ ['--chip' as string]: chip }} hidden={!showCode}>
+            <div className="sedit__code" style={{ ['--chip' as string]: chip, bottom: errors.length > 0 ? errH : 0 }} hidden={!showCode}>
               {tab !== 'json' ? (
                 <GlslEditor
                   key={tab}
@@ -431,10 +441,22 @@ export function ShaderEditScreen() {
               )}
             </div>
             {errors.length > 0 && (
-              <div className="sedit__err mono small">
-                コンパイルエラー · 直前の映像を出し続けています
+              <div className="sedit__err mono small" ref={errRef}>
+                コンパイルエラー · 直前の映像を出し続けています（行を押すとその行へ）
                 {errors.slice(0, 3).map((e, i) => (
-                  <div key={i}>{e.line !== null ? `${e.pass === 'image' ? '' : PASS_LABEL[e.pass] + ' '}${e.line} 行目：${e.message}` : e.message}</div>
+                  <button
+                    key={i}
+                    className="sedit__errline"
+                    disabled={e.line === null}
+                    onClick={() => {
+                      if (e.line === null) return
+                      if (e.pass !== tab) setTab(e.pass)
+                      const line = e.line
+                      window.setTimeout(() => editor.current?.gotoLine(line), e.pass !== tab ? 60 : 0)
+                    }}
+                  >
+                    {e.line !== null ? `${e.pass === 'image' ? '' : PASS_LABEL[e.pass] + ' '}${e.line} 行目：${e.message}` : e.message}
+                  </button>
                 ))}
               </div>
             )}

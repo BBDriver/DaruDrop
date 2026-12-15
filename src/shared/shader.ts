@@ -231,7 +231,7 @@ export interface BuildOptions {
 export const COMMON_SOURCE_NO = 1
 
 export function buildFragmentSource(source: string, opts: BuildOptions = {}): string {
-  if (/^\s*#version/m.test(source)) return source
+  if (/^\s*#version/m.test(source)) return addMissingUniforms(source)
   const body = adaptCommonGlsl(source.replace(/^﻿/, ''))
   const header = HEADER_TOP + (opts.channelUniforms ? CHANNEL_UNIFORMS : CHANNEL_DEFINES)
   const common = opts.common?.trim() ? `#line 1 ${COMMON_SOURCE_NO}\n${adaptCommonGlsl(opts.common.replace(/^﻿/, ''))}\n` : ''
@@ -240,6 +240,34 @@ export function buildFragmentSource(source: string, opts: BuildOptions = {}): st
     return head + body + (opts.keepAlpha ? MAIN_IMAGE_FOOTER_ALPHA : MAIN_IMAGE_FOOTER)
   }
   return head + body
+}
+
+/** アプリが渡す uniform の宣言（名前 → 宣言の行） */
+const OWN_DECLS = new Map(
+  HEADER_TOP.split('\n')
+    .map((l) => /^uniform\s+\w+\s+(\w+)/.exec(l))
+    .filter((m): m is RegExpExecArray => !!m)
+    .map((m) => [m[1], m.input]),
+)
+
+/**
+ * #version から自分で書いたシェーダー：宣言はそのまま使い、アプリの値（u_keyColor など）のうち
+ * 使っているのに宣言していないものだけを足す。行番号がずれないよう、足した後に #line で戻す
+ */
+export function addMissingUniforms(source: string): string {
+  const lines = source.replace(/^\uFEFF/, '').split('\n')
+  const body = source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/.*$/gm, ' ')
+  const declared = new Set<string>()
+  for (const m of body.matchAll(/\buniform\s+(?:(?:lowp|mediump|highp)\s+)?\w+\s+(\w+)/g)) declared.add(m[1])
+  const add = [...OWN_DECLS].filter(([name]) => !declared.has(name) && new RegExp(`\\b${name}\\b`).test(body)).map(([, decl]) => decl)
+  if (add.length === 0) return source
+  // float の精度を決めた行の後ろに足す（無ければ #version の後ろに精度も足す）
+  let at = lines.findIndex((l) => /^\s*precision\s+\w+\s+float\s*;/.test(l))
+  if (at < 0) {
+    at = lines.findIndex((l) => /^\s*#version/.test(l))
+    add.unshift('precision highp float;')
+  }
+  return [...lines.slice(0, at + 1), ...add, `#line ${at + 2}`, ...lines.slice(at + 1)].join('\n')
 }
 
 export interface GlslError {
