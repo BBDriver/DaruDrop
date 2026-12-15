@@ -51,11 +51,11 @@ export function mvMix(decks: MvDeck[]): { deck: MvDeck; alpha: number }[] {
 
 /**
  * 動画をいまの位置に合わせる方法。大きくずれていれば飛ぶ（seek）、少しなら速さで追いつく
- * （飛ぶとカクッとするので、0.15 秒までは速さを最大 ±10% 変えて詰める）
+ * （飛ぶとカクッとし、MP4 はキーフレームが遠いと時間もかかるので、0.5 秒までは速さを最大 ±10% 変えて詰める）
  */
 export function mvCorrection(current: number, target: number, rate: number): { seek: number | null; playbackRate: number } {
   const diff = current - target
-  if (Math.abs(diff) > 0.15) return { seek: target, playbackRate: rate }
+  if (Math.abs(diff) > 0.5) return { seek: target, playbackRate: rate }
   return { seek: null, playbackRate: Math.max(0.0625, rate * Math.min(1.1, Math.max(0.9, 1 - diff * 0.8))) }
 }
 

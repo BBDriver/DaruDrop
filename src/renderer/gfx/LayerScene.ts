@@ -56,7 +56,13 @@ interface ImageEntry {
 interface VideoEntry {
   el: HTMLVideoElement
   failed: boolean
+  /** 新しいフレームが出るたびに増える（そのときだけテクスチャを上げ直す） */
   version: number
+  /** この動画を使っている LayerScene の数（同じウィンドウの中では1つのデコードを共有する） */
+  refs: number
+  /** MV の位置合わせで最後に飛んだ時刻（続けて飛ばないように） */
+  seekAt: number
+  key: string
 }
 
 interface TextEntry {
@@ -122,6 +128,8 @@ export class LayerScene {
     const imgs = new Set<string>()
     const vids = new Set<string>()
     for (const l of this.layers) {
+      // 試し見（texOnly）は重ねて描かないので、シェーダーに渡すものだけ読む
+      if (this.mode === 'texOnly' && l.tex < 0) continue
       if (l.kind === 'image') imgs.add(this.fileOf(l))
       else if (l.kind === 'video') vids.add(this.fileOf(l))
     }
@@ -131,9 +139,9 @@ export class LayerScene {
         this.images.delete(f)
       }
     }
-    for (const [f, e] of this.videos) {
+    for (const [f, e] of [...this.videos]) {
       if (!vids.has(f)) {
-        disposeVideo(e.el)
+        releaseVideo(e)
         this.videos.delete(f)
       }
     }
@@ -151,14 +159,14 @@ export class LayerScene {
   /** MV のレイヤーがあれば、鳴っている曲の MV だけ読んでおき、要らなくなったものは捨てる */
   private syncMv(): void {
     const want = new Set<string>()
-    if (this.layers.some((l) => l.kind === 'mv')) for (const d of this.mv.decks) want.add(d.deck + '|' + d.file)
-    for (const [k, e] of this.mvVideos) {
+    if (this.layers.some((l) => l.kind === 'mv' && (this.mode === 'all' || l.tex >= 0))) for (const d of this.mv.decks) want.add(d.deck + '|' + d.file)
+    for (const [k, e] of [...this.mvVideos]) {
       if (!want.has(k)) {
-        disposeVideo(e.el)
+        releaseVideo(e)
         this.mvVideos.delete(k)
       }
     }
-    for (const k of want) if (!this.mvVideos.has(k)) this.mvVideos.set(k, makeVideo(k.slice(2), false))
+    for (const k of want) if (!this.mvVideos.has(k)) this.mvVideos.set(k, acquireVideo('mv:' + k, k.slice(2), false))
   }
 
   private fileOf(l: FileLayer): string {
@@ -193,9 +201,11 @@ export class LayerScene {
   reload(): void {
     for (const e of this.images.values()) e.bitmap?.close()
     this.images.clear()
-    for (const e of this.videos.values()) disposeVideo(e.el)
+    // 読み直し：次に借りるときは新しく作る（ファイルが差し替わっているかもしれない）
+    staleVideos()
+    for (const e of this.videos.values()) releaseVideo(e)
     this.videos.clear()
-    for (const e of this.mvVideos.values()) disposeVideo(e.el)
+    for (const e of this.mvVideos.values()) releaseVideo(e)
     this.mvVideos.clear()
     this.fonts.clear()
     this.setLayers(this.layers)
@@ -247,16 +257,16 @@ export class LayerScene {
     const e = this.videos.get(this.fileOf(l))
     if (!e || e.failed || e.el.readyState < 2 || e.el.videoWidth === 0) return null
     const rate = videoRate(l.meta, beat.bpm, beat.beatsPerBar, e.el.duration)
-    if (Math.abs(e.el.playbackRate - rate) > 0.005) e.el.playbackRate = rate
+    // 速さを細かく変え続けるとコマが乱れるので、1% を超えて変わったときだけ変える
+    if (Math.abs(e.el.playbackRate / rate - 1) > 0.01) e.el.playbackRate = rate
     if (e.el.paused) void e.el.play().catch(() => {})
-    e.version = versionSeq++
     return { source: e.el, version: e.version, width: e.el.videoWidth, height: e.el.videoHeight }
   }
 
   private loadVideo(file: string): void {
     if (this.videos.has(file)) return
-    const entry = makeVideo(file, true)
-    void entry.el.play().catch(() => {})
+    const entry = acquireVideo('loop:' + file, file, true)
+    if (entry.el.paused) void entry.el.play().catch(() => {})
     this.videos.set(file, entry)
   }
 
@@ -282,8 +292,12 @@ export class LayerScene {
       }
       if (d.running) {
         const c = mvCorrection(el.currentTime, target, d.rate)
-        if (c.seek !== null && !el.seeking) el.currentTime = c.seek
-        if (Math.abs(el.playbackRate - c.playbackRate) > 0.002) el.playbackRate = c.playbackRate
+        // 飛ぶのは続けてはしない（MP4 はキーフレームが遠いと飛ぶのに時間がかかり、飛び続けてカクカクになる）
+        if (c.seek !== null && !el.seeking && nowMs - e.seekAt > 1500) {
+          el.currentTime = c.seek
+          e.seekAt = nowMs
+        }
+        if (Math.abs(el.playbackRate / c.playbackRate - 1) > 0.01) el.playbackRate = c.playbackRate
         if (el.paused) void el.play().catch(() => {})
       } else {
         // 止めている：その位置の絵で止める
@@ -295,7 +309,6 @@ export class LayerScene {
     }
     for (const { deck: d, alpha } of mvMix(ready.map((r) => r.d))) {
       const e = ready.find((r) => r.d === d)!.e
-      e.version = versionSeq++
       out.push({ deck: d.deck, alpha, src: { source: e.el, version: e.version, width: e.el.videoWidth, height: e.el.videoHeight } })
     }
     // 聞こえなくなった方は止めておく
@@ -369,21 +382,69 @@ export class LayerScene {
   }
 }
 
-/** 動画の要素を作る（音は出さない）。loop は繰り返す動画（L-3）。MV は繰り返さない */
-function makeVideo(file: string, loop: boolean): VideoEntry {
+/**
+ * 同じウィンドウの中の動画（鍵 → 動画）。出力のプレビューと SCENES の下書きのように、同じ動画を
+ * 何か所かで使っても、デコードは1つで済ませる（1080p を何本もデコードすると重い）
+ */
+const videoPool = new Map<string, VideoEntry>()
+// 確認用に外から見られるようにする（__daruDebug と同じ）
+;(window as unknown as Record<string, unknown>).__daruVideos = videoPool
+
+/** 動画を借りる（無ければ作る）。音は出さない。loop は繰り返す動画（L-3）。MV は繰り返さない */
+function acquireVideo(key: string, file: string, loop: boolean): VideoEntry {
+  const have = videoPool.get(key)
+  if (have) {
+    have.refs++
+    return have
+  }
   const el = document.createElement('video')
   el.muted = true
   el.loop = loop
   el.playsInline = true
   el.preload = 'auto'
   el.crossOrigin = 'anonymous'
-  const entry: VideoEntry = { el, failed: false, version: versionSeq++ }
+  const entry: VideoEntry = { el, failed: false, version: versionSeq++, refs: 1, seekAt: -Infinity, key }
   el.addEventListener('error', () => {
     entry.failed = true
     console.warn(`[layers] 動画を読めません：${file}`)
   })
+  // 新しいフレームが出たときだけテクスチャを上げ直す（30fps の動画を 60fps で毎回上げ直さない）
+  const v = el as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }
+  if (v.requestVideoFrameCallback) {
+    const onFrame = (): void => {
+      if (entry.refs <= 0) return
+      entry.version = versionSeq++
+      v.requestVideoFrameCallback!(onFrame)
+    }
+    v.requestVideoFrameCallback(onFrame)
+    // 止めている間に位置を変えたとき
+    el.addEventListener('seeked', () => (entry.version = versionSeq++))
+  } else {
+    el.addEventListener('timeupdate', () => (entry.version = versionSeq++))
+  }
   el.src = assetUrl(file)
+  videoPool.set(key, entry)
   return entry
+}
+
+/** 借りた動画を返す。誰も使わなくなったら手放す */
+function releaseVideo(e: VideoEntry): void {
+  e.refs--
+  if (e.refs > 0) return
+  if (videoPool.get(e.key) === e) videoPool.delete(e.key)
+  disposeVideo(e.el)
+}
+
+let staleAt = -Infinity
+/**
+ * 素材を読み直したとき：今ある動画は、次に借りる人には渡さない（使っている所が返したら手放す）。
+ * 読み直しは同じウィンドウのプレビューが続けて呼ぶので、1 秒に1回だけにする（後の人が先の人の新しい動画を捨てないように）
+ */
+function staleVideos(): void {
+  const now = performance.now()
+  if (now - staleAt < 1000) return
+  staleAt = now
+  videoPool.clear()
 }
 
 /** 動画を止めて、読み込んだものを手放す */

@@ -13,6 +13,7 @@ describe('MV の位置', () => {
   })
   it('大きくずれたら飛び、少しなら速さで詰める', () => {
     expect(mvCorrection(5, 10, 1).seek).toBe(10)
+    expect(mvCorrection(9.7, 10, 1).seek).toBeNull()
     const behind = mvCorrection(9.95, 10, 1)
     expect(behind.seek).toBeNull()
     expect(behind.playbackRate).toBeGreaterThan(1)

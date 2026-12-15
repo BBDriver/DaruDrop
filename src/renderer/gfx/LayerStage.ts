@@ -85,7 +85,7 @@ export class LayerStage {
   private sceneFbo: WebGLFramebuffer | null = null
   private w = 0
   private h = 0
-  private textures = new Map<string, { tex: WebGLTexture; version: number }>()
+  private textures = new Map<string, { tex: WebGLTexture; version: number; w: number; h: number }>()
 
   constructor(private readonly gl: WebGL2RenderingContext, private readonly vao: WebGLVertexArrayObject | null) {
     this.quad = this.link(VS_QUAD, FS_LAYER, ['u_center', 'u_size', 'u_rot', 'u_aspect', 'u_tex', 'u_op'])
@@ -128,7 +128,7 @@ export class LayerStage {
     const gl = this.gl
     let e = this.textures.get(item.key)
     if (!e) {
-      e = { tex: gl.createTexture()!, version: -1 }
+      e = { tex: gl.createTexture()!, version: -1, w: 0, h: 0 }
       this.textures.set(item.key, e)
     }
     if (e.version !== item.version) {
@@ -138,10 +138,17 @@ export class LayerStage {
       const fromCanvas = !(typeof ImageBitmap !== 'undefined' && item.source instanceof ImageBitmap)
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, fromCanvas)
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, fromCanvas)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, item.source)
+      // 大きさが同じなら作り直さず中身だけ書き換える（動画は毎フレーム来るので、作り直すと重くメモリも荒れる）
+      if (e.w === item.width && e.h === item.height) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, item.source)
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, item.source)
+        setLinear(gl)
+        e.w = item.width
+        e.h = item.height
+      }
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-      setLinear(gl)
       e.version = item.version
     }
     return e.tex

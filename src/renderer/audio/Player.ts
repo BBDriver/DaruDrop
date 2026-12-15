@@ -220,7 +220,8 @@ export class Player {
     if (have) return have.done ?? Promise.resolve()
     const entry: { state: 'pending' | 'ready' | 'failed'; done?: Promise<void> } = { state: 'pending' }
     this.stretches.set(key, entry)
-    while (this.stretches.size > 8) this.stretches.delete(this.stretches.keys().next().value!)
+    // 1曲分で 100MB 近くになるので、多くは残さない（要らなくなった曲の分は pruneBuffers でも捨てる）
+    while (this.stretches.size > 4) this.stretches.delete(this.stretches.keys().next().value!)
     entry.done = stretchBuffer(this.ctx, buf, plan, engine)
       .then((r) => {
         if (this.stretches.has(key)) this.stretches.set(key, { state: 'ready', buffer: r.buffer, ms: r.ms })
@@ -1782,7 +1783,9 @@ export class Player {
   private pruneBuffers(): void {
     const keep = new Set<string>()
     /** 曲の再生用の音を残す。伸縮した音がまだできていなければ、元の音も残す（作るのに要る） */
+    const keepIds = new Set<string>()
     const keepTrack = (id: string, tempo: number): void => {
+      keepIds.add(id)
       const k = this.bufferKey(id, tempo)
       keep.add(k)
       if (k !== id && !this.readyCache.has(k)) keep.add(id)
@@ -1808,6 +1811,8 @@ export class Player {
       void job.then((g) => g.cancel()).catch(() => {})
     }
     for (const key of [...this.upgrading]) if (!keep.has(key)) this.upgrading.delete(key)
+    // つなぎ用の伸縮の結果（鍵は「入る曲@…」）：デッキ・今・次の曲のもの以外は捨てる
+    for (const key of [...this.stretches.keys()]) if (!keepIds.has(key.split('@')[0])) this.stretches.delete(key)
     // 波形は小さいので多めに残す（直近50曲）
     if (this.waveforms.size > 50) {
       for (const id of [...this.waveforms.keys()].slice(0, this.waveforms.size - 50)) {
