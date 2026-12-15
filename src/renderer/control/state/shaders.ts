@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { ShaderFade } from '../../gfx/ShaderRenderer'
 import type { ShaderLibrarySnapshot } from '@shared/ipc'
 import type { OutputState } from '@shared/output'
 import { shaderCode, type ShaderInfo } from '@shared/shader'
@@ -36,6 +37,8 @@ interface ShadersState {
   pendingId: string | null
   /** 最後の切り替えのクロスフェードの秒数（出力画面とプレビューが使う） */
   fadeSec: number
+  /** 最後の切り替えの切り替え方（V-7） */
+  fadeStyle: ShaderFade
   /** オートVJが一時的に動かしたパラメータ（保存しない。シェーダーが変わると消す） */
   paramShift: Record<string, ParamValues>
   /** オートVJの見た目の調整（色相のずれ・時間の速さ） */
@@ -50,7 +53,7 @@ interface ShadersState {
    * 出力するシェーダーを変える。ビートロック中は次の小節の頭まで待つ（now で待たない）。
    * fadeSec 秒かけてクロスフェードする（F-20）
    */
-  select(id: string, now?: boolean, fadeSec?: number): void
+  select(id: string, now?: boolean, fadeSec?: number, fadeStyle?: ShaderFade): void
   /** パラメータの値を変えて保存する（F-18） */
   setParam(id: string, name: string, value: number | number[] | boolean): void
   /** パラメータを初期値に戻す */
@@ -108,6 +111,7 @@ export const useShaders = create<ShadersState>((set, get) => {
     stats: null,
     pendingId: null,
     fadeSec: 0,
+    fadeStyle: 'fade',
     paramShift: {},
     look: { hue: 0, speed: 1 },
     live: null,
@@ -130,7 +134,7 @@ export const useShaders = create<ShadersState>((set, get) => {
       applySnapshot(snap)
     },
 
-    select(id, now = false, fadeSec = MANUAL_FADE_SEC) {
+    select(id, now = false, fadeSec = MANUAL_FADE_SEC, fadeStyle = 'fade') {
       if (pendingTimer !== null) {
         window.clearTimeout(pendingTimer)
         pendingTimer = null
@@ -143,7 +147,7 @@ export const useShaders = create<ShadersState>((set, get) => {
         pendingTimer = null
         set({ pendingId: null })
         if (get().currentId === id) return
-        set({ currentId: id, fadeSec, paramShift: {} })
+        set({ currentId: id, fadeSec, fadeStyle, paramShift: {} })
         if (!isLiveKey(id)) useLibrary.getState().updateSettings({ lastShaderId: id })
       }
       const wait = !now && useLibrary.getState().settings.beatLock ? msUntilNextBar() : null

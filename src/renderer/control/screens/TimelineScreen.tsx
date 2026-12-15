@@ -32,6 +32,13 @@ const FADES: [TimelineFade, string][] = [
   ['beat', '1 BEAT'],
   ['bar', '1 BAR'],
 ]
+/** 見せ方（V-7） */
+const STYLES: [NonNullable<TimelineSegment['style']>, string][] = [
+  ['fade', 'FADE'],
+  ['zoom', 'ZOOM'],
+  ['glitch', 'GLITCH'],
+  ['flash', 'FLASH'],
+]
 const SNAPS = [1, 2, 4, 8]
 /** 1小節の幅（拡大 1 のとき） */
 const BASE_PX = 10
@@ -518,6 +525,16 @@ function SegmentDetail({ seg, list, totalBars, snap, onPlay }: { seg: TimelineSe
             <div className="btn-group">
               {FADES.map(([v, n]) => (
                 <button key={v} className={`btn btn--small ${seg.fade === v ? 'is-on' : ''}`} onClick={() => patchSegment(seg.start, { fade: v })}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="params__row">
+            <span className="small">見せ方</span>
+            <div className="btn-group">
+              {STYLES.map(([v, n]) => (
+                <button key={v} className={`btn btn--small ${(seg.style ?? 'fade') === v ? 'is-on' : ''}`} disabled={seg.fade === 'cut'} onClick={() => patchSegment(seg.start, { style: v === 'fade' ? undefined : v })} title={seg.fade === 'cut' ? 'CUT のときは一瞬で切り替わる' : undefined}>
                   {n}
                 </button>
               ))}

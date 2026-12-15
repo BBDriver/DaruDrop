@@ -24,9 +24,9 @@ function send(msg: ToOutput): void {
 
 /** fade：前のシェーダーからクロスフェードするか（つなぎ直したときや保存し直しでは一瞬で） */
 function sendCurrentShader(fade = false): void {
-  const { list, currentId, fadeSec } = useShaders.getState()
+  const { list, currentId, fadeSec, fadeStyle } = useShaders.getState()
   const s = list.find((x) => x.id === currentId)
-  if (s) send({ type: 'shader', id: s.id, ...renderSpec(s), fadeSec: fade ? fadeSec : 0, params: paramValues(s.id) })
+  if (s) send({ type: 'shader', id: s.id, ...renderSpec(s), fadeSec: fade ? fadeSec : 0, fadeStyle, params: paramValues(s.id) })
 }
 
 /** LIVE CODE のコードを出力に重ねる（null で消す、G-7） */

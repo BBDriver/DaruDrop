@@ -105,7 +105,7 @@ export function ShaderPreview({
     })
     let shownId: string | null = null
     const apply = (): void => {
-      const { list, currentId, fadeSec } = useShaders.getState()
+      const { list, currentId, fadeSec, fadeStyle } = useShaders.getState()
       const w = want.current
       const id = w.shaderId ?? currentId
       const s = list.find((x) => x.id === id)
@@ -113,7 +113,7 @@ export function ShaderPreview({
       const src = w.source ?? shaderCode(s!)
       // 試し見とエディタはフェードしない。出力のプレビューは出力と同じくフェードする（最初の1回はしない）
       const fade = w.shaderId === undefined && shownId && shownId !== id ? fadeSec : 0
-      const r = renderer.setShader(id ?? 'edit', src, fade, w.params ?? paramValues(id ?? ''), w.mods ?? paramMods(s))
+      const r = renderer.setShader(id ?? 'edit', src, fade, w.params ?? paramValues(id ?? ''), w.mods ?? paramMods(s), w.shaderId === undefined ? fadeStyle : 'fade')
       w.onCompile?.(r)
       shownId = id
     }

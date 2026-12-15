@@ -143,6 +143,8 @@ export interface Settings {
   fxAutoAmount: number
   /** 保存したシーン（シェーダー＋レイヤー＋パラメータ） */
   scenes: Scene[]
+  /** 映像の切り替え方（V-7）。auto は切り替えの理由に合わせて選ぶ */
+  vjTransition: 'auto' | 'fade' | 'zoom' | 'glitch' | 'flash'
   /** 録音の保存先（F-1）。空文字はミュージック\DaruDrop */
   recordFolder: string
   /** 録音の WAV のビット数 */
@@ -187,6 +189,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fxAuto: true,
   fxAutoAmount: 0.7,
   scenes: [],
+  vjTransition: 'auto',
   recordFolder: '',
   recordBits: 24,
 }

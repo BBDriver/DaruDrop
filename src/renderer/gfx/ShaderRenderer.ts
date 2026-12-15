@@ -23,6 +23,61 @@ void main() {
 `
 
 /** 前のフレームの絵を画面に写すだけのシェーダー（V-2） */
+/**
+ * 映像の切り替え方（V-7）：抜けていく絵（u_a）と入る絵（u_b）を、u_p（0→1）で切り替える。
+ * 1：ズーム（抜ける絵へ飛び込み、入る絵が奥から来る）2：グリッチ（行ごとにずれて色が分かれる）3：白飛び
+ */
+/** 映像の切り替え方（V-7） */
+export type ShaderFade = 'fade' | 'zoom' | 'glitch' | 'flash'
+
+const TRANSITION = `#version 300 es
+precision highp float;
+uniform sampler2D u_a;
+uniform sampler2D u_b;
+uniform vec2 u_resolution;
+uniform float u_p;
+uniform int u_mode;
+uniform float u_seed;
+out vec4 fragColor;
+float h1(float n) { return fract(sin(n * 12.9898 + u_seed) * 43758.5453); }
+vec3 at(sampler2D s, vec2 uv) { return texture(s, clamp(uv, 0.0, 1.0)).rgb; }
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_resolution;
+  float p = clamp(u_p, 0.0, 1.0);
+  vec3 c;
+  if (u_mode == 1) {
+    vec2 d = uv - 0.5;
+    float za = 1.0 + 4.0 * p * p;
+    float zb = 1.0 + 1.5 * (1.0 - p) * (1.0 - p);
+    vec3 a = vec3(0.0);
+    vec3 b = vec3(0.0);
+    for (int i = 0; i < 6; i++) {
+      float k = float(i) / 5.0;
+      a += at(u_a, 0.5 + d / (za * (1.0 + 0.08 * p * k)));
+      b += at(u_b, 0.5 + d * (zb * (1.0 + 0.06 * (1.0 - p) * k)));
+    }
+    c = mix(a / 6.0, b / 6.0, smoothstep(0.35, 0.75, p));
+  } else if (u_mode == 2) {
+    float amt = sin(3.14159 * p);
+    float row = floor(uv.y * u_resolution.y / max(4.0, u_resolution.y / 45.0));
+    float step8 = floor(p * 14.0);
+    float k = h1(row + step8 * 31.0);
+    float on = step(1.0 - amt * 0.85, k);
+    vec2 sh = vec2((h1(row * 3.1 + step8) - 0.5) * 0.35 * on * amt, 0.0);
+    float rgb = 0.012 * amt + 0.02 * on;
+    bool useB = (p > 0.5) != (on > 0.5 && h1(row + 7.0) > 0.5);
+    vec3 s;
+    if (useB) s = vec3(at(u_b, uv + sh + vec2(rgb, 0.0)).r, at(u_b, uv + sh).g, at(u_b, uv + sh - vec2(rgb, 0.0)).b);
+    else s = vec3(at(u_a, uv + sh + vec2(rgb, 0.0)).r, at(u_a, uv + sh).g, at(u_a, uv + sh - vec2(rgb, 0.0)).b);
+    c = mix(s, vec3(k), 0.12 * on * amt);
+  } else {
+    float fl = 1.0 - abs(p * 2.0 - 1.0);
+    c = mix(p < 0.5 ? at(u_a, uv) : at(u_b, uv), vec3(1.0), pow(fl, 1.4));
+  }
+  fragColor = vec4(c, 1.0);
+}
+`
+
 const COPY = `#version 300 es
 precision highp float;
 uniform sampler2D u_src;
@@ -130,7 +185,11 @@ export class ShaderRenderer {
   private current: Program | null = null
   /** クロスフェード中の、抜けていくシェーダー（F-20） */
   private previous: Program | null = null
-  private fade: { start: number; dur: number } | null = null
+  private fade: { start: number; dur: number; style: ShaderFade } | null = null
+  /** 切り替え方（V-7）のプログラムと、2 枚の画面の外の絵 */
+  private trans: { program: WebGLProgram; u: Record<'a' | 'b' | 'res' | 'p' | 'mode' | 'seed', WebGLUniformLocation | null> } | null = null
+  private transFb: { fb: Feedback | null; usesPrev?: boolean } = { fb: null }
+  private transSeed = 0
   /** コンテキストが失われたとき、作り直すために覚えておく */
   private wanted: { id: string; code: ShaderCode | string; params: ParamValues; mods: ParamMods } | null = null
   /** いまシェーダーに渡しているレイヤーの画像（iChannel に tex0〜3 をつないだときに使う） */
@@ -174,6 +233,7 @@ export class ShaderRenderer {
       canvas.addEventListener('webglcontextrestored', () => {
         this.lost = false
         this.current = null
+        this.transFb = { fb: null }
         this.setup()
         this.previous = null
         this.fade = null
@@ -191,7 +251,7 @@ export class ShaderRenderer {
    * シェーダーを差し替える。失敗したら前のものを残してエラーを返す。
    * fadeSec > 0 なら、前のシェーダーから fadeSec 秒かけてクロスフェードする（F-20）
    */
-  setShader(id: string, codeIn: ShaderCode | string, fadeSec = 0, params: ParamValues = {}, mods: ParamMods = {}): CompileResult {
+  setShader(id: string, codeIn: ShaderCode | string, fadeSec = 0, params: ParamValues = {}, mods: ParamMods = {}, style: ShaderFade = 'fade'): CompileResult {
     const key = codeKey(codeIn)
     if (this.current && this.current.id === id && this.current.key === key) {
       this.setParams(params, mods)
@@ -230,7 +290,8 @@ export class ShaderRenderer {
       // 同じシェーダーの保存し直し（ホットリロード）はフェードしない
       if (fadeSec > 0 && this.current.id !== id) {
         this.previous = this.current
-        this.fade = { start: performance.now(), dur: fadeSec * 1000 }
+        this.fade = { start: performance.now(), dur: fadeSec * 1000, style }
+        this.transSeed = Math.random() * 100
       } else this.free(this.current)
     }
     this.current = { ...image, id, key, params: { ...params }, mods, usesPrev: usesPrevFrame(code.image, imageChannels ?? undefined), fb: null, buffers }
@@ -365,6 +426,7 @@ export class ShaderRenderer {
         this.fade = null
       }
     }
+    if (this.previous && t < 1 && this.fade && this.fade.style !== 'fade' && this.trans && this.drawTransition(this.previous, this.current, this.fade.style, t, u, w, h)) return
     if (this.previous && t < 1) {
       this.draw(this.previous, u, w, h, false)
       gl.blendColor(0, 0, 0, t * t * (3 - 2 * t))
@@ -373,6 +435,37 @@ export class ShaderRenderer {
       return
     }
     this.draw(this.current, u, w, h, false)
+  }
+
+  /** ズーム・グリッチ・白飛び（V-7）：2 つを画面の外に描いてから、切り替えのシェーダーで重ねる。描けなければ false */
+  private drawTransition(a: Program, b: Program, style: ShaderFade, t: number, u: Omit<ShaderUniforms, 'width' | 'height'>, w: number, h: number): boolean {
+    const gl = this.gl
+    const tr = this.trans!
+    const fb = this.feedback(this.transFb, w, h)
+    if (!fb) return false
+    const real = this.target
+    this.target = fb.fbo[0]
+    this.draw(a, u, w, h, false)
+    this.target = fb.fbo[1]
+    this.draw(b, u, w, h, false)
+    this.target = real
+    gl.bindFramebuffer(gl.FRAMEBUFFER, real)
+    gl.viewport(0, 0, w, h)
+    gl.disable(gl.BLEND)
+    gl.useProgram(tr.program)
+    gl.activeTexture(gl.TEXTURE0 + UNIT_PREV)
+    gl.bindTexture(gl.TEXTURE_2D, fb.tex[0])
+    gl.activeTexture(gl.TEXTURE0 + UNIT_CH0)
+    gl.bindTexture(gl.TEXTURE_2D, fb.tex[1])
+    gl.uniform1i(tr.u.a, UNIT_PREV)
+    gl.uniform1i(tr.u.b, UNIT_CH0)
+    gl.uniform2f(tr.u.res, w, h)
+    gl.uniform1f(tr.u.p, t)
+    gl.uniform1i(tr.u.mode, style === 'zoom' ? 1 : style === 'glitch' ? 2 : 3)
+    gl.uniform1f(tr.u.seed, this.transSeed)
+    gl.bindVertexArray(this.vao)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    return true
   }
 
   /**
@@ -601,6 +694,8 @@ export class ShaderRenderer {
     this.previous = null
     if (this.spectrumTex) gl.deleteTexture(this.spectrumTex)
     if (this.copy) gl.deleteProgram(this.copy.program)
+    if (this.trans) gl.deleteProgram(this.trans.program)
+    this.freeFeedback(this.transFb)
     this.stage?.dispose()
     this.stage = null
     if (this.vs) gl.deleteShader(this.vs)
@@ -644,6 +739,23 @@ export class ShaderRenderer {
     this.copy = gl.getProgramParameter(cp, gl.LINK_STATUS)
       ? { program: cp, src: gl.getUniformLocation(cp, 'u_src'), res: gl.getUniformLocation(cp, 'u_resolution') }
       : null
+    // 切り替え方（V-7）のシェーダー。作れなければクロスフェードで代わりにする
+    const tfs = gl.createShader(gl.FRAGMENT_SHADER)!
+    gl.shaderSource(tfs, TRANSITION)
+    gl.compileShader(tfs)
+    const tp = gl.createProgram()!
+    gl.attachShader(tp, vs)
+    gl.attachShader(tp, tfs)
+    gl.linkProgram(tp)
+    gl.deleteShader(tfs)
+    if (gl.getProgramParameter(tp, gl.LINK_STATUS)) {
+      const L = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(tp, n)
+      this.trans = { program: tp, u: { a: L('u_a'), b: L('u_b'), res: L('u_resolution'), p: L('u_p'), mode: L('u_mode'), seed: L('u_seed') } }
+    } else {
+      console.warn('[renderer] 切り替えのシェーダーを作れませんでした', gl.getProgramInfoLog(tp))
+      gl.deleteProgram(tp)
+      this.trans = null
+    }
   }
 }
 

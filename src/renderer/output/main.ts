@@ -53,7 +53,7 @@ function onMessage(msg: ToOutput): void {
       break
     case 'shader': {
       shaderName.textContent = msg.id.startsWith('live:') ? 'LIVE CODE' : msg.id.toUpperCase().replace(/[-_]+/g, ' ')
-      const r = renderer.setShader(msg.id, msg.code, msg.fadeSec, msg.params, msg.mods)
+      const r = renderer.setShader(msg.id, msg.code, msg.fadeSec, msg.params, msg.mods, msg.fadeStyle ?? 'fade')
       send(r.ok ? { type: 'compiled', id: msg.id } : { type: 'compileError', id: msg.id, error: r.error })
       if (r.ok) {
         // シェーダーが変わったら、AUTO は一番上から測り直す

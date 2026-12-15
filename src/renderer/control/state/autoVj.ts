@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { fxCut } from './layers'
 import { create } from 'zustand'
 import {
-  fadeBarsFor,
+  transitionFor,
   initialVjState,
   onBar,
   pickShader,
@@ -204,11 +204,12 @@ function decide(): void {
     inTimeline = true
     if (hold || useShaders.getState().currentId === segOk.target) return
     const fadeSec = timelineFadeSec(segOk.fade, b?.bpm ?? 120, b?.beatsPerBar ?? 4)
+    const fadeStyle = segOk.style ?? 'fade'
     vj = { ...vj, barsSince: 0, barsSinceParam: 0, recent: [segOk.target, ...vj.recent.filter((x) => x !== segOk.target)].slice(0, 8) }
     at(ms, () => {
       selfSwitchId = segOk.target
       useShaders.setState({ look: { hue: 0, speed: 1 } })
-      useShaders.getState().select(segOk.target, true, fadeSec)
+      useShaders.getState().select(segOk.target, true, fadeSec, fadeStyle)
       if (fadeSec === 0) fxCut()
       useAutoVj.setState((s) => ({ lastReason: 'timeline', switches: s.switches + 1 }))
     })
@@ -237,14 +238,15 @@ function decide(): void {
       rnd: Math.random,
     })
     if (!id) return
-    const secPerBar = (60 / Math.max(1, player.getBeat()?.bpm ?? 120)) * Math.max(1, player.getBeat()?.beatsPerBar ?? 4)
-    const fadeSec = fadeBarsFor(reason, mixStarted ? (m?.preset ?? null) : null) * secPerBar
+    const beatNow = player.getBeat()
+    const tr = transitionFor(reason, mixStarted ? (m?.preset ?? null) : null, settings.vjTransition, energy, 60 / Math.max(1, beatNow?.bpm ?? 120), beatNow?.beatsPerBar ?? 4)
+    const fadeSec = tr.sec
     if (reason === 'rule') vj = { ...vj, barsSince: 0, barsSinceParam: 0 }
     vj = { ...vj, recent: [id, ...vj.recent.filter((x) => x !== id)].slice(0, 8) }
     at(ms, () => {
       selfSwitchId = id
       useShaders.setState({ look: { hue: 0, speed: 1 } })
-      useShaders.getState().select(id, true, fadeSec)
+      useShaders.getState().select(id, true, fadeSec, tr.style)
       // つなぎのカット：オートの仕上げならグリッチをかける（V-5）
       if (reason === 'mix' && fadeSec === 0) fxCut()
       useAutoVj.setState((s) => ({ lastReason: reason, switches: s.switches + 1 }))

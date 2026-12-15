@@ -245,3 +245,27 @@ export function rotateHue(rgb: number[], turn: number): number[] {
   const p = 2 * l - q
   return [hue2rgb(p, q, h + 1 / 3), hue2rgb(p, q, h), hue2rgb(p, q, h - 1 / 3)]
 }
+
+/** 映像の切り替え方（V-7）。SETTINGS の vjTransition：auto は理由に合わせて選ぶ */
+export type VjTransitionStyle = 'fade' | 'zoom' | 'glitch' | 'flash'
+export type VjTransitionSetting = 'auto' | VjTransitionStyle
+
+/**
+ * 切り替え方と秒数。auto のとき：ドロップ（盛り上がりで energy が高い）は白飛び 1 拍、
+ * それ以外の盛り上がりはズーム 1 拍、つなぎのカット・エコーはグリッチ半拍、ほかはクロスフェード（今までの長さ）
+ */
+export function transitionFor(
+  reason: SwitchReason,
+  mixPreset: string | null,
+  setting: VjTransitionSetting,
+  energy: number,
+  secPerBeat: number,
+  beatsPerBar: number,
+): { style: VjTransitionStyle; sec: number } {
+  const fadeSec = fadeBarsFor(reason, mixPreset) * secPerBeat * Math.max(1, beatsPerBar)
+  if (setting === 'fade') return { style: 'fade', sec: fadeSec }
+  if (setting !== 'auto') return { style: setting, sec: setting === 'glitch' ? secPerBeat / 2 : secPerBeat }
+  if (reason === 'rise') return energy >= 0.7 ? { style: 'flash', sec: secPerBeat } : { style: 'zoom', sec: secPerBeat }
+  if (reason === 'mix' && (mixPreset === 'cut' || mixPreset === 'none' || mixPreset === 'echoOut')) return { style: 'glitch', sec: secPerBeat / 2 }
+  return { style: 'fade', sec: fadeSec }
+}

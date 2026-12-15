@@ -31,3 +31,27 @@ describe('長く動かしたときの様子（F-7）', () => {
     expect(memoryTrend(flat)).toBe(0)
   })
 })
+
+import { transitionFor } from '../src/shared/autoVj'
+import { sanitizeTimeline } from '../src/shared/timeline'
+
+describe('映像の切り替え方（V-7）', () => {
+  const spb = 0.5
+  it('AUTO：ドロップは白飛び、盛り上がりはズーム、カット・エコーのつなぎはグリッチ半拍', () => {
+    expect(transitionFor('rise', null, 'auto', 0.8, spb, 4)).toEqual({ style: 'flash', sec: 0.5 })
+    expect(transitionFor('rise', null, 'auto', 0.5, spb, 4)).toEqual({ style: 'zoom', sec: 0.5 })
+    expect(transitionFor('mix', 'cut', 'auto', 0.5, spb, 4)).toEqual({ style: 'glitch', sec: 0.25 })
+    expect(transitionFor('mix', 'echoOut', 'auto', 0.5, spb, 4)).toEqual({ style: 'glitch', sec: 0.25 })
+    expect(transitionFor('interval', null, 'auto', 0.5, spb, 4)).toEqual({ style: 'fade', sec: 2 })
+    expect(transitionFor('mix', 'fade', 'auto', 0.5, spb, 4)).toEqual({ style: 'fade', sec: 4 })
+  })
+  it('FADE はいつも今までどおり（カットは 0 秒）、ほかは選んだもの', () => {
+    expect(transitionFor('mix', 'cut', 'fade', 0.5, spb, 4)).toEqual({ style: 'fade', sec: 0 })
+    expect(transitionFor('interval', null, 'zoom', 0.5, spb, 4)).toEqual({ style: 'zoom', sec: 0.5 })
+  })
+  it('タイムラインの見せ方は読み直しても残る（知らない値は捨てる）', () => {
+    const t = sanitizeTimeline([{ start: 0, bars: 4, target: 'a', fade: 'beat', style: 'zoom' }, { start: 4, bars: 4, target: 'b', fade: 'bar', style: 'wipe' }])!
+    expect(t[0].style).toBe('zoom')
+    expect(t[1].style).toBeUndefined()
+  })
+})

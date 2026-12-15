@@ -564,6 +564,17 @@ function AutoVjSettings() {
       {choice('INTERVAL', '安定しているときに切り替える間隔（小節）。盛り上がりが急に変わったときは 4・8 小節に縮める', [8, 16, 32], settings.autoVjIntervalBars, (v) => `${v} BAR`, (v) => ({ autoVjIntervalBars: v }))}
       {choice('CHANGE', '直近1小節の大きさが、直近8小節の平均からこれだけ上下したら「急な変化」とみなす', [20, 30, 40, 50], settings.autoVjChangePct, (v) => `±${v}%`, (v) => ({ autoVjChangePct: v }))}
       {choice('QUIET', '盛り上がりがこれより低いと静かな区間：切り替えを最大32小節まで延ばし、8小節ごとに色と速さだけ変える', [0.2, 0.3, 0.4], settings.autoVjQuietEnergy, (v) => v.toFixed(1), (v) => ({ autoVjQuietEnergy: v }))}
+      <div className="form-row form-row--stack">
+        <span className="label">TRANSITION</span>
+        <div className="btn-row">
+          {(['auto', 'fade', 'zoom', 'glitch', 'flash'] as const).map((v) => (
+            <button key={v} className={`btn ${settings.vjTransition === v ? 'is-on' : ''}`} onClick={() => updateSettings({ vjTransition: v })}>
+              {v.toUpperCase()}
+            </button>
+          ))}
+        </div>
+        <span className="small dim">映像の切り替え方。AUTO：ドロップは白飛び、盛り上がりはズーム、つなぎのカット・エコーはグリッチ、ほかはクロスフェード</span>
+      </div>
       {choice('AVOID', '直近この回数に使ったシェーダーは選ばない（数が足りなければゆるめる）', [1, 2, 3, 4], settings.autoVjAvoidRecent, (v) => `${v}`, (v) => ({ autoVjAvoidRecent: v }))}
     </Panel>
   )

@@ -13,6 +13,8 @@ export interface TimelineSegment {
   /** シェーダーの id か scene:<id> */
   target: string
   fade: TimelineFade
+  /** 切り替え方（V-7）。省略はクロスフェード。fade が cut なら使わない */
+  style?: 'fade' | 'zoom' | 'glitch' | 'flash'
 }
 
 export const TIMELINE_MAX_SEGMENTS = 256
@@ -76,7 +78,8 @@ export function sanitizeTimeline(raw: unknown): TimelineSegment[] | undefined {
     if (typeof o.start !== 'number' || !Number.isFinite(o.start) || typeof o.bars !== 'number' || !Number.isFinite(o.bars)) continue
     if (typeof o.target !== 'string' || !o.target) continue
     const fade: TimelineFade = o.fade === 'cut' || o.fade === 'beat' || o.fade === 'bar' ? o.fade : 'cut'
-    out = placeSegment(out, { start: Math.round(o.start), bars: Math.max(1, Math.min(4096, Math.round(o.bars))), target: o.target, fade })
+    const style = o.style === 'zoom' || o.style === 'glitch' || o.style === 'flash' ? o.style : undefined
+    out = placeSegment(out, { start: Math.round(o.start), bars: Math.max(1, Math.min(4096, Math.round(o.bars))), target: o.target, fade, ...(style ? { style } : {}) })
   }
   return out
 }

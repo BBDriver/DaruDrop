@@ -90,7 +90,7 @@ export function addSegment(seg: TimelineSegment): void {
 }
 
 /** 区間のシェーダー・シーンや切り替え方を変える（位置と長さは setDraft で） */
-export function patchSegment(start: number, patch: Partial<Pick<TimelineSegment, 'target' | 'fade'>>): void {
+export function patchSegment(start: number, patch: Partial<Pick<TimelineSegment, 'target' | 'fade' | 'style'>>): void {
   commit((s) => ({ draft: s.draft.map((x) => (x.start === start ? { ...x, ...patch } : x)) }))
 }
 

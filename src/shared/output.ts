@@ -24,6 +24,8 @@ export type ToOutput =
       id: string
       code: ShaderCode
       fadeSec: number
+      /** 切り替え方（V-7）。省略はクロスフェード */
+      fadeStyle?: 'fade' | 'zoom' | 'glitch' | 'flash'
       params: Record<string, number | number[] | boolean>
       /** 拍で動かすパラメータ（G-6） */
       mods: Record<string, { mod: ParamMod; min: number; max: number }>
