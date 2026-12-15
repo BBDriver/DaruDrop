@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { currentKeyColors } from '../state/keyColor'
 import { makeUniforms, ShaderRenderer, type CompileResult, type ParamMods, type ParamValues } from '../../gfx/ShaderRenderer'
 import { beatAt, wallMs } from '@shared/beatClock'
 import { useLibrary } from '../state/library'
@@ -165,6 +166,7 @@ export function ShaderPreview({
       hue += d * (1 - Math.exp(-dt / 0.7))
       hue -= Math.floor(hue)
       const beat = beatAt(currentBeatClock(), wallMs(), lead)
+      renderer.setKeyColors(currentKeyColors())
       renderer.render(makeUniforms(time, player.analyzer.latest, beat, hue), beat, wallMs() + lead * 1000)
       raf = requestAnimationFrame(frame)
     }

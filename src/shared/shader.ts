@@ -129,6 +129,7 @@ uniform sampler2D u_tex3;
 uniform float u_beatTime;
 uniform float u_barTime;
 uniform float u_beatsPerBar;
+uniform vec3 u_keyColor[3];
 uniform vec3 iChannelResolution[4];
 out vec4 fragColor;
 #define iTime u_time
@@ -182,7 +183,7 @@ void main() {
  * - 自分で書いた `out vec4 名前;` は、アプリの fragColor につなぐ
  */
 export function adaptCommonGlsl(body: string): string {
-  const DECL = /^[ \t]*uniform\s+(?:(?:lowp|mediump|highp)\s+)?(\w+)\s+(\w+)\s*;[ \t]*(?:\/\/.*)?$/gm
+  const DECL = /^[ \t]*uniform\s+(?:(?:lowp|mediump|highp)\s+)?(\w+)\s+(\w+)\s*(?:\[\s*\d+\s*\])?\s*;[ \t]*(?:\/\/.*)?$/gm
   const out = body.replace(DECL, (line, type: string, name: string) => {
     if (OWN_UNIFORMS.has(name)) return ''
     const alias = ALIASES[`${type} ${name}`]
@@ -201,7 +202,7 @@ export function adaptCommonGlsl(body: string): string {
 const OWN_UNIFORMS = new Set([
   'u_time', 'u_resolution', 'u_bass', 'u_mid', 'u_high', 'u_level', 'u_beat', 'u_beatPhase', 'u_bpm', 'u_energy', 'u_hue',
   'u_timeDelta', 'u_frame', 'u_date', 'u_mouse', 'u_spectrum', 'u_prev', 'u_tex0', 'u_tex1', 'u_tex2', 'u_tex3',
-  'u_beatTime', 'u_barTime', 'u_beatsPerBar', 'iChannelResolution',
+  'u_beatTime', 'u_barTime', 'u_beatsPerBar', 'u_keyColor', 'iChannelResolution',
   'iTime', 'iResolution', 'iTimeDelta', 'iFrame', 'iDate', 'iMouse', 'iSampleRate', 'iChannel0', 'iChannel1', 'iChannel2', 'iChannel3',
 ])
 

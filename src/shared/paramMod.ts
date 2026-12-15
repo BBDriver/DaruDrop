@@ -16,15 +16,33 @@ export interface WaveMod {
   period: number
 }
 
-export type ParamMod = StepMod | WaveMod
+/** 音（V-4）：低音・中音・高音・音量・盛り上がり・拍で、初期値から上へ範囲の amount 分まで動かす。smooth は秒（なめらかさ） */
+export interface AudioMod {
+  kind: 'audio'
+  source: AudioSource
+  amount: number
+  smooth: number
+}
+export type AudioSource = 'bass' | 'mid' | 'high' | 'level' | 'energy' | 'beat'
+export const AUDIO_SOURCES: AudioSource[] = ['bass', 'mid', 'high', 'level', 'energy', 'beat']
+
+export type ParamMod = StepMod | WaveMod | AudioMod
+
+/** 音で動かすときの、今の音の値（どれも 0〜1） */
+export type AudioValues = Record<AudioSource, number>
 
 export const MOD_EVERY = [0.5, 1, 2, 4, 8, 16] as const
 export const MOD_PERIOD = [1, 2, 4, 8, 16, 32] as const
 export const MAX_STEPS = 16
 
 /** 拍の位置 beatTime での値。動かさないなら base のまま */
-export function modValue(mod: ParamMod | undefined, base: number, beatTime: number, min = 0, max = 1): number {
+export function modValue(mod: ParamMod | undefined, base: number, beatTime: number, min = 0, max = 1, audio?: AudioValues): number {
   if (!mod) return base
+  if (mod.kind === 'audio') {
+    const src = Math.min(1, Math.max(0, audio?.[mod.source] ?? 0))
+    const v = base + (max - min) * mod.amount * src
+    return Math.min(Math.max(v, Math.min(min, base)), Math.max(max, base))
+  }
   if (mod.kind === 'step') {
     const n = mod.values.length
     if (n === 0 || !(mod.every > 0)) return base
@@ -55,6 +73,12 @@ export function sanitizeMod(v: unknown): ParamMod | undefined {
     if (values.length === 0) return undefined
     const every = typeof m.every === 'number' && m.every > 0 && m.every <= 64 ? m.every : 1
     return { kind: 'step', values, every, smooth: m.smooth === true }
+  }
+  if (m.kind === 'audio') {
+    const source = AUDIO_SOURCES.includes(m.source as AudioSource) ? (m.source as AudioSource) : 'bass'
+    const amount = typeof m.amount === 'number' && Number.isFinite(m.amount) ? Math.min(1, Math.max(-1, m.amount)) : 0.5
+    const smooth = typeof m.smooth === 'number' && Number.isFinite(m.smooth) ? Math.min(2, Math.max(0, m.smooth)) : 0.1
+    return { kind: 'audio', source, amount, smooth }
   }
   if (m.kind === 'wave') {
     const wave = m.wave === 'saw' || m.wave === 'square' ? m.wave : 'sin'

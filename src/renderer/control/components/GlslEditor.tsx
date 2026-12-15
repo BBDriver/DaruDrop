@@ -36,6 +36,7 @@ const UNIFORMS: [string, string, string][] = [
   ['u_beatTime', 'float', '曲の1拍目から数えた拍（端数あり）。floor で何拍目、fract で拍の中'],
   ['u_barTime', 'float', '曲の1拍目から数えた小節（端数あり）。floor(u_barTime / 8.0) で 8 小節ごとの場面'],
   ['u_beatsPerBar', 'float', '1小節の拍の数（ふつう 4）'],
+  ['u_keyColor', 'vec3[3]', '曲のキーの 3 色（主色・暗い色・明るい色。V-6）'],
   ['iChannelResolution', 'vec3[4]', 'iChannel0〜3 の大きさ（px）'],
   ['fragColor', 'vec4', '出す色（out）'],
 ]

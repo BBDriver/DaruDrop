@@ -55,3 +55,41 @@ describe('映像の切り替え方（V-7）', () => {
     expect(t[1].style).toBeUndefined()
   })
 })
+
+import { modValue, sanitizeMod } from '../src/shared/paramMod'
+import { keyColors, keyHue, NEUTRAL_KEY_COLORS } from '../src/shared/keyColor'
+import { adaptCommonGlsl } from '../src/shared/shader'
+
+describe('パラメータを音で動かす（V-4）', () => {
+  const au = { bass: 1, mid: 0, high: 0, level: 0.5, energy: 0, beat: 0 }
+  it('初期値から、範囲の amount 分まで上げる（範囲の外には出ない）', () => {
+    const m = { kind: 'audio' as const, source: 'bass' as const, amount: 0.5, smooth: 0 }
+    expect(modValue(m, 0.2, 0, 0, 1, au)).toBeCloseTo(0.7)
+    expect(modValue({ ...m, amount: 1 }, 0.5, 0, 0, 1, au)).toBe(1)
+    expect(modValue({ ...m, amount: -1 }, 0.5, 0, 0, 1, au)).toBe(0)
+    expect(modValue({ ...m, source: 'mid' }, 0.2, 0, 0, 1, au)).toBe(0.2)
+  })
+  it('JSON から読む', () => {
+    expect(sanitizeMod({ kind: 'audio', source: 'high', amount: 3, smooth: 0.1 })).toEqual({ kind: 'audio', source: 'high', amount: 1, smooth: 0.1 })
+    expect(sanitizeMod({ kind: 'audio', source: 'xx' })).toEqual({ kind: 'audio', source: 'bass', amount: 0.5, smooth: 0.1 })
+  })
+})
+
+describe('キーと色（V-6）', () => {
+  it('となりのキーは 30 度だけ離れ、短調は暗い', () => {
+    expect(keyHue(9) - keyHue(8)).toBe(30)
+    const am = keyColors('Am')
+    const c = keyColors('C')
+    expect(am).toHaveLength(9)
+    expect(keyColors('8A')).toEqual(am)
+    const lum = (v: number[]): number => v[0] + v[1] + v[2]
+    expect(lum(am)).toBeLessThan(lum(c))
+  })
+  it('分からないキーは中立の色', () => {
+    expect(keyColors(null)).toEqual(NEUTRAL_KEY_COLORS)
+    expect(keyColors('xyz')).toEqual(NEUTRAL_KEY_COLORS)
+  })
+  it('自分で書いた u_keyColor の宣言は消す（配列でも）', () => {
+    expect(adaptCommonGlsl('uniform vec3 u_keyColor[3];\nvoid main(){}')).toBe('\nvoid main(){}')
+  })
+})

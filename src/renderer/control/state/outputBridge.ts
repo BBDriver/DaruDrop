@@ -1,4 +1,5 @@
 import { OUTPUT_PORT_MESSAGE, type FromOutput, type ToOutput } from '@shared/output'
+import { currentKeyColors } from './keyColor'
 import { useLibrary } from './library'
 import { currentBeatClock, player } from './player'
 import { isLiveKey, paramValues, renderSpec, setShaderError, useShaders } from './shaders'
@@ -95,11 +96,21 @@ export function startOutputBridge(): void {
     sendCurrentShader()
     sendLook()
     sendScene()
+    send({ type: 'keyColor', colors: currentKeyColors() })
     if (liveOverlay) send({ type: 'liveCode', overlay: liveOverlay })
   })
 
   // 解析値を毎フレーム送る
-  player.analyzer.subscribe((f) => send({ type: 'frame', ...f, clock: currentBeatClock() }))
+  // 聞こえている曲のキーの色（V-6）は、変わったときだけ送る
+  let sentKey: number[] | null = null
+  player.analyzer.subscribe((f) => {
+    send({ type: 'frame', ...f, clock: currentBeatClock() })
+    const kc = currentKeyColors()
+    if (kc !== sentKey) {
+      sentKey = kc
+      send({ type: 'keyColor', colors: kc })
+    }
+  })
 
   // 出力するシェーダーが変わった・ファイルが保存された
   useShaders.subscribe((s, prev) => {

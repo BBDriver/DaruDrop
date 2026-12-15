@@ -120,6 +120,7 @@ const UNIFORM_KEYS = [
   'u_beatTime',
   'u_barTime',
   'u_beatsPerBar',
+  'u_keyColor',
   'iChannel0',
   'iChannel1',
   'iChannel2',
@@ -658,6 +659,7 @@ export class ShaderRenderer {
     gl.uniform1f(loc.u_beatTime, u.beatTime)
     gl.uniform1f(loc.u_barTime, u.barTime)
     gl.uniform1f(loc.u_beatsPerBar, u.beatsPerBar)
+    if (loc.u_keyColor) gl.uniform3fv(loc.u_keyColor, this.keyColorNow())
     if (p.channels) {
       gl.uniform1i(loc.iChannel0, UNIT_CH0)
       gl.uniform1i(loc.iChannel1, UNIT_CH0 + 1)
@@ -678,13 +680,51 @@ export class ShaderRenderer {
       if (!l) continue
       const m = owner.mods[name]
       if (typeof v === 'boolean') gl.uniform1f(l, v ? 1 : 0)
-      else if (typeof v === 'number') gl.uniform1f(l, m ? modValue(m.mod, v, u.beatTime, m.min, m.max) : v)
+      else if (typeof v === 'number') gl.uniform1f(l, m ? this.modded(owner.id + ':' + name, m, v, u) : v)
       else if (v.length === 3) gl.uniform3f(l, v[0], v[1], v[2])
       else if (v.length === 4) gl.uniform4f(l, v[0], v[1], v[2], v[3])
       else if (v.length === 2) gl.uniform2f(l, v[0], v[1])
     }
     gl.bindVertexArray(this.vao)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+
+  /** キーと色（V-6）：曲が変わったら 2 秒かけて移る */
+  private keyFrom = new Float32Array([0.9, 0.9, 0.9, 0.45, 0.45, 0.5, 0.6, 0.75, 1.0])
+  private keyTo = new Float32Array(this.keyFrom)
+  private keyCur = new Float32Array(this.keyFrom)
+  private keyAt = 0
+  setKeyColors(c: number[]): void {
+    if (c.length !== 9 || c.every((v, i) => Math.abs(v - this.keyTo[i]) < 1e-6)) return
+    this.keyFrom.set(this.keyCur)
+    this.keyTo.set(c)
+    this.keyAt = performance.now()
+  }
+  private keyColorNow(): Float32Array {
+    const t = Math.min(1, (performance.now() - this.keyAt) / 2000)
+    const e = t * t * (3 - 2 * t)
+    for (let i = 0; i < 9; i++) this.keyCur[i] = this.keyFrom[i] + (this.keyTo[i] - this.keyFrom[i]) * e
+    return this.keyCur
+  }
+
+  /** 拍・音で動かす値（音のときは smooth 秒でなめらかにする、V-4） */
+  private modState = new Map<string, { v: number; at: number }>()
+  private modded(key: string, m: { mod: ParamMod; min: number; max: number }, base: number, u: Omit<ShaderUniforms, 'width' | 'height'>): number {
+    if (m.mod.kind !== 'audio') return modValue(m.mod, base, u.beatTime, m.min, m.max)
+    const target = modValue(m.mod, base, u.beatTime, m.min, m.max, { bass: u.bass, mid: u.mid, high: u.high, level: u.level, energy: u.energy, beat: u.beat })
+    const now = performance.now()
+    const s = this.modState.get(key)
+    if (!s || m.mod.smooth <= 0) {
+      this.modState.set(key, { v: target, at: now })
+      if (this.modState.size > 256) this.modState.clear()
+      return target
+    }
+    const dt = Math.min(0.25, (now - s.at) / 1000)
+    // 上がるときは速く、下がるときは smooth 秒で（拍の頭を逃さない）
+    const tau = target > s.v ? m.mod.smooth * 0.25 : m.mod.smooth
+    s.v += (target - s.v) * (1 - Math.exp(-dt / Math.max(1e-3, tau)))
+    s.at = now
+    return s.v
   }
 
   dispose(): void {

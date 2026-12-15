@@ -11,7 +11,7 @@ import { ShaderPreview, shownTime } from '../components/ShaderPreview'
 import { currentBeatClock, DISPLAY_LEAD_SEC, player } from '../state/player'
 import { useShaders } from '../state/shaders'
 import { beatAt, wallMs } from '@shared/beatClock'
-import { MOD_EVERY, MOD_PERIOD, type ParamMod } from '@shared/paramMod'
+import { MOD_EVERY, MOD_PERIOD, type ParamMod, AUDIO_SOURCES, type AudioSource } from '@shared/paramMod'
 import { BUFFER_NAMES, CHANNEL_LABEL, CHANNEL_SOURCES, DEFAULT_CHANNELS, PASS_LABEL, type BufferName, type ChannelSrc, type PassFile, type PassKey } from '@shared/passes'
 import { useLibrary } from '../state/library'
 import { enterLiveCode, exitLiveCode, liveId, sendToOutput, setAutoSend, useLiveCode } from '../state/liveCode'
@@ -129,6 +129,7 @@ const SNIPPETS_3D: [string, string][] = [
   ['レイマーチ', '// map(p) が一番近い面までの距離を返すこと\nfloat t = 0.0, glow = 0.0;\nfor (int i = 0; i < 64; i++) {\n  float d = map(ro + rd * t);\n  glow += 0.01 / (0.03 + abs(d));\n  if (d < 0.001 || t > 30.0) break;\n  t += d;\n}\n'],
   ['法線', '// main の外に置く（map の後に）\nvec3 calcNormal(vec3 p) { vec2 e = vec2(0.001, 0.0); return normalize(vec3(map(p + e.xyy) - map(p - e.xyy), map(p + e.yxy) - map(p - e.yxy), map(p + e.yyx) - map(p - e.yyx))); }\n'],
   ['8小節で場面', '// 8 小節ごとに 0,1,2 を繰り返す場面と、4 拍ごとのカメラ（G-3）\nfloat SCN = mod(floor(u_barTime / 8.0), 3.0);\nfloat CAM = mod(floor(u_beatTime / 4.0), 4.0);\n'],
+  ['キーの色', '// 曲のキーから作った 3 色（主色・暗い色・明るい色）。つなぎで 2 秒かけて移る\nvec3 col = mix(u_keyColor[1], u_keyColor[0], uv.y);\ncol = mix(col, u_keyColor[2], u_beat * 0.5);\n'],
   ['拍の中で', '// 拍の頭で 0、次の拍の直前で 1\nfloat inBeat = fract(u_beatTime);\n// 小節の中の何拍目か（0〜3）\nfloat beatInBar = mod(floor(u_beatTime), u_beatsPerBar);\n'],
 ]
 
@@ -752,6 +753,8 @@ function SpectrumStrip() {
 }
 
 /** パラメータを拍で動かす（G-6）。段：値を順に進める／波：範囲を行き来する */
+const AUDIO_SOURCE_LABEL: Record<AudioSource, string> = { bass: '低音', mid: '中音', high: '高音', level: '音量', energy: '盛り上がり', beat: '拍' }
+
 function ModEditor({ p }: { p: ShaderParam }) {
   const m = p.mod
   const kind = m?.kind ?? 'off'
@@ -762,15 +765,16 @@ function ModEditor({ p }: { p: ShaderParam }) {
   const round = (v: number): number => Math.round(v * 1000) / 1000
   return (
     <div className="sedit__mod small">
-      <span className="dim">拍で</span>
+      <span className="dim">動かす</span>
       <span className="btn-group">
-        {(['off', 'step', 'wave'] as const).map((k) => (
+        {(['off', 'step', 'wave', 'audio'] as const).map((k) => (
           <button
             key={k}
             className={`btn btn--small ${kind === k ? 'is-on' : ''}`}
-            onClick={() => set(k === 'off' ? undefined : k === 'step' ? { kind: 'step', values: [def, round(lo + (hi - lo) * 0.75), round(lo + (hi - lo) * 0.25), hi], every: 1, smooth: false } : { kind: 'wave', wave: 'sin', period: 4 })}
+            onClick={() => set(k === 'off' ? undefined : k === 'step' ? { kind: 'step', values: [def, round(lo + (hi - lo) * 0.75), round(lo + (hi - lo) * 0.25), hi], every: 1, smooth: false } : k === 'wave' ? { kind: 'wave', wave: 'sin', period: 4 } : { kind: 'audio', source: 'bass', amount: 0.5, smooth: 0.15 })}
+            title={k === 'step' ? '拍ごとに値を順に進める' : k === 'wave' ? '拍に合わせた波で揺らす' : k === 'audio' ? '低音などの音の大きさで動かす' : undefined}
           >
-            {k === 'off' ? '止める' : k === 'step' ? '段' : '波'}
+            {k === 'off' ? '止める' : k === 'step' ? '拍：段' : k === 'wave' ? '拍：波' : '音'}
           </button>
         ))}
       </span>
@@ -830,6 +834,29 @@ function ModEditor({ p }: { p: ShaderParam }) {
             </select>
           </label>
           <span className="dim">範囲の中を行き来する</span>
+        </>
+      )}
+      {m?.kind === 'audio' && (
+        <>
+          <select className="mixselect" value={m.source} onChange={(e) => set({ ...m, source: e.target.value as AudioSource })} aria-label="どの音で">
+            {AUDIO_SOURCES.map((s) => (
+              <option key={s} value={s}>{AUDIO_SOURCE_LABEL[s]}</option>
+            ))}
+          </select>
+          <label>
+            量
+            <input type="range" min={-1} max={1} step={0.05} value={m.amount} onChange={(e) => set({ ...m, amount: Number(e.target.value) })} />
+            <span className="mono">{m.amount > 0 ? '+' : ''}{Math.round(m.amount * 100)}%</span>
+          </label>
+          <label>
+            なめらか
+            <select className="mixselect" value={m.smooth} onChange={(e) => set({ ...m, smooth: Number(e.target.value) })}>
+              {[0, 0.05, 0.15, 0.4, 1].map((v) => (
+                <option key={v} value={v}>{v === 0 ? 'なし' : `${v} 秒`}</option>
+              ))}
+            </select>
+          </label>
+          <span className="dim">初期値から、範囲のこの割合まで動かす（マイナスで下げる）</span>
         </>
       )}
     </div>

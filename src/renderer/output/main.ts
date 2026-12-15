@@ -88,6 +88,9 @@ function onMessage(msg: ToOutput): void {
     case 'fx':
       scene.setFx(msg.fx)
       break
+    case 'keyColor':
+      renderer.setKeyColors(msg.colors)
+      break
     case 'mediaReload':
       scene.reload()
       break

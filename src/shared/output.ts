@@ -46,6 +46,8 @@ export type ToOutput =
   | { type: 'nowPlaying'; np: NowPlaying }
   /** 全体の仕上げ（V-5） */
   | { type: 'fx'; fx: FxState }
+  /** 聞こえている曲のキーの 3 色（V-6。9 個の数） */
+  | { type: 'keyColor'; colors: number[] }
   /** 素材を読み直す（素材フォルダが変わった） */
   | { type: 'mediaReload' }
 
