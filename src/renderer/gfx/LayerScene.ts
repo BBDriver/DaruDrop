@@ -58,6 +58,8 @@ interface VideoEntry {
   failed: boolean
   /** 新しいフレームが出るたびに増える（そのときだけテクスチャを上げ直す） */
   version: number
+  /** 最後に描けた（読めていた）ときの version。頭に戻る・飛ぶ間は、これを返して直前のコマを出し続ける */
+  drawVersion?: number
   /** この動画を使っている LayerScene の数（同じウィンドウの中では1つのデコードを共有する） */
   refs: number
   /** MV の位置合わせで最後に飛んだ時刻（続けて飛ばないように） */
@@ -288,8 +290,9 @@ export class LayerScene {
         if (el.paused) void el.play().catch(() => {})
       }
     }
-    if (el.readyState < 2 || el.videoWidth === 0) return null
-    return { source: e.el, version: e.version, width: e.el.videoWidth, height: e.el.videoHeight }
+    const version = drawableVersion(e)
+    if (version === null) return null
+    return { source: e.el, version, width: e.el.videoWidth, height: e.el.videoHeight }
   }
 
   private loadVideo(file: string): void {
@@ -320,12 +323,12 @@ export class LayerScene {
         continue
       }
       followTarget(e, el.currentTime - target, target, d.rate, d.running, nowMs)
-      if (el.readyState < 2 || el.videoWidth === 0) continue
+      if (drawableVersion(e) === null) continue
       ready.push({ d, e })
     }
     for (const { deck: d, alpha } of mvMix(ready.map((r) => r.d))) {
       const e = ready.find((r) => r.d === d)!.e
-      out.push({ deck: d.deck, alpha, src: { source: e.el, version: e.version, width: e.el.videoWidth, height: e.el.videoHeight } })
+      out.push({ deck: d.deck, alpha, src: { source: e.el, version: drawableVersion(e)!, width: e.el.videoWidth, height: e.el.videoHeight } })
     }
     // 聞こえなくなった方は止めておく
     for (const [k, e] of this.mvVideos) if (!shown.has(k) && !e.el.paused) e.el.pause()
@@ -451,6 +454,16 @@ function acquireVideo(key: string, file: string, loop: boolean): VideoEntry {
  * 動画を目標の位置に合わせる。diff は今 − 目標（秒）。大きくずれたら飛び（続けては飛ばない：MP4 はキーフレームが
  * 遠いと飛ぶのに時間がかかり、飛び続けてカクカクになる）、少しなら速さで詰める。止めているときはその位置の絵で止める
  */
+/**
+ * 描くときに渡す version。読めていれば今の version、頭に戻る・飛ぶ途中で読めていなければ、
+ * 最後に描けたときの version（テクスチャを上げ直さず、直前のコマを出し続ける）。一度も描けていなければ null
+ */
+function drawableVersion(e: VideoEntry): number | null {
+  if (e.el.videoWidth === 0) return null
+  if (e.el.readyState >= 2) e.drawVersion = e.version
+  return e.drawVersion ?? null
+}
+
 function followTarget(e: VideoEntry, diff: number, target: number, rate: number, running: boolean, nowMs: number): void {
   const el = e.el
   if (!running) {
