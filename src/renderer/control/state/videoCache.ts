@@ -41,6 +41,7 @@ export function usedVideos(): Set<string> {
 
 /** 使っている動画のうち、まだ作り直していないものを順番待ちに入れる */
 export async function ensureVideoCache(): Promise<void> {
+  if (clearing) return
   wanted = usedVideos()
   for (const file of wanted) {
     if (queue.includes(file) || current === file) continue
@@ -102,6 +103,24 @@ async function run(): Promise<void> {
     running = false
   }
 }
+
+/** 作り直した動画をすべて消す。作り直し中のものは止め、消し終わったら使っている動画をまた作り直す */
+export async function clearVideoCache(): Promise<{ deleted: number; failed: number }> {
+  clearing = true
+  try {
+    queue.length = 0
+    wanted = new Set()
+    // 作り直し中のものが止まるのを待つ
+    for (let i = 0; i < 100 && running; i++) await new Promise((r) => setTimeout(r, 50))
+    const r = await window.daru.videoCache.clear()
+    useVideoCache.setState({ progress: {} })
+    return r
+  } finally {
+    clearing = false
+    void ensureVideoCache()
+  }
+}
+let clearing = false
 
 /** 設定・曲が変わったら、使っている動画を見直す */
 let started = false

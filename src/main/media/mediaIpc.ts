@@ -21,6 +21,14 @@ export function registerMediaIpc(deps: {
     broadcast(IPC.videoCacheChanged, String(file))
   })
   ipcMain.handle(IPC.videoCacheAbort, (_e, token: string) => videoCache.abort(String(token)))
+  ipcMain.handle(IPC.videoCacheUsage, () => videoCache.usage())
+  ipcMain.handle(IPC.videoCacheClear, async () => {
+    // 流している動画を先に元のファイルへ切り替えてもらい（追いつくまでは今の流れのまま）、少し待ってから消す
+    videoCache.beginClear()
+    broadcast(IPC.videoCacheChanged, '*')
+    await new Promise((r) => setTimeout(r, 2000))
+    return videoCache.clear()
+  })
   ipcMain.handle(IPC.mediaList, () => media.list())
   ipcMain.handle(IPC.mediaOpenFolder, async () => {
     const err = await shell.openPath(media.currentFolder)

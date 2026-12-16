@@ -465,7 +465,7 @@ export function getStream(key: string, file: string, loop: boolean): VideoStream
 function startSweep(): void {
   sweeping = true
   onSourceChanged((file) => {
-    for (const s of streams.values()) if (s.file === file) s.sourceChanged()
+    for (const s of streams.values()) if (file === '*' || s.file === file) s.sourceChanged()
   })
   setInterval(() => {
     const now = performance.now()

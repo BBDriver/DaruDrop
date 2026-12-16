@@ -1,5 +1,7 @@
 ﻿import { useEffect, useState } from 'react'
 import { Panel } from '../components/Frame'
+import { askConfirm } from '../components/ConfirmDialog'
+import { clearVideoCache, useVideoCache } from '../state/videoCache'
 import { useLayers } from '../state/layers'
 import { SyncSettings } from '../components/SyncTest'
 import { EqPanel } from '../components/EqPanel'
@@ -531,8 +533,74 @@ function LayerSettings() {
         </div>
         <span className="small dim">オートでかける仕上げの強さ（手で押すパッドはいつも 100%）</span>
       </div>
+      <VideoCacheRow />
     </Panel>
   )
+}
+
+/** VJ 用に作り直した動画（アプリのデータフォルダの video-cache/）の大きさと、すべて消すボタン */
+function VideoCacheRow() {
+  const [usage, setUsage] = useState<{ bytes: number; videos: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  // 作り直しが進んだら数え直す
+  const progress = useVideoCache((s) => s.progress)
+  const working = Object.values(progress).filter((p) => p.state === 'working' || p.state === 'queued').length
+  useEffect(() => {
+    let alive = true
+    const load = (): void => void window.daru.videoCache.usage().then((u) => alive && setUsage(u)).catch(() => {})
+    load()
+    const off = window.daru.videoCache.onChanged(load)
+    const timer = setInterval(load, 5000)
+    return () => {
+      alive = false
+      off()
+      clearInterval(timer)
+    }
+  }, [])
+  const clear = async (): Promise<void> => {
+    const ok = await askConfirm({
+      title: 'CLEAR VIDEO CACHE',
+      message: `VJ 用に作り直した動画（${usage?.videos ?? 0} 本・${formatBytes(usage?.bytes ?? 0)}）をすべて消しますか？\n素材フォルダの元の動画は消えません。シーンや MV で使っている動画は、裏でまた作り直します（それまでは元のファイルのまま流します）。`,
+      okLabel: 'CLEAR',
+      danger: true,
+    })
+    if (!ok) return
+    setBusy(true)
+    setNote('')
+    try {
+      const r = await clearVideoCache()
+      setNote(r.failed ? `${r.failed} 個のファイルを消せませんでした（使っている途中かもしれません。もう一度押してください）` : '消しました')
+    } catch (e) {
+      setNote(`消せませんでした：${String((e as Error)?.message ?? e)}`)
+    } finally {
+      setBusy(false)
+      void window.daru.videoCache.usage().then(setUsage).catch(() => {})
+    }
+  }
+  return (
+    <div className="form-row form-row--stack">
+      <span className="label">VIDEO CACHE</span>
+      <div className="btn-row">
+        <span className="mono">{usage ? `${formatBytes(usage.bytes)} · ${usage.videos} 本` : '—'}</span>
+        <button className="btn" disabled={busy || !usage || usage.bytes === 0} onClick={() => void clear()}>
+          {busy ? 'CLEARING…' : 'CLEAR'}
+        </button>
+      </div>
+      <span className="small dim">
+        途切れずに流すために MP4・MOV を作り直したもの（アプリのデータフォルダ）。消しても元の動画は残ります
+        {working ? ` · 作り直し中 ${working} 本` : ''}
+        {note ? ` · ${note}` : ''}
+      </span>
+    </div>
+  )
+}
+
+function formatBytes(b: number): string {
+  if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(2)} GB`
+  if (b >= 1024 ** 2) return `${Math.round(b / 1024 ** 2)} MB`
+  if (b >= 1024) return `${Math.round(b / 1024)} KB`
+  return `${b} B`
 }
 
 /** AUTO VJ：間隔、変化の閾値、静かな区間、同じシェーダーを避ける回数（F-19） */

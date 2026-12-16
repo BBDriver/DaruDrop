@@ -69,6 +69,8 @@ const api: DaruApi = {
     append: (token, data) => ipcRenderer.invoke(IPC.videoCacheAppend, token, data),
     finish: (token, file, json) => ipcRenderer.invoke(IPC.videoCacheFinish, token, file, json),
     abort: (token) => ipcRenderer.invoke(IPC.videoCacheAbort, token),
+    usage: () => ipcRenderer.invoke(IPC.videoCacheUsage),
+    clear: () => ipcRenderer.invoke(IPC.videoCacheClear),
     onChanged: (cb) => subscribe<string>(IPC.videoCacheChanged, cb),
   },
 

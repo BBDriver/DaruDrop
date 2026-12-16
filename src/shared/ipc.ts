@@ -65,6 +65,8 @@ export const IPC = {
   videoCacheAppend: 'videoCache:append',
   videoCacheFinish: 'videoCache:finish',
   videoCacheAbort: 'videoCache:abort',
+  videoCacheUsage: 'videoCache:usage',
+  videoCacheClear: 'videoCache:clear',
   /** 作り直しが1つ終わった（素材の相対パス） */
   videoCacheChanged: 'videoCache:changed',
 
@@ -177,6 +179,11 @@ export interface DaruApi {
     append(token: string, data: Uint8Array): Promise<void>
     finish(token: string, file: string, indexJson: string): Promise<void>
     abort(token: string): Promise<void>
+    /** 置いてあるものの大きさ（バイト）と本数 */
+    usage(): Promise<{ bytes: number; videos: number }>
+    /** すべて消す（流している動画は先に元のファイルへ切り替えてから消す） */
+    clear(): Promise<{ deleted: number; failed: number }>
+    /** 作り直しが終わった・消した（file が '*' ならすべて） */
     onChanged(cb: (file: string) => void): () => void
   }
 

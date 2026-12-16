@@ -26,7 +26,7 @@ function listen(): void {
   if (listening) return
   listening = true
   window.daru.videoCache.onChanged((file) => {
-    for (const k of [...cache.keys()]) if (k.startsWith(file + '|')) cache.delete(k)
+    for (const k of [...cache.keys()]) if (file === '*' || k.startsWith(file + '|')) cache.delete(k)
     for (const cb of changeListeners) cb(file)
   })
 }

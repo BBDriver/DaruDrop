@@ -2,7 +2,7 @@
 // 素材フォルダの元の動画は読むだけで書き換えない。ここに置いたものは消しても作り直せる
 import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, unlinkSync, existsSync, statSync } from 'node:fs'
-import { open, rename, stat, unlink, writeFile, type FileHandle } from 'node:fs/promises'
+import { open, readdir, rename, stat, unlink, writeFile, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { proxyFileName, PROXY_FILE_RE, VIDEO_VARIANTS, type VideoCacheStatus, type VideoVariant } from '@shared/videoCache'
 
@@ -17,6 +17,8 @@ interface Writing {
 export class VideoCache {
   private writing = new Map<string, Writing>()
   private seq = 0
+  /** 消している途中：まだあっても「無い」と答える（画面が元のファイルへ切り替えるように） */
+  private clearing = false
 
   constructor(
     private readonly dir: string,
@@ -48,7 +50,7 @@ export class VideoCache {
     const key = await this.keyOf(rel)
     if (!key) return null
     const ready = {} as Record<VideoVariant, boolean>
-    for (const v of VIDEO_VARIANTS) ready[v] = existsSync(join(this.dir, proxyFileName(key, v, 'bin'))) && existsSync(join(this.dir, proxyFileName(key, v, 'json')))
+    for (const v of VIDEO_VARIANTS) ready[v] = !this.clearing && existsSync(join(this.dir, proxyFileName(key, v, 'bin'))) && existsSync(join(this.dir, proxyFileName(key, v, 'json')))
     return { key, ready }
   }
 
@@ -87,6 +89,49 @@ export class VideoCache {
     this.writing.delete(token)
     await w.handle.close().catch(() => {})
     await unlink(w.part).catch(() => {})
+  }
+
+  /** 置いてあるものの大きさ（バイト）と、作り直した動画の本数 */
+  async usage(): Promise<{ bytes: number; videos: number }> {
+    let bytes = 0
+    const keys = new Set<string>()
+    for (const f of await readdir(this.dir).catch(() => [] as string[])) {
+      if (!PROXY_FILE_RE.test(f) && !f.endsWith('.part')) continue
+      try {
+        bytes += (await stat(join(this.dir, f))).size
+      } catch {
+        // 消えた
+      }
+      if (PROXY_FILE_RE.test(f)) keys.add(f.slice(0, 16))
+    }
+    return { bytes, videos: keys.size }
+  }
+
+  /** 消す前に：書きかけを捨て、これからは「無い」と答える */
+  beginClear(): void {
+    this.clearing = true
+    for (const token of [...this.writing.keys()]) void this.abort(token)
+  }
+
+  /** 作り直した動画をすべて消す（この置き場の決まった形の名前だけ）。消せなかった数も返す */
+  async clear(): Promise<{ deleted: number; failed: number }> {
+    let deleted = 0
+    let failed = 0
+    try {
+      for (const f of await readdir(this.dir).catch(() => [] as string[])) {
+        if (!PROXY_FILE_RE.test(f) && !f.endsWith('.part')) continue
+        try {
+          await unlink(join(this.dir, f))
+          deleted++
+        } catch (e) {
+          failed++
+          console.warn('[video-cache] 消せません', f, e)
+        }
+      }
+    } finally {
+      this.clearing = false
+    }
+    return { deleted, failed }
   }
 
   /** 読み出し（daru-media://vcache/<名前>）。決まった形の名前だけ */
