@@ -28,6 +28,7 @@ import { useLibrary } from '../state/library'
 import { useDetailWaveform } from '../components/useDetailWaveform'
 import { player, playPlaylist, trackGrid, usePlayer } from '../state/player'
 import { formatMs } from '../util/format'
+import { VideoCacheBadge } from '../components/VideoCacheBadge'
 
 type Filter = 'all' | 'todo' | 'failed'
 
@@ -373,7 +374,9 @@ function MvPanel({ track }: { track: Track }) {
             </option>
           ))}
         </select>
-        <span className="small dim">素材フォルダの動画（MP4・WebM）から選ぶ。音は出さない</span>
+        <span className="small dim">
+          素材フォルダの動画（MP4・WebM）から選ぶ。音は出さない。MP4・MOV は途切れずに流せるよう、裏で VJ 用に作り直します {mv && <VideoCacheBadge file={mv.file} long />}
+        </span>
       </div>
       <div className="form-row form-row--stack">
         <span className="label">OFFSET</span>

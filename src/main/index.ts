@@ -13,6 +13,7 @@ import { seedShaderFolder, ShaderLibrary } from './shaders/shaderLibrary'
 import { LibraryStore } from './store/libraryStore'
 import { MediaLibrary } from './media/mediaLibrary'
 import { registerMediaIpc } from './media/mediaIpc'
+import { VideoCache } from './media/videoCache'
 import { registerRecorderIpc } from './recording/recorder'
 
 // 音源ファイル配信用のスキーム。fetch で読めるように特権を付ける（app ready より前に登録が必要）
@@ -48,6 +49,7 @@ const bundledShaderFolder = (): string => join(import.meta.dirname, '..', '..', 
 
 const media = new MediaLibrary()
 const defaultMediaFolder = (): string => join(app.getPath('userData'), 'media')
+const videoCache = new VideoCache(join(app.getPath('userData'), 'video-cache'), (rel) => media.resolveFile(rel))
 async function openMediaFolder(): Promise<void> {
   await media.open(store.getSettings().mediaFolder || defaultMediaFolder())
 }
@@ -74,12 +76,14 @@ function registerMediaProtocol(): void {
         ? store.getTrack(id)?.filePath
         : url.hostname === 'asset'
           ? (media.resolveFile(url.pathname.replace(/^\//, '').split('/').map(decodeURIComponent).join('/')) ?? undefined)
-          : undefined
+          : url.hostname === 'vcache'
+            ? (videoCache.filePath(decodeURIComponent(url.pathname.replace(/^\//, ''))) ?? undefined)
+            : undefined
     // 画面は file:// や開発サーバーから読むので、別オリジン扱いになる。読み取りを許可するヘッダーを付ける
     const cors = { 'Access-Control-Allow-Origin': '*' }
     if (!filePath) return new Response('not found', { status: 404, headers: cors })
     // 動画は Range（一部だけ読む）で頼まれる。素材は自分で 206 を返す（file:// の fetch は Range を見ない）
-    const range = url.hostname === 'asset' ? req.headers.get('range') : null
+    const range = url.hostname === 'asset' || url.hostname === 'vcache' ? req.headers.get('range') : null
     if (range) {
       try {
         const size = statSync(filePath).size
@@ -181,7 +185,7 @@ app.whenReady().then(async () => {
     if ('outputDisplayId' in patch) output.moveToPreferredDisplay()
     if ('mediaFolder' in patch) void openMediaFolder()
   })
-  registerMediaIpc({ store, media, openMediaFolder, broadcast })
+  registerMediaIpc({ store, media, videoCache, openMediaFolder, broadcast })
   registerShaderAndOutputIpc({ store, shaders, output, openShaderFolder, broadcast, bundledFolder: bundledShaderFolder() })
   registerWindowChromeIpc()
   registerRecorderIpc({ store, broadcast })

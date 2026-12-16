@@ -86,6 +86,7 @@ function onMessage(msg: ToOutput): void {
       break
     case 'layers':
       scene.setLayers(msg.layers)
+      scene.setAppear(msg.appear)
       scene.setCues(msg.cues)
       break
     case 'nowPlaying':

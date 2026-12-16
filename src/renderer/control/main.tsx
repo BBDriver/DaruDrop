@@ -10,6 +10,10 @@ import './styles/app.css'
 
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { setVideoVariant } from '../video/engine'
+
+// 操作画面のプレビューは小さいので、動画は 540p の版を解く（出力と同じ時刻のコマを選ぶので、そろう）
+setVideoVariant('prev')
 import { App } from './App'
 
 createRoot(document.getElementById('root')!).render(

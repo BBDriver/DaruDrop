@@ -63,6 +63,14 @@ const api: DaruApi = {
     openFolder: () => ipcRenderer.invoke(IPC.mediaOpenFolder),
     pickFolder: () => ipcRenderer.invoke(IPC.mediaPickFolder),
   },
+  videoCache: {
+    status: (file) => ipcRenderer.invoke(IPC.videoCacheStatus, file),
+    begin: (file, variant) => ipcRenderer.invoke(IPC.videoCacheBegin, file, variant),
+    append: (token, data) => ipcRenderer.invoke(IPC.videoCacheAppend, token, data),
+    finish: (token, file, json) => ipcRenderer.invoke(IPC.videoCacheFinish, token, file, json),
+    abort: (token) => ipcRenderer.invoke(IPC.videoCacheAbort, token),
+    onChanged: (cb) => subscribe<string>(IPC.videoCacheChanged, cb),
+  },
 
   output: {
     connect: () => ipcRenderer.invoke(IPC.outputConnect),

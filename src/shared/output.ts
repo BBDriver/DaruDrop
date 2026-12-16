@@ -44,7 +44,7 @@ export type ToOutput =
   /** LIVE CODE で重ねるコード。null で消す */
   | { type: 'liveCode'; overlay: LiveCodeOverlay | null }
   /** 重ねるレイヤー（上ほど手前）と、「手で」出した時刻（L-1・L-2） */
-  | { type: 'layers'; layers: Layer[]; cues: Record<string, number> }
+  | { type: 'layers'; layers: Layer[]; cues: Record<string, number>; appear: Record<string, number> }
   /** 鳴っている曲の情報（文字の {title} など・テロップ） */
   | { type: 'nowPlaying'; np: NowPlaying }
   /** 全体の仕上げ（V-5） */

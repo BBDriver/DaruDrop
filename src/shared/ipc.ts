@@ -3,6 +3,7 @@ import type { DisplayInfo, OutputState } from './output'
 import type { ShaderInfo, ShaderMeta, ShaderParam } from './shader'
 import type { BufferName, ChannelMap, ExtraPasses } from './passes'
 import type { MediaSnapshot } from './layers'
+import type { VideoCacheStatus, VideoVariant } from './videoCache'
 import type { RecordMark, RecordStatus } from './recording'
 import type { TransitionChoice, TransitionRecord } from './transition'
 import type {
@@ -59,6 +60,13 @@ export const IPC = {
   mediaList: 'media:list',
   mediaOpenFolder: 'media:openFolder',
   mediaPickFolder: 'media:pickFolder',
+  videoCacheStatus: 'videoCache:status',
+  videoCacheBegin: 'videoCache:begin',
+  videoCacheAppend: 'videoCache:append',
+  videoCacheFinish: 'videoCache:finish',
+  videoCacheAbort: 'videoCache:abort',
+  /** 作り直しが1つ終わった（素材の相対パス） */
+  videoCacheChanged: 'videoCache:changed',
 
   outputConnect: 'output:connect',
   outputClose: 'output:close',
@@ -160,6 +168,16 @@ export interface DaruApi {
     openFolder(): Promise<void>
     /** フォルダを選んで切り替える。キャンセル時は null */
     pickFolder(): Promise<string | null>
+  }
+
+  /** VJ 用に作り直した動画（アプリのデータフォルダ） */
+  videoCache: {
+    status(file: string): Promise<VideoCacheStatus | null>
+    begin(file: string, variant: VideoVariant): Promise<string>
+    append(token: string, data: Uint8Array): Promise<void>
+    finish(token: string, file: string, indexJson: string): Promise<void>
+    abort(token: string): Promise<void>
+    onChanged(cb: (file: string) => void): () => void
   }
 
   output: {

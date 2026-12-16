@@ -8,6 +8,8 @@ import { isLiveKey, paramValues, renderSpec, setShaderError, useShaders } from '
 import type { LiveCodeOverlay } from '@shared/output'
 import { currentFx, useLayers } from './layers'
 import { effectiveLayers } from '@shared/scene'
+import type { Layer } from '@shared/layers'
+import { wallMs } from '@shared/beatClock'
 
 /** 出力に重ねるレイヤー（シーンを出していればシーンのもの、そうでなければ既定の重ね） */
 export function outputLayers() {
@@ -59,8 +61,24 @@ function sendConfig(): void {
   send({ type: 'config', renderScale: st.renderScale, avOffsetMs: st.avOffsetMs, renderAuto: st.renderAuto, renderAutoMin: st.renderAutoMin })
 }
 
+/** 頭から流す動画のレイヤーが出た時刻（壁時計 ms）。出力と LIVE のプレビューで同じ時刻から流す（ずれないように） */
+const appearAt: Record<string, number> = {}
+
+/** 出ているレイヤーのうち、頭から流す動画が出た時刻。初めて見たときに決め、出なくなったら忘れる */
+export function layerAppear(layers: Layer[]): Record<string, number> {
+  const ids = new Set<string>()
+  for (const l of layers) {
+    if (l.kind !== 'video' || !l.restart) continue
+    ids.add(l.id)
+    if (appearAt[l.id] === undefined) appearAt[l.id] = wallMs()
+  }
+  for (const id of Object.keys(appearAt)) if (!ids.has(id)) delete appearAt[id]
+  return { ...appearAt }
+}
+
 function sendLayers(): void {
-  send({ type: 'layers', layers: outputLayers(), cues: useLayers.getState().cues })
+  const layers = outputLayers()
+  send({ type: 'layers', layers, cues: useLayers.getState().cues, appear: layerAppear(layers) })
 }
 
 function sendScene(): void {

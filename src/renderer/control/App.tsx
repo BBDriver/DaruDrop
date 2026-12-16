@@ -25,6 +25,7 @@ import { TimelineScreen } from './screens/TimelineScreen'
 import { fxDown, fxUp, startLayers } from './state/layers'
 import { startResume } from './state/resume'
 import { startSystemStats } from './state/systemStats'
+import { startVideoCache } from './state/videoCache'
 import { FX_KINDS } from '@shared/layers'
 
 export function App() {
@@ -45,6 +46,7 @@ export function App() {
       startLayers()
       startResume()
       startSystemStats()
+      startVideoCache()
     })()
   }, [])
 

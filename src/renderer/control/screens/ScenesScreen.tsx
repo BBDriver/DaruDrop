@@ -31,6 +31,7 @@ import {
   type EditTarget,
 } from '../state/sceneEdit'
 import { useShaders } from '../state/shaders'
+import { VideoCacheBadge } from '../components/VideoCacheBadge'
 
 const BLENDS: [LayerBlend, string][] = [
   ['normal', '普通'],
@@ -186,6 +187,7 @@ function MediaList({ target, disabled }: { target: EditTarget; disabled: boolean
               title={f.kind === 'video' ? `動画をレイヤーに足す${f.bpm ? `（${f.bpm} BPM）` : f.bars ? `（${f.bars} 小節）` : '（等速）'}` : 'レイヤーに足す'}
             >
               <span className="ellipsis">{f.path}</span>
+              {f.kind === 'video' && <VideoCacheBadge file={f.path} />}
               <span className="mono small dim">{f.kind === 'video' ? (f.bpm ? `${f.bpm}BPM ` : f.bars ? `${f.bars}BAR ` : '') + 'MOV ＋' : '＋'}</span>
             </button>
           ))

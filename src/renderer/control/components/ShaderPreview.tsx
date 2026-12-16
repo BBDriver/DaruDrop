@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { currentMv } from '../state/mv'
-import { outputTimeNow } from '../state/outputBridge'
+import { layerAppear, outputTimeNow } from '../state/outputBridge'
 import type { ComponentProps } from 'react'
 import { PreviewBoundary } from './PreviewBoundary'
 import { onLayerSwap } from '../state/layerSwap'
@@ -105,7 +105,10 @@ function ShaderPreviewInner({
       const ly = useLayers.getState()
       const w = want.current
       const st = useLibrary.getState().settings
-      scene.setLayers(w.layers ?? effectiveLayers(w.shaderId ?? useShaders.getState().currentId, st.scenes, st.layers))
+      const layers = w.layers ?? effectiveLayers(w.shaderId ?? useShaders.getState().currentId, st.scenes, st.layers)
+      scene.setLayers(layers)
+      // 出力と同じものを映すときは、頭から流す動画の始まりも出力とそろえる
+      if (!w.layers && !w.shaderId) scene.setAppear(layerAppear(layers))
       scene.setCues(w.cues ?? ly.cues)
       scene.setNowPlaying(ly.nowPlaying)
       scene.setFx(w.liveFx ? currentFx() : NO_FX)

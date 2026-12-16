@@ -23,6 +23,8 @@ import {
 } from '@shared/layers'
 import type { BeatValues } from '@shared/beatClock'
 import { loopDiff, loopTarget, mvCorrection, mvMix, mvTarget, NO_MV, type MvDeck, type MvState } from '@shared/mv'
+import { isMp4Like } from '@shared/videoCache'
+import { getStream } from '../video/engine'
 
 export interface LayerItem {
   /** テクスチャを引く鍵（レイヤーID） */
@@ -58,8 +60,6 @@ interface VideoEntry {
   failed: boolean
   /** 新しいフレームが出るたびに増える（そのときだけテクスチャを上げ直す） */
   version: number
-  /** 最後に描けた（読めていた）ときの version。頭に戻る・飛ぶ間は、これを返して直前のコマを出し続ける */
-  drawVersion?: number
   /** この動画を使っている LayerScene の数（同じウィンドウの中では1つのデコードを共有する） */
   refs: number
   /** MV の位置合わせで最後に飛んだ時刻（続けて飛ばないように） */
@@ -104,6 +104,15 @@ export class LayerScene {
   private fontEpoch = 0
   /** 読み込みを頼んだフォントと文字（同じものを何度も頼まない） */
   private fontRequests = new Set<string>()
+  /** 自前で解けなかった動画（<video> に任せる） */
+  private fallback = new Set<string>()
+  /** 頭から流す動画のレイヤーが出た時刻（壁時計 ms。レイヤーID → 時刻。出た最初のフレームで決める） */
+  private appear = new Map<string, number | null>()
+
+  /** 頭から流す動画が出た時刻を、外から決める（出力と LIVE のプレビューでそろえる） */
+  setAppear(appear: Record<string, number>): void {
+    for (const [id, t] of Object.entries(appear)) this.appear.set(id, t)
+  }
 
   setLayers(layers: Layer[]): void {
     const before = new Set(this.layers.map((l) => l.id))
@@ -112,6 +121,7 @@ export class LayerScene {
     for (const id of this.swaps.keys()) if (!ids.has(id)) this.swaps.delete(id)
     this.syncFiles()
     for (const id of this.texts.keys()) if (!ids.has(id)) this.texts.delete(id)
+    for (const id of this.appear.keys()) if (!ids.has(id)) this.appear.delete(id)
     for (const l of layers) {
       if (l.kind === 'text') {
         if (l.font.startsWith('media:')) this.loadFont(l.font)
@@ -121,6 +131,7 @@ export class LayerScene {
       if (l.kind === 'video' && l.restart && !before.has(l.id)) {
         const v = this.videos.get(this.fileOf(l))
         if (v) v.el.currentTime = 0
+        if (!this.appear.has(l.id)) this.appear.set(l.id, null)
       }
     }
   }
@@ -133,7 +144,7 @@ export class LayerScene {
       // 試し見（texOnly）は重ねて描かないので、シェーダーに渡すものだけ読む
       if (this.mode === 'texOnly' && l.tex < 0) continue
       if (l.kind === 'image') imgs.add(this.fileOf(l))
-      else if (l.kind === 'video') vids.add(this.fileOf(l))
+      else if (l.kind === 'video' && this.usesElement(this.fileOf(l))) vids.add(this.fileOf(l))
     }
     for (const [f, e] of this.images) {
       if (!imgs.has(f)) {
@@ -148,8 +159,6 @@ export class LayerScene {
       }
     }
     for (const f of imgs) this.loadImage(f)
-    // 動画は先にメモリへ読み始めてから作る（飛ぶのが速い）
-    if (vids.size) preloadMedia([...vids])
     for (const f of vids) this.loadVideo(f)
     this.syncMv()
   }
@@ -157,19 +166,18 @@ export class LayerScene {
   /** 鳴っている曲の MV の状態（毎フレーム。出力はメッセージで、プレビューはプレイヤーから） */
   setMv(mv: MvState): void {
     this.mv = mv
-    // 今の曲・次の曲の MV を先に読んでおく（動画のレイヤーか MV のレイヤーがあるときだけ）。動画を作るより先に始める
-    if (this.layers.some((l) => l.kind === 'mv' || l.kind === 'video')) {
-      const files = mv.decks.map((d) => d.file)
-      if (mv.next) files.push(...mv.next)
-      preloadMedia(files)
-    }
     this.syncMv()
+  }
+
+  /** <video> で流す動画か（MP4 系は自前で解く。解けなかったものと、それ以外の形式は <video>） */
+  private usesElement(file: string): boolean {
+    return !isMp4Like(file) || this.fallback.has(file)
   }
 
   /** MV のレイヤーがあれば、鳴っている曲の MV だけ読んでおき、要らなくなったものは捨てる */
   private syncMv(): void {
     const want = new Set<string>()
-    if (this.layers.some((l) => l.kind === 'mv' && (this.mode === 'all' || l.tex >= 0))) for (const d of this.mv.decks) want.add(d.deck + '|' + d.file)
+    if (this.layers.some((l) => l.kind === 'mv' && (this.mode === 'all' || l.tex >= 0))) for (const d of this.mv.decks) if (this.usesElement(d.file)) want.add(d.deck + '|' + d.file)
     for (const [k, e] of [...this.mvVideos]) {
       if (!want.has(k)) {
         releaseVideo(e)
@@ -269,6 +277,7 @@ export class LayerScene {
    */
   private videoSource(l: VideoLayer, beat: BeatValues, nowMs: number): Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> | null {
     const file = this.fileOf(l)
+    if (!this.usesElement(file)) return this.streamSource(l, file, beat, nowMs)
     const e = this.videos.get(file)
     if (!e || e.failed || e.el.readyState < 1) return null
     const el = e.el
@@ -290,9 +299,49 @@ export class LayerScene {
         if (el.paused) void el.play().catch(() => {})
       }
     }
-    const version = drawableVersion(e)
-    if (version === null) return null
-    return { source: e.el, version, width: e.el.videoWidth, height: e.el.videoHeight }
+    if (el.readyState < 2 || el.videoWidth === 0) return null
+    return { source: e.el, version: e.version, width: e.el.videoWidth, height: e.el.videoHeight }
+  }
+
+  /**
+   * 自前で解く動画（MP4 系）。出すべき時刻を決めて、そのコマを出す（出力とプレビューで同じ時刻＝同じコマ）。
+   * 鳴っている曲の MV と同じファイルなら曲の位置（＋頭出し）。そうでなく BPM か小節が分かっていれば曲の拍から。
+   * どちらでもなければ壁時計から等速で（頭から流す設定なら、レイヤーが出た時刻から）
+   */
+  private streamSource(l: VideoLayer, file: string, beat: BeatValues, nowMs: number): Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> | null {
+    const s = getStream(`vid:${file}${l.restart ? '#' + l.id : ''}`, file, true)
+    if (s.unsupported) {
+      this.fallback.add(file)
+      this.syncFiles()
+      return null
+    }
+    const d = s.duration
+    if (!d) return null
+    const song = this.mv.decks.filter((x) => x.file === file && x.weight > 0.001).sort((a, b) => b.weight - a.weight)[0]
+    let target: number
+    let rate: number
+    if (song) {
+      target = mvTarget(song, this.mv.atMs, nowMs)
+      // 曲の頭出しより前・MV が終わった後は出さない。始まる少し前からは、頭のコマを解いておく（始まった瞬間から出せるように）
+      if (target < 0 && target > -3) s.frame(0, 0, nowMs)
+      if (target < 0 || target >= d) return null
+      rate = song.running ? song.rate : 0
+    } else {
+      rate = videoRate(l.meta, beat.bpm, beat.beatsPerBar, d)
+      const lt = beat.playing ? loopTarget(l.meta, beat.beatCount + beat.beatPhase, beat.beatsPerBar, d) : null
+      if (lt !== null) target = lt
+      else {
+        let base = 0
+        if (l.restart) {
+          base = this.appear.get(l.id) ?? nowMs
+          this.appear.set(l.id, base)
+        }
+        target = ((((nowMs - base) / 1000) * rate) % d + d) % d
+      }
+    }
+    const f = s.frame(target, rate, nowMs)
+    if (!f) return null
+    return { source: f.frame, version: f.seq, width: f.frame.displayWidth, height: f.frame.displayHeight }
   }
 
   private loadVideo(file: string): void {
@@ -307,29 +356,39 @@ export class LayerScene {
    * 曲の前（頭出しで MV がまだ始まっていない）・MV が終わった後は出さない
    */
   private mvSources(nowMs: number): { deck: 'A' | 'B'; alpha: number; src: Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> }[] {
-    const out: { deck: 'A' | 'B'; alpha: number; src: Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> }[] = []
     const shown = new Set<string>()
-    const ready: { d: MvDeck; e: VideoEntry }[] = []
-    // 先に、映せるもの（読めていて、MV の長さの中）を合わせておく。濃さは映せるものだけで決める
+    const ready: { d: MvDeck; src: Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> }[] = []
+    // 先に、映せるもの（解けていて、MV の長さの中）を集める。濃さは映せるものだけで決める
     for (const d of this.mv.decks) {
+      const target = mvTarget(d, this.mv.atMs, nowMs)
+      if (!this.usesElement(d.file)) {
+        // 自前で解く。まだ聞こえていない方（つなぎの入り）も、先に解いておく
+        const s = getStream(`mv:${d.deck}|${d.file}`, d.file, false)
+        if (s.unsupported) {
+          this.fallback.add(d.file)
+          this.syncMv()
+          continue
+        }
+        const f = s.frame(target, d.running ? d.rate : 0, nowMs)
+        if (d.weight <= 0.001 || !f) continue
+        ready.push({ d, src: { source: f.frame, version: f.seq, width: f.frame.displayWidth, height: f.frame.displayHeight } })
+        continue
+      }
       if (d.weight <= 0.001) continue
       const e = this.mvVideos.get(d.deck + '|' + d.file)
       if (!e || e.failed || e.el.readyState < 1) continue
       shown.add(d.deck + '|' + d.file)
       const el = e.el
-      const target = mvTarget(d, this.mv.atMs, nowMs)
       if (target < 0 || (el.duration && target > el.duration)) {
         if (!el.paused) el.pause()
         continue
       }
       followTarget(e, el.currentTime - target, target, d.rate, d.running, nowMs)
-      if (drawableVersion(e) === null) continue
-      ready.push({ d, e })
+      if (el.readyState < 2 || el.videoWidth === 0) continue
+      ready.push({ d, src: { source: e.el, version: e.version, width: e.el.videoWidth, height: e.el.videoHeight } })
     }
-    for (const { deck: d, alpha } of mvMix(ready.map((r) => r.d))) {
-      const e = ready.find((r) => r.d === d)!.e
-      out.push({ deck: d.deck, alpha, src: { source: e.el, version: drawableVersion(e)!, width: e.el.videoWidth, height: e.el.videoHeight } })
-    }
+    const out: { deck: 'A' | 'B'; alpha: number; src: Pick<LayerItem, 'source' | 'version' | 'width' | 'height'> }[] = []
+    for (const { deck: d, alpha } of mvMix(ready.map((r) => r.d))) out.push({ deck: d.deck, alpha, src: ready.find((r) => r.d === d)!.src })
     // 聞こえなくなった方は止めておく
     for (const [k, e] of this.mvVideos) if (!shown.has(k) && !e.el.paused) e.el.pause()
     return out
@@ -441,29 +500,15 @@ function acquireVideo(key: string, file: string, loop: boolean): VideoEntry {
   } else {
     el.addEventListener('timeupdate', () => (entry.version = versionSeq++))
   }
-  // 先に読んであればメモリから（飛ぶのが速い）。読んでいる途中なら読み終わるのを待つ。読んでいなければファイルから
-  const blob = mediaBlobs.get(file)
-  if (blob?.url) el.src = blob.url
-  else if (blob?.loading) blob.waiters.push(el)
-  else el.src = assetUrl(file)
+  el.src = assetUrl(file)
   videoPool.set(key, entry)
   return entry
 }
 
 /**
- * 動画を目標の位置に合わせる。diff は今 − 目標（秒）。大きくずれたら飛び（続けては飛ばない：MP4 はキーフレームが
- * 遠いと飛ぶのに時間がかかり、飛び続けてカクカクになる）、少しなら速さで詰める。止めているときはその位置の絵で止める
+ * <video> を目標の位置に合わせる（自前で解けない動画だけ）。diff は今 − 目標（秒）。大きくずれたら飛び、少しなら速さで詰める。
+ * 止めているときはその位置の絵で止める
  */
-/**
- * 描くときに渡す version。読めていれば今の version、頭に戻る・飛ぶ途中で読めていなければ、
- * 最後に描けたときの version（テクスチャを上げ直さず、直前のコマを出し続ける）。一度も描けていなければ null
- */
-function drawableVersion(e: VideoEntry): number | null {
-  if (e.el.videoWidth === 0) return null
-  if (e.el.readyState >= 2) e.drawVersion = e.version
-  return e.drawVersion ?? null
-}
-
 function followTarget(e: VideoEntry, diff: number, target: number, rate: number, running: boolean, nowMs: number): void {
   const el = e.el
   if (!running) {
@@ -478,55 +523,6 @@ function followTarget(e: VideoEntry, diff: number, target: number, rate: number,
   }
   if (Math.abs(el.playbackRate / c.playbackRate - 1) > 0.01) el.playbackRate = c.playbackRate
   if (el.paused) void el.play().catch(() => {})
-}
-
-/**
- * 先に読んでおいた動画（ファイル → メモリ上の URL）。曲と同じく、今の曲・次の曲の MV は前もってファイルごと読み、
- * 飛ぶときに待たされないようにする。新しい順に3本まで（それより古く、使っていないものは手放す）
- */
-interface MediaBlob {
-  url: string | null
-  loading: boolean
-  /** 読み終わるのを待っている動画（読み終わったら src を入れる） */
-  waiters: HTMLVideoElement[]
-}
-const mediaBlobs = new Map<string, MediaBlob>()
-const MEDIA_BLOB_MAX = 3
-
-function preloadMedia(files: string[]): void {
-  for (const f of files) {
-    const have = mediaBlobs.get(f)
-    if (have) {
-      // 新しく使ったものを後ろへ
-      mediaBlobs.delete(f)
-      mediaBlobs.set(f, have)
-      continue
-    }
-    const entry: MediaBlob = { url: null, loading: true, waiters: [] }
-    mediaBlobs.set(f, entry)
-    void fetch(assetUrl(f))
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`${r.status}`))))
-      .then((b) => {
-        if (mediaBlobs.get(f) === entry) entry.url = URL.createObjectURL(b)
-      })
-      .catch((err) => {
-        mediaBlobs.delete(f)
-        console.warn(`[layers] 動画を先に読めません：${f}`, err)
-      })
-      .finally(() => {
-        entry.loading = false
-        // 待っていた動画に渡す（読めなかったらファイルから）
-        for (const el of entry.waiters) if (!el.src && !el.dataset.disposed) el.src = entry.url ?? assetUrl(f)
-        entry.waiters = []
-      })
-  }
-  while (mediaBlobs.size > MEDIA_BLOB_MAX) {
-    const [oldest, e] = mediaBlobs.entries().next().value!
-    // 使っている動画の元なら残す
-    if (e.url && [...videoPool.values()].some((v) => v.el.src === e.url)) break
-    mediaBlobs.delete(oldest)
-    if (e.url) URL.revokeObjectURL(e.url)
-  }
 }
 
 /** 借りた動画を返す。誰も使わなくなったら手放す */
