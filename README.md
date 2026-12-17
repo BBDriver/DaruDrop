@@ -190,6 +190,17 @@ source は bass・mid・high・level・energy・beat。
 - SHADERS の詳細でスライダー（float）・色選び（color）・チェック（bool）になる。値は settings.json に保存
 - `tags` に `calm` を付けると、オートVJがブレイクで選ぶ
 
+### ISF 形式（.fs）
+
+VDMX・Magic などで使う ISF 形式のシェーダー（頭に `/*{ "INPUTS": [...] }*/` の JSON があるもの）は、`.fs` のままシェーダーフォルダに置けば動く。元のファイルは書き換えない。確認用の見本は `fixtures/isf/`。
+
+- **INPUTS** はパラメータになる：`float`（スライダー）・`bool` と `event`（チェック）・`long`（選択肢の番号をスライダーで）・`color`（色選び。透明度はいつも 1）・`point2D`（`名前_x`・`名前_y` の2本のスライダー）
+- `image` は重ねたレイヤーの画像（出てきた順に u_tex0〜3）、`audioFFT` はスペクトラム、`audio` は波形
+- **PASSES** は、最後のパスが Image、それより前が Buffer A〜D になる。`TARGET` の名前で前のパスの絵を読める（自分のパスを読むと前のフレーム。`PERSISTENT` を付けたのと同じ）。`WIDTH`・`HEIGHT`・`FLOAT` は使わない（いつも画面の大きさ）
+- 使える名前：`TIME`・`TIMEDELTA`・`RENDERSIZE`・`FRAMEINDEX`・`DATE`・`PASSINDEX`・`isf_FragNormCoord`・`IMG_PIXEL`・`IMG_NORM_PIXEL`・`IMG_THIS_PIXEL`・`IMG_THIS_NORM_PIXEL`・`IMG_SIZE`、それに u_bass など、このアプリの名前も
+- 同名の `.json` に `params`・`tags` を書けば、そちらが優先する（書かなければ INPUTS と CATEGORIES から）
+- 使えないもの：頂点シェーダー（`.vs`）、`IMPORTED` の画像ファイル、パスごとの大きさ
+
 ## オートVJ
 
 LIVE の AUTO VJ（または A キー）で ON。小節の頭ちょうどに、盛り上がり・拍・つなぎ目に合わせてシェーダーを切り替える。

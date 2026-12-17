@@ -1,12 +1,17 @@
 // SHADERS 画面の小物（S-5・S-6・S-7・S-9）の純粋な計算
 
 /** 音・拍に反応する入力（S-5）。iChannel0 は 1 パスでは音（スペクトラム） */
+import { isfAudioNames } from './isf'
+
 export const AUDIO_INPUTS = ['u_bass', 'u_mid', 'u_high', 'u_level', 'u_beat', 'u_beatPhase', 'u_energy', 'u_spectrum', 'u_beatTime', 'u_barTime', 'u_keyColor', 'iChannel0'] as const
 
 /** コードが使っている、音・拍の入力（コメントの中は数えない） */
 export function usedInputs(code: string): string[] {
   const body = code.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/.*$/gm, ' ')
-  return AUDIO_INPUTS.filter((n) => new RegExp(`\\b${n}\\b`).test(body))
+  const used: string[] = AUDIO_INPUTS.filter((n) => new RegExp(`\\b${n}\\b`).test(body))
+  // ISF（V-8）の audio・audioFFT の入力は名前が自由。使っていればスペクトラムを使っているのと同じ
+  if (!used.includes('u_spectrum') && isfAudioNames(code).some((n) => new RegExp(`\\b${n}\\b`).test(body))) used.push('u_spectrum')
+  return used
 }
 
 /** エラーの文（"L12: ..." の行）から、行番号と中身を取り出す（S-6）。Common の行は飛べないので null */

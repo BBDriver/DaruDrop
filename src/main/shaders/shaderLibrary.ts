@@ -1,3 +1,4 @@
+import { isfMeta, isfParams, parseIsf } from '@shared/isf'
 import { promises as fs, watch, type FSWatcher } from 'node:fs'
 import { cleanTags } from '@shared/shaderInfo'
 import { basename, extname, join } from 'node:path'
@@ -338,6 +339,12 @@ export class ShaderLibrary {
         }
       }
       const passes = extra.get(basename(fileName, extname(fileName)).toLowerCase())
+      // ISF 形式（V-8）：JSON に書いていなければ、パラメータとタグは ISF の頭から
+      const isf = parseIsf(source)
+      if (isf) {
+        if (!meta.params) meta.params = isfParams(isf.header)
+        if (!meta.tags) meta.tags = isfMeta(isf.header).tags
+      }
       next.push({
         ...(passes ? { passes } : {}),
         ...(meta.passes ? { channels: meta.passes } : {}),

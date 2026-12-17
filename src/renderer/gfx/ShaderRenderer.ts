@@ -1,3 +1,4 @@
+import { isfCode } from '@shared/isf'
 import { NO_BEAT, type BeatValues } from '@shared/beatClock'
 import {
   buildFragmentSource,
@@ -262,11 +263,14 @@ export class ShaderRenderer {
       this.wanted = { id, code: codeIn, params, mods }
       return { ok: true }
     }
-    const code = toCode(codeIn)
+    // ISF 形式（V-8）は、パラメータの宣言・組み込みの名前を Common に、PASSES を Buffer にしてから組み立てる
+    const raw = toCode(codeIn)
+    const isf = isMultiPass(raw) || raw.common ? null : isfCode(raw.image)
+    const code = isf ?? raw
     const multi = isMultiPass(code)
     // バッファがあるか、iChannel のつなぎ方を決めたときは、iChannel を本物の uniform にしてパスごとにつなぐ
     const imageChannels = multi || code.channels?.image ? channelsFor(code, 'image') : null
-    const image = this.compilePass(code.image, { common: multi ? code.common : undefined, channelUniforms: !!imageChannels }, '', imageChannels)
+    const image = this.compilePass(code.image, { common: multi || isf ? code.common : undefined, channelUniforms: !!imageChannels }, '', imageChannels)
     if ('error' in image) return { ok: false, error: image.error }
     const buffers: BufferPass[] = []
     if (multi) {
