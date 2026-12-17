@@ -20,6 +20,34 @@ npm run dev        # 開発モード（保存すると画面が即更新され�
 | `npm test` | 単体テスト（vitest） |
 | `npm run typecheck` | 型チェック |
 
+### 確認用スクリプト（tools/check）
+
+単体テストでは分からないこと（音が止まらないか、動画が途切れないか、画面が揺れないか）を、開発中のアプリを起動して確かめる。`run.ps1` がアプリを起動し、スクリプトを流して、終わったら閉じる。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\check\run.ps1 <スクリプト名> [-Data 名前] [-Real] [引数…]
+```
+
+- `-Data`：アプリのデータフォルダ（`fixtures\.tmp\<名前>`。既定は `check`）。実データのフォルダには書かない
+- `-Real`：実データ（`%APPDATA%\darudrop` の settings・tracks・playlists の JSON）を `-Data` のフォルダに写してから起動する。音源・素材は元の場所から読むだけ。写した先は Git に入らない（著作権のある素材を push しない）
+- 記録や画像は `fixtures\.tmp` に書く
+
+| スクリプト | 確かめること | 引数 | 合格の目安 |
+| --- | --- | --- | --- |
+| `play-stress` | 再生の連打：つなぎの少し前から・頭から・シークを繰り返す | 回数（12） | 毎回「鳴り始め」「進む ○」。メモリが増え続けない |
+| `preview-stress` | 試聴の連打：TRANSITION の PREVIEW / STOP を本物のボタンで押す。途中で長さも変える | 回数（25） | 毎回「進む ○」。最後に普通に鳴らせる |
+| `nan-scan` | 伸縮した音（両エンジン・曲全体）に NaN・Infinity が無いか | 組の数（3、all） | `bad` がすべて 0 |
+| `nan-heal` | 鳴らしている途中で NaN をわざと流し込み、音が戻るか | — | `heals` が増え、`master` が数秒で戻る |
+| `video-sync` | 動画の途切れ・ずれ：動画のレイヤーを持つシーンで MV の曲を鳴らし続け、毎フレーム記録する | 画面（LIVE）・`video` か `novideo`・分（3）・何秒ごとに飛ぶか（0） | 出力の `misses` 0・`>=2fr` 0、`LIVE vs OUT` の p99 が 1 コマ以下 |
+| `video-analyze` | `video-sync` の記録を集計し直す（`node tools\check\video-analyze.mjs [記録]` でアプリなしに動く） | 記録のファイル | 同上 |
+| `wheel-jitter` | 画面の揺れ：一番下までスクロールして、本物のホイール入力を送りながら画面を撮る | セレクタ（`.app-main`）・秒（1） | `patterns=1`（線の位置が動かない） |
+| `screens` | 各画面を 1440×900 で撮る（見た目の確認用） | 書き先のフォルダ | — |
+| `isf-render` | シェーダーを、アプリと同じ部品で組み立てて描く | ファイル…（`fixtures/isf/*.fs`） | 「すべて組み立てられました」 |
+
+- `video-sync` の環境変数：`SCENE`（シーン名）、`SWITCH`（何秒ごとにシーンを切り替えるか）、`TRANS`（前の曲の終わりからつなぐ）、`MEM`（1分ごとにメモリ）、`CLEAR`（何秒後に動画のキャッシュを消すか）、`NOPLAY`、`FPS`
+- `wheel-jitter` は実際にマウスを動かすので、終わるまで触らない。画面の拡大率は 100% を想定
+- 新しいスクリプトは `lib.mjs` の `connectControl(port)` でつなぎ、`ev(式)` で画面の中の値を読む（`window.__daruDebug` に player・useLibrary などがある）
+
 ## 進み具合
 
 - [x] ステップ1：ローカル再生＋プレイリスト（F-01, F-02, F-03）
@@ -43,6 +71,8 @@ src/
    └─ output/   出力ウィンドウ（映像だけ）
 resources/shaders/  同梱のサンプルシェーダー（初回起動時にシェーダーフォルダへコピー）
 tests/          単体テスト
+tools/check/    アプリを実際に動かして確かめるスクリプト（下の「確認用スクリプト」）
+fixtures/       テスト用の音源・シェーダー（fixtures/.tmp は作業用で Git に入らない）
 ```
 
 ## データの保存先
