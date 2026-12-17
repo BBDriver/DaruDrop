@@ -64,7 +64,10 @@ export class VideoHead {
     this.keepFrom = start
     this.want = start
     this.decoder = new VideoDecoder({ output: (f) => this.onFrame(f), error: (e) => this.onError(e) })
-    this.decoder.configure({ codec: src.codec, description: src.description, hardwareAcceleration: 'prefer-software', optimizeForLatency: true })
+    // ソフトで解く（GPU の解き手は、飛び先を解く新しいヘッドを作ると今のヘッドが止まる）。
+    // optimizeForLatency は付けない：付けると1スレッドで解くので、飛んだ先に追いつくまでが約 2 倍かかる（p50 132→69ms、最大 447→176ms）。
+    // 付けないと解き手が数コマ溜めてから出すが、少し先まで先に入れているので出すのは遅れない
+    this.decoder.configure({ codec: src.codec, description: src.description, hardwareAcceleration: 'prefer-software' })
     void this.run()
   }
 
